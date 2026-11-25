@@ -39,7 +39,43 @@ export async function lerDoc(sess, caminho) {
   return r ? saida(sess, caminho, r.doc_id, r.dados) : null;
 }
 
-export async function listar(sess, colecao, { ordem, dir, limite, apos } = {}) {
+/** v15.1 · filtros ADITIVOS da listagem paginada (hoje só a coleção "extratos", para a Conciliação de Cartões ler o OFX por conta bancária em vez da coleção inteira).
+ *  contaId = uma ou várias contas (separadas por vírgula, no máx. 20); mesDe / mesAte = competência AAAA-MM; maxBytes = teto de JSON da página (64 KB a 3,5 MB).
+ *  Servidores antigos ignoram estes parâmetros (a resposta não traz `filtrado: true` e o painel filtra no navegador). */
+export const COLECOES_FILTRAVEIS = ['extratos'];
+export function filtrosLista(colecao, { contaId, mesDe, mesAte } = {}) {
+  const f = { contas: null, de: null, ate: null };
+  if (contaId == null && mesDe == null && mesAte == null) return null;
+  if (!COLECOES_FILTRAVEIS.includes(colecao)) throw new ErroHttp(400, 'Filtro de listagem indisponível para esta coleção.');
+  if (contaId != null && contaId !== '') {
+    const l = String(contaId).split(',').map(x => x.trim()).filter(Boolean);
+    if (!l.length || l.length > 20 || l.some(x => x.length > 160)) throw new ErroHttp(400, 'contaId inválido (de 1 a 20 contas, até 160 caracteres cada).');
+    f.contas = [...new Set(l)];
+  }
+  for (const [k, v] of [['de', mesDe], ['ate', mesAte]]) {
+    if (v == null || v === '') continue;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(v))) throw new ErroHttp(400, 'Competência inválida (use AAAA-MM).');
+    f[k] = String(v);
+  }
+  return f;
+}
+/** v15.2 · filtros ADITIVOS da coleção "fcx" (o FCX guarda cada chave como um documento-meta + fatias `chave~N`): `semFatias` devolve só as metas (sem as fatias de dados) e `idPrefixos`
+ *  (de 1 a 20 chaves, separadas por vírgula) devolve só os documentos cujo id começa por uma delas (a meta e as fatias dessa chave). Servidores antigos ignoram os dois parâmetros
+ *  (a resposta não traz `filtrado152: true` e o painel usa a lista completa). Só leitura, mesma regra de acesso de qualquer listagem. */
+export const COLECOES_FCX_152 = ['fcx'];
+export function filtroFcx152(colecao, { semFatias, idPrefixos } = {}) {
+  const so = semFatias === true || semFatias === '1' || semFatias === 'true', temP = idPrefixos != null && idPrefixos !== '';
+  if (!so && !temP) return null;
+  if (!COLECOES_FCX_152.includes(colecao)) throw new ErroHttp(400, 'Filtro de listagem indisponível para esta coleção.');
+  const f = { semFatias: so, prefixos: null };
+  if (temP) {
+    const l = String(idPrefixos).split(',').map(x => x.trim()).filter(Boolean);
+    if (!l.length || l.length > 20 || l.some(x => x.length > 160 || x.includes('~'))) throw new ErroHttp(400, 'idPrefixos inválido (de 1 a 20 chaves, até 160 caracteres cada, sem "~").');
+    f.prefixos = [...new Set(l)];
+  }
+  return f;
+}
+export async function listar(sess, colecao, { ordem, dir, limite, apos, contaId, mesDe, mesAte, maxBytes, semFatias, idPrefixos } = {}) {
   checarColecao(colecao); let somente = null; /* v14.12: gestor de topo lê só os salários da própria árvore (o resto da coleção segue 403) */
   if (!podeLer(sess, colecao) || sess.trocaPendente) { if (sess && !sess.trocaPendente && ehColecaoSalarios(colecao)) somente = await salariosLiberados(sess); if (!somente) throw new ErroHttp(sess ? 403 : 401, sess ? 'Sem permissão para ler esta coleção.' : 'Faça login.'); }
   let linhas, proximo = null;
@@ -47,10 +83,19 @@ export async function listar(sess, colecao, { ordem, dir, limite, apos } = {}) {
     const n = Math.min(Math.max(parseInt(limite, 10) || 1, 1), 1000), desc = String(dir).toLowerCase() === 'desc';
     linhas = await q(`SELECT doc_id, dados FROM documentos WHERE colecao = $1 ORDER BY dados -> $2 ${desc ? 'DESC NULLS LAST' : 'ASC NULLS FIRST'}, doc_id LIMIT $3`, [colecao, String(ordem), n]);
   } else {
-    const brutas = await q(`SELECT doc_id, dados, octet_length(dados::text) AS tam FROM documentos WHERE colecao = $1 AND doc_id > $2 ORDER BY doc_id LIMIT 500`, [colecao, apos || '']);
+    const filtro = filtrosLista(colecao, { contaId, mesDe, mesAte }), f152 = filtroFcx152(colecao, { semFatias, idPrefixos }), teto = Math.min(Math.max(parseInt(maxBytes, 10) || LIMITE_PAGINA, 64 * 1024), LIMITE_PAGINA);
+    let sql = `SELECT doc_id, dados, octet_length(dados::text) AS tam FROM documentos WHERE colecao = $1 AND doc_id > $2`; const par = [colecao, apos || ''];
+    if (filtro?.contas) { par.push(filtro.contas); sql += ` AND dados->>'contaId' = ANY($${par.length}::text[])`; }
+    if (filtro?.de) { par.push(filtro.de); sql += ` AND dados->>'mes' >= $${par.length}`; }
+    if (filtro?.ate) { par.push(filtro.ate); sql += ` AND dados->>'mes' <= $${par.length}`; }
+    if (f152?.semFatias) sql += ` AND position('~' IN doc_id) = 0`;
+    if (f152?.prefixos) { par.push(f152.prefixos); sql += ` AND EXISTS (SELECT 1 FROM unnest($${par.length}::text[]) AS p(x) WHERE starts_with(doc_id, p.x))`; }
+    const brutas = await q(sql + ' ORDER BY doc_id LIMIT 500', par);
     linhas = []; let soma = 0;
-    for (const r of brutas) { if (linhas.length && soma + r.tam > LIMITE_PAGINA) { proximo = linhas[linhas.length - 1].doc_id; break; } soma += r.tam; linhas.push(r); }
+    for (const r of brutas) { if (linhas.length && soma + r.tam > teto) { proximo = linhas[linhas.length - 1].doc_id; break; } soma += r.tam; linhas.push(r); }
     if (!proximo && brutas.length === 500) proximo = brutas[499].doc_id;
+    if (somente) linhas = linhas.filter(r => somente.has(r.doc_id));
+    return { docs: linhas.map(r => saida(sess, colecao + '/' + r.doc_id, r.doc_id, r.dados)), proximo, ...(filtro ? { filtrado: true } : {}), ...(f152 ? { filtrado152: true } : {}) };
   }
   if (somente) linhas = linhas.filter(r => somente.has(r.doc_id));
   return { docs: linhas.map(r => saida(sess, colecao + '/' + r.doc_id, r.doc_id, r.dados)), proximo };

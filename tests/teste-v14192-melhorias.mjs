@@ -39,7 +39,7 @@ const guardas = {
   'categorias padrão da DFC (DFC_CATEGORIAS)': [md5(corta('const DFC_CATEGORIAS = [', '/** Regras padrão')), 'c50a8dd959d6e32f7ef08ffb6a447436'],
 };
 for (const [k, [a, b]] of Object.entries(guardas)) chk(`Regra de Ouro: ${k} idêntico ao da v14.17 (md5 ${b.slice(0, 8)}…)`, a === b, a);
-for (const [f, h] of [['fcx.html', '640800e0'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
+for (const [f, h] of [['fcx.html', '145f7f37'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
   const p = path.join(raiz, 'public', f);
   chk(`Regra de Ouro: public/${f} idêntico ao da v14.17 — a v14.19 NÃO toca no FCX nem no Contábil (md5 ${h}…)`, fs.existsSync(p) && md5(fs.readFileSync(p)).startsWith(h));
 }
@@ -888,7 +888,7 @@ console.log('\n── 7 · recurso desligado, backend e documentação ──');
 {
   const dir = path.join(raiz, 'netlify'), arquivos = []; const anda = d => { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n); fs.statSync(p).isDirectory() ? anda(p) : arquivos.push(p); } }; anda(dir);
   const arv = md5(arquivos.sort().map(p => `${md5(fs.readFileSync(p))}  ${path.relative(raiz, p)}\n`).join(''));
-  chk('backend: a pasta netlify/ (functions, lib, database) é idêntica à da v14.19.1 — a v14.19.2 é só front-end (hash da árvore cb32b8fe…)', arv === 'cb32b8fe3fe06942204154125efa039d', arv);
+  chk('backend: a pasta netlify/ (functions, lib, database) = a da v14.19.1 + o que a v15.1 e a v15.2 acrescentaram (extratos por conta, migrações embutidas, retenção de 2 backups, filtros do FCX) — a v14.19.2 em si é só front-end (hash da árvore da v15.2)', arv === '4b032ef79fd41d9eb441b2cef35aff1b', arv);
   for (const [f, h] of [['netlify.toml', '3b1eff0f'], ['package.json', '83f1e078']]) chk(`${f} idêntico ao da v14.19.1 (md5 ${h}…)`, md5(fs.readFileSync(path.join(raiz, f))).startsWith(h));
   const rd = fs.existsSync(path.join(raiz, 'README.md')) ? fs.readFileSync(path.join(raiz, 'README.md'), 'utf8') : '';
   chk('README: seção "## v14.19.2" com os 6 itens, as 3 travas do ajuste em lote, a Regra de Ouro e as suposições', /## v14\.19\.2/.test(rd) && /Sem movimento no mês/.test(rd) && /Horizontal/.test(rd) && /Ajuste em Lote/i.test(rd) && /ModalProgressoCarga/.test(rd) && /Selecione uma única conta bancária antes de exportar para ajuste em lote\./.test(rd) && /Regra de Ouro/.test(rd), rd.length);

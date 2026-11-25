@@ -9,6 +9,7 @@
    POST { acao: 'conteudo', id }                        → resumo por frente (módulo) do que o ponto guarda: coleções, tabelas, total e destaques da DFC (Master ou backup.exportar)
    POST { acao: 'tabelas' }                             → o conteúdo atual das tabelas de configuração (Central de Notificações, empresas e de-para contábeis), para o .json de contingência (Master ou backup.exportar)
    POST { acao: 'restaurar-tabelas', tabelas }          → grava essas tabelas a partir de um arquivo .json (SÓ Master), com ponto preventivo antes; corpo até 2 MB
+   v15.2 (recurso gestao_v152): a retenção cai para os 2 pontos mais recentes (o excedente é apagado na mesma transação que grava o ponto novo) e `listar` devolve `v152: true`.
    401 sem sessão (ou com troca de senha pendente) · 403 sem permissão · 405 outro método. O conteúdo dos pontos nunca sai por esta rota. */
 import { json, erro, rota, ErroHttp } from '../lib/http.mjs';
 import { sessaoDe } from '../lib/sessao.mjs';
@@ -33,7 +34,7 @@ export default rota(async req => {
     acao = String(corpo.acao || '');
     if (acao !== 'restaurar-tabelas' && t.length > LIMITE_PADRAO) throw new ErroHttp(413, 'Requisição grande demais.');
     if (acao === 'verificar-primeiro-acesso') return json(200, await verificarPrimeiroAcesso(sess)); // qualquer perfil (inclusive Loja)
-    if (acao === 'listar') { if (!podeVer(sess)) return erro(403, 'Sem permissão para ver os pontos de restauração.'); return json(200, await listar()); }
+    if (acao === 'listar') { if (!podeVer(sess)) return erro(403, 'Sem permissão para ver os pontos de restauração.'); return json(200, await listar(sess)); }
     if (acao === 'criar') { if (!podeVer(sess)) return erro(403, 'Sem permissão para criar pontos de restauração.'); return json(200, { ok: true, ...(await criarManual(sess, corpo.nota)) }); }
     if (acao === 'restaurar') {
       if (sess.nivel < NIVEL.admin) return erro(403, 'Só o Master restaura um ponto de restauração.');
@@ -48,6 +49,6 @@ export default rota(async req => {
     return erro(400, 'Ação desconhecida. Use criar, listar, restaurar, conteudo, tabelas, restaurar-tabelas ou verificar-primeiro-acesso.');
   } else return erro(405, 'Método não permitido.');
   if (!podeVer(sess)) return erro(403, 'Sem permissão para ver os pontos de restauração.');
-  return json(200, await listar());
+  return json(200, await listar(sess));
 });
 export const config = { path: '/api/backup-nuvem' };

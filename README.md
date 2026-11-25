@@ -1,6 +1,6 @@
 # Painel de Gestão Esposende · Netlify + Netlify Database (Postgres)
 
-Versão v14.9 (código interno v14.19.2 · recurso `gestao_v1419`). O painel roda no Netlify com um banco **Postgres gerenciado (Netlify Database)** e as rotas da API em
+Versão v14.9 (código interno v14.19.2 · recurso `gestao_v1419`); o selo atual do painel é **v15.2.2** (correção definitiva de FCX › Saídas: o leitor dos dois ERPs roda sem flag em todos os ambientes; a v15.2 trouxe economia de créditos do Netlify, fonte única de pagamentos em FCX › Saídas e desdobramento CNAB blindado, recurso `gestao_v152`; a v15.1 — hotfix de desempenho da Conciliação de Cartões, `gestao_v151` — vem logo depois na lista de versões abaixo). O painel roda no Netlify com um banco **Postgres gerenciado (Netlify Database)** e as rotas da API em
 **Netlify Functions**. Os dados ficam no servidor: valem em qualquer computador e são sincronizados entre quem está usando.
 
 ## Como funciona
@@ -1158,6 +1158,193 @@ Arquivos novos: `netlify/lib/arvore-rh.mjs` (árvore do organograma, salários l
 - Ajustados por causa desta versão: `tests/teste-economia-netlify-1410.mjs` (contagem de botões da v14.12 e hash do `mudancas.mjs`) e `tests/teste-lote1-1411.mjs` (o CSS do Lote 1 termina onde começa o do Lote 2).
 - Verificado também fora do ZIP, no Chromium com o servidor local e o Postgres (**26 verificações**): recurso desligado e ligado e de novo desligado; ficha, modal de férias (calendário, CLT em tempo real, prévia de R$ 1.866,67 e de R$ 4.700,00), pedido roteado ao Gerente Financeiro sem "Gestor direto", decisão pelo gestor de topo, salário por árvore (200 e 403 reais), ClickBus, resumo de WhatsApp e câmera da prestação. **A leitura por IA, a API do Banco Central e a rede foram simuladas ou ficaram de fora**, e a importação de um OFX real pela tela não foi exercitada no navegador (o cruzamento foi testado sobre o código real em Node).
 
+
+## v15.2.2 · Correção definitiva de FCX › Saídas: o leitor unificado dos dois ERPs roda SEMPRE, sem flag, em todos os ambientes (Artifact, Homologação, Produção e Falco); selo **v15.2.2**
+
+**O erro.** `Nenhuma linha reconhecida no arquivo (colunas esperadas: Data, Conta, Valor)` voltou em **Produção** mesmo depois da v15.2.1, com `01-JANEIRO.26.xlsx` (ERP Legado) e `CTGP_Sállamos.xlsx` (ERP Sállamos).
+
+**Causa.** O FCX roda num `iframe` isolado (`public/fcx.html`, carregado por `fetch` e montado em `srcdoc`) e o leitor novo só era chamado quando `fcxV152()` era verdadeiro — ou seja, com o recurso `gestao_v152` **liberado** no ambiente. Em Produção ele ainda não estava liberado, então o botão **Importar** caía no importador genérico antigo (colunas `Data, Conta, Valor`), que, sem essas colunas, rejeitava as 16.097 linhas do Sállamos (e, no `.xlsx` do Legado, lia a aba errada, `AgendaPagto`, e não a `PGTO.JANEIRO26`). Duas causas agravantes encontradas na investigação:
+
+1. O `fcx.html` publicado **no Artifact do claude.ai estava defasado** (nunca tinha sido atualizado desde antes da v14.17): publicações anteriores enviavam só o `index.html`. A partir de agora o `fcx.html` é publicado junto, no mesmo link.
+2. A aba `PGTO.JANEIRO26` declara o intervalo `A1:AC1048576` (1 milhão de linhas) embora tenha 2.911 linhas de verdade; o `sheet_to_json` do SheetJS levava ~22 s e ~444 MB só para montar linhas vazias. A leitura passou a **aparar o intervalo declarado ao intervalo realmente usado** (≈ 1,2 s).
+
+### As 4 correções
+
+1. **Sem trava de flag no leitor de FCX › Saídas.** `importSaidasFile` não consulta mais `gestao_v152`, nem `g152`/`g151`/`g17`, nem `Recursos`: a única condição é o painel carregado ter os motores (`fcxLeitor1522()`; se um navegador estiver com painel velho, o FCX manda **recarregar com Ctrl+F5** em vez de importar errado). **Não há mais fallback para o importador genérico quando o arquivo é Excel/CSV de baixas do ERP:** arquivo com cara de ERP (aba `PGTO*`/`AgendaPagto` ou cabeçalho parcial) que não é reconhecido mostra o **diagnóstico do que faltou**; só planilha que não é de ERP (ex.: `Data;Conta;Valor`) continua indo ao importador simples. O que **continua atrás da flag `gestao_v152`**: a compactação gzip/cache de `esp2:saidas` e a releitura automática da DFC depois de gravar.
+2. **Validado contra os dois arquivos reais anexados** (ver "Contagens" abaixo): `01-JANEIRO.26.xlsx` → 2.874 títulos pagos (`erp_legado`); `CTGP_Sállamos.xlsx` → 15.741 títulos pagos de mai–nov/2026 (`erp_sallamos`).
+3. **Trava de não sobreposição entre ERPs mantida** (agora provada com os arquivos reais): subir o Sállamos (mai–nov) **não toca** nos 2.874 títulos de jan/2026 do Legado; outro ERP num mês que já tem lançamentos do primeiro é **bloqueado** com o alerta "Sobreposição entre ERPs bloqueada" e só troca depois de confirmação explícita ("Substituir…" → "Confirmar substituição e gravar no banco").
+4. **Selo `v15.2.2`.** `Recursos.BUILD = 'v15.2.2'`; o selo do cabeçalho mostra a versão do **código instalado** (`Recursos.codigo()` = o maior entre `BUILD` e a versão dos recursos liberados), igual em todos os ambientes. A versão dos **recursos liberados** em cada ambiente continua no quadro "Versões dos Ambientes" e na dica do selo ("Código instalado v15.2.2 · recursos liberados neste ambiente: v15.1").
+
+### Contagens com os arquivos reais (conferidas contra um gabarito independente, lido das linhas brutas do Excel)
+
+| Arquivo | Aba | Linhas | Importadas | Fora | Total |
+|---|---|---|---|---|---|
+| `01-JANEIRO.26.xlsx` (ERP Legado) | `PGTO.JANEIRO26` (cabeçalho na linha 5; `AgendaPagto` ignorada) | 2.906 | **2.874** | 32 `Baixa Estornada` | R$ 45.265.088,80 |
+| `CTGP_Sállamos.xlsx` (ERP Sállamos) | `Sheet1` (16.097 linhas) | 16.097 | **15.741** | 351 com Status ≠ Pago (165 Vencido · 107 Renegociado · 71 Previsto · 4 Cancelado · 4 Vinculado) + 5 `Pago` com Valor Pago = 0 e data "-" | R$ 185.520.875,09 |
+
+Competências do Sállamos: 05/2026 (17) · 06 (3.100) · 07 (3.380) · 08 (3.433) · 09 (3.142) · 10 (2.618) · 11 (51).
+
+### Premissas assumidas (decisões a confirmar)
+
+1. **Crediário (24 títulos do Legado) entra e vem marcado `crediario: true`**, mas **nunca entra em lote CNAB** (não é débito bancário). Por isso o total do Legado é 2.874 (o enunciado) e não 2.850.
+2. **Sállamos: 15.746 "Pago" no arquivo, 15.741 importados.** As 5 linhas `Pago` têm `Valor Pago = 0` e `Data de Pagamento = "-"`; pela regra "só `Pago` com `Valor Pago > 0`" ficam de fora e são contadas no relatório (`valorZero`), não como inválidas.
+3. **O selo mostra o código instalado**, não o recurso liberado. Ele aparece quando o recurso (antigo) `versoes_v1368` está ligado no ambiente; sem ele o cabeçalho mostra só o chip do ambiente, como sempre foi.
+4. **Sem a flag, as Saídas são gravadas em JSON puro** (como na v15.1, em fatias de 80.000 caracteres — cerca de 2 MB só com o Legado e vários MB a mais com o Sállamos). A compactação/cache e a releitura da DFC seguem na `gestao_v152`: sem ela, a DFC enxerga os títulos novos no próximo "Recalcular Desdobramento CNAB" ou F5.
+5. **`_erroLeitura` passou a ser carregada sem flag**: se as Saídas não puderem ser lidas do banco, a importação recusa gravar (evita sobrescrever dados reais com os de demonstração). É a única alteração no trecho do `fcx.html` que a Regra de Ouro fixa por hash; o pin foi atualizado.
+6. `fcxImportSaidas17` (importador intermediário da v14.17) continua no `fcx.html`, mas já não é chamado pelo botão; fica coberto por `tests/teste-baixas-erp-layouts-1417.mjs`.
+7. **Não há OFX real no pacote**: a prova ao centavo da DFC usa um extrato **sintético** de jan/2026 montado com os títulos reais (um lote CNAB por banco e dia). Os arquivos `.xlsx` reais **não acompanham o ZIP** (folha e fornecedores): os testes pulam a parte de arquivo quando `ARQUIVOS_REAIS` não está definida.
+
+### Testes
+
+- `tests/teste-saidas-arquivos-reais-1522.mjs` — **45 verificações** sobre o código real do painel e do `fcx.html`, com a flag desligada, lendo os **arquivos reais** (`ARQUIVOS_REAIS=<pasta>`): gabarito independente; importação de cada arquivo apertando "Importar" (`importSaidasFile`) com espião no importador genérico (0 chamadas); 2.874 / 15.741; soma ao centavo; formas de pagamento e competências; gravação conferida no banco; jan/2026 do Legado preservado ao subir o Sállamos (nas duas ordens); reimportação sem duplicar; sobreposição bloqueada nos dois sentidos, "Gravar só os meses sem conflito" e "Substituir…" com confirmação, lançamento manual preservado; DFC de jan/2026 (40 lotes CNAB × 2.848 títulos reais) com **Σ categorias = Σ OFX ao centavo**, nos modos com e sem a v15.2, crediário fora dos lotes. A parte estática (sem arquivos) confere a ausência de flag em `importSaidasFile`/`fcxLeitor1522`/`fcxImportSaidas152`, o selo e a Regra de Ouro. Provado que o teste pega o defeito: recolocando a trava num `fcx.html` de teste ele falha.
+- `tests/e2e-saidas-reais-1522.cjs` — **26 verificações no navegador real** (Chromium + servidor local + Postgres) com os mesmos arquivos, em dois cenários de Produção (A: `gestao_v152` desligada; B: também sem `gestao_v151`/`v1419`/`v1417`): selo "v15.2.2", botão Importar dentro do iframe do FCX, Postgres com 2.874 + 15.741 títulos (JSON puro), reimportação, F5, sobreposição na tela e DFC de jan/2026 fechando ao centavo.
+- Ajustadas só nas expectativas que a v15.2.2 muda de propósito: o pin de md5 do `fcx.html` (14 suítes), o selo "v15.2" → "v15.2.2" (`teste-padronizacao-versao-v149`), o hash do trecho anterior a `fcxV1417` e o despachante do botão (`teste-baixas-erp-layouts-1417`), e a verificação 7.2 de `e2e-saidas-v152.cjs` (com a flag desligada o FCX agora mantém o leitor unificado). Nenhuma outra verificação foi afrouxada.
+- Pacote entregue como `painel_netlify_v1522_completo.zip` e painel avulso `painel_v1522.html`.
+
+## v15.2.1 · Ajuste pontual da v15.2: leitor unificado dos dois ERPs em FCX › Saídas e proteção contra sobreposição entre ERP Legado e ERP Sállamos (mesma flag `gestao_v152`; o selo continua **v15.2**)
+
+**Por que o `01-JANEIRO.26.xlsx` era rejeitado ("data ausente").** O leitor só reconhecia o modelo se a planilha tivesse **também** a coluna `Fornecedor` (e `Centro de Custo`, no modelo Sállamos). A aba `PGTO.JANEIRO26` não tem `Fornecedor`; sem reconhecer o layout, o FCX caía no importador genérico (`Data`, `Conta`, `Valor`, **só a primeira aba**) e todas as linhas viravam "data ausente". Agora o reconhecimento exige só as colunas que **definem** cada modelo, e quando nada é reconhecido a mensagem diz o que faltou (ex.: "Aba PGTO.X: o cabeçalho mais próximo está na linha 5 e falta Vlr Líquido").
+
+Tudo atrás de `fcxV152()` (flag `gestao_v152`) **e** de um pedido explícito do FCX (`Pagto17.interpretar(…, { v1521: true })`): **desligada, ou para a DFC, o `PAGTO17` é exatamente o da v15.1** (as linhas lidas sem o pedido não ganham `origemModelo`/`itemErp`). Código novo: `Leitor1521` (módulo `adq152_e_leitor`, dentro do bloco v15.2 do `index.html`) e `Saidas152.planejarImportacao` (agora por mês **e** origem); o `fcx.html` só ganhou o painel de conflito e o diagnóstico.
+
+### Modelo 1 · ERP Legado (`Relação dos Títulos Pagos`, ex.: `01-JANEIRO.26.xlsx`)
+
+- **Aba:** a que começa com `PGTO` (obrigatória quando existe, mesmo que não seja a primeira); `AgendaPagto` só se não houver `PGTO*`.
+- **Cabeçalho dinâmico:** a linha que tem `Pagamento`, `Vlr Líquido`, `Item` e `Conta` (linha 5 em `PGTO.JANEIRO26`). `Fornecedor`, `Nome Loja`, `Gestão`, `Instruções`, `Forma Pagto` e `Descrição do Título` são opcionais.
+- **Fora:** linhas de total/subtotal/rodapé e cabeçalhos repetidos (quebra de página); `Instruções` com **"Baixa Estornada"** (qualquer caixa); contas internas sem banco (`152-RECEITAS NÃO OPERACIONAIS`, `CONCILIAÇÃO …`, `001-CAIXA`, …); crediário (`4-CR`, regra que já existia); `Vlr Líquido ≤ 0`. Uma linha de pagamento de verdade sem data ou sem valor **não** é engolida: vira "inválida" no relatório.
+- **Mapeamento para `state.saidas`:** `date` = `Pagamento` (serial do Excel, `Date`, texto `DD/MM/AAAA`, `DD/MM/AA`, com hora, ou serial em texto → `AAAA-MM-DD`); `valor` = `Vlr Líquido`; `conta` = `Item` → Conta Contábil do Plano (tabela de Itens: `187-SALARIOS E ORDENADOS` → `4.01.01 – Salários e Ordenados`, `468-ALUGUEL LOJA DE RUA` → `4.10.06`, `005-COMPRAS A PRAZO` → `2.02`…), com a Categoria DFC vinda do mesmo código (Pessoal, Aluguel, Fornecedores, Impostos, Repasse Credsystem…); `item` = código de 3 dígitos; **`itemErp` = texto original da coluna Item**; `centro` = `Nome Loja` (se vazio, `Gestão`); `contaPagamento` = `Conta` sem o prefixo numérico e com `" - "` padronizado (`070-ESPOSENDE -SANTANDER` → `ESPOSENDE - SANTANDER`, `091-MAR ABERTO - SANTANDER` → `MAR ABERTO - SANTANDER`, `080-CAIXA ECONÔMICA FEDERAL` → `CAIXA ECONÔMICA FEDERAL`; o desdobramento CNAB continua casando com a conta cadastrada `ESPOSENDE -SANTANDER`); `tipo` = `'pago'`; **`origemModelo` = `'erp_legado'`**.
+
+### Modelo 2 · ERP Sállamos (`CTGP_Sállamos.xlsx`)
+
+- **Cabeçalho dinâmico:** `Status`, `Valor Pago`, `Data de Pagamento` e `Conta Contábil` (`Conta Bancária`/`Banco de Pagamento`, `Centro de Custo` e `Fornecedor`/`Favorecido` são opcionais).
+- **Só entra `Status = Pago` com `Valor Pago > 0`.** `Vencido`, `Renegociado`, `Previsto`, `Cancelado`, `Vinculado` (e qualquer outro) ficam de fora — **mesmo os que trazem Valor Pago e data** — e o relatório conta por status.
+- **Mapeamento:** `date` = `Data de Pagamento`; `valor` = `Valor Pago`; `conta` = `Conta Contábil`; `centro` = `Centro de Custo`; `contaPagamento` = `Conta Bancária` (fallback `Banco de Pagamento`) padronizada; `tipo` = `'pago'`; **`origemModelo` = `'erp_sallamos'`**.
+
+### Regra estrita: um ERP nunca sobrepõe o outro no mesmo mês
+
+A competência é o mês (`AAAA-MM`) da data do pagamento das linhas válidas do arquivo (`rel.competencias`).
+
+- **Mês que não está no arquivo nunca é alterado** (subir o `CTGP_Sállamos` de mai–nov não toca em jan–abr do ERP Legado).
+- **Mesmo ERP no mesmo mês** (reimportação/atualização): troca só os títulos daquele mês **e** daquele ERP; lançamentos manuais ficam. Ids estáveis: reimportar o mesmo arquivo não duplica.
+- **Outro ERP no mesmo mês = conflito.** Nada é gravado para esse mês e o painel "Conferir antes de gravar" mostra o alerta **"Sobreposição entre ERPs bloqueada"** (ex.: "01/2026 já possui 7 lançamento(s) do ERP Legado e o arquivo é do ERP Sállamos"), com **Gravar só os meses sem conflito**, **Substituir ERP … em MM/AAAA…** (só depois de um segundo passo, com aviso vermelho de quantos lançamentos serão apagados e botão **Confirmar substituição e gravar no banco**) e **Cancelar**. A substituição nunca é o padrão; lançamentos manuais nunca são tocados.
+- A regra vale em **Inteligente por mês** e em **Adicionar**; **Substituir todos** continua com a confirmação própria. Lançamentos de cargas antigas (só com `erp17`: `B` = ERP Legado, `A` = ERP Sállamos) são tratados pela mesma regra.
+
+### Premissas assumidas (decisões a confirmar)
+
+1. **Sállamos: só `Pago` entra em FCX › Saídas** (como pedido). Quem importava o Contas a Pagar atual com `A vencer`/`Previsto` (que alimentavam as projeções do FCX) deixa de ter esses títulos vindos do arquivo; a DFC já lia só `Pago`.
+2. `centro` do ERP Legado: **`Nome Loja`** (como na v14.17) e, se vazio, a coluna **`Gestão`**.
+3. `itemErp` guarda o **texto original** da coluna Item (ex.: `187-SALARIOS E ORDENADOS`); o código normalizado segue em `item` (`187`).
+4. O conflito também protege o modo **Adicionar** (para não duplicar pagamento do outro ERP no mês).
+5. O selo do painel continua **v15.2** (é ajuste pontual); o pacote é entregue como `painel_netlify_v1521_completo.zip` e o painel avulso como `painel_v1521.html` (a v15.2.2 os substitui por `painel_netlify_v1522_completo.zip` e `painel_v1522.html`).
+
+### Testes do ajuste
+
+`tests/teste-dfc-saidas-unificado-152.mjs` (seção 6): os dois layouts exatos (`PGTO.JANEIRO26` com cabeçalho na linha 5, sem `Fornecedor`, `Item` em texto, prefixo `070-`; `CTGP_Sállamos` de 2026-05 a 2026-11 com todos os status), o defeito reproduzido com o leitor antigo, zero "data ausente", Jan/2026 desdobrando os lotes CNAB com a paridade ao centavo (Σ categorias = Σ OFX = 10.670.890), upload do Sállamos preservando 100% de jan/2026, bloqueio de sobreposição cruzada (nos dois sentidos), substituição só com confirmação e XLSX reais (SheetJS). `tests/e2e-saidas-v152.cjs` (seção 6b): o mesmo roteiro no navegador real, lendo o Postgres.
+
+## v15.2 · Economia de créditos do Netlify, fonte única de pagamentos em FCX › Saídas e desdobramento CNAB blindado (recurso `gestao_v152`, depende da `gestao_v151`; rótulo visual **v15.2**)
+
+Tudo atrás da flag `gestao_v152`: **desligada, o painel é a v15.1 tela por tela** (retenção de backups, rotina das 23:59, gravação do FCX e DFC voltam ao que eram). **Homologação** sempre ligada; **Produção e Falco só depois de "Liberar Versão em Produção"**. A **Regra de Ouro** segue de pé: `contabilidade.html` (md5 `a41642fb…`) e `contabilidade_v1391.html` (md5 `ea73d20b…`) estão **byte a byte iguais**. `public/fcx.html` mudou **só** na importação/gravação das Saídas, com a autorização explícita desta versão e sempre atrás de `fcxV152()` (md5 `80a05e8b…` depois do ajuste v15.2.1; o da v15.2 original era `b91641ba…` e o da v15.1, `640800e0…`).
+
+### 1 · Economia de créditos (backups, tráfego, banco dormindo)
+
+- **Backups na nuvem: só os 2 últimos.** `netlify/lib/backup-nuvem.mjs` (`RETENCAO_152 = 2`): o `DELETE` do excedente roda **na mesma transação** que grava o ponto novo — o banco nunca fica com mais de 2 pontos (mais o ponto protegido de uma restauração, que sai na poda seguinte). Com a flag ligada a variável `BACKUP_NUVEM_RETENCAO` não vale; com ela desligada a retenção é a de antes.
+- **Rotina das 23:59 sem acordar o banco à toa.** `netlify/functions/backup-agendado.mjs` faz **uma consulta leve primeiro**: se o dia civil de Brasília já tem um ponto `PRIMEIRO_ACESSO` ou `MANUAL`, encerra na hora (`{ criado: false, pulado152: true }`), sem regravar o snapshot e sem podar. Sem ponto do dia, grava e poda normalmente. Na rotina (sem sessão) a flag é lida de `config/recursos`.
+- **`esp2:saidas` compactada + cache.** O JSON de `esp2:saidas` (e só ele) vai ao `docs.mjs` em **gzip → base64** (prefixo `z1:`); o documento-meta guarda `z`, `tamanho`, `zTamanho` e a **impressão (hash)** do conteúdo. O painel mantém um **cache em memória + IndexedDB** (`painel-fcx-cache-v152`) por assinatura do meta: DFC e FCX só baixam as fatias quando o hash/versão mudou. Navegador sem `CompressionStream` grava texto puro (como sempre) e lê normalmente; cache adulterado é detectado pelo hash e descartado. Ao dar F5 já na tela do FCX, o painel **espera a coleção `config` (as flags) por até 6 s** antes de escolher o caminho — sem isso a abertura cairia no caminho completo (sem cache) até o próximo F5.
+- **Servidor (aditivo e compatível):** `GET /api/docs?colecao=fcx&semFatias=1` (só os documentos-meta) e `&idPrefixos=a,b` (até 20, sem `~`); só a coleção `fcx`, mesma regra de acesso de qualquer listagem, resposta com `filtrado152: true`. Servidor antigo ignora os filtros e o painel percebe (lista completa).
+
+### 2 · Fonte única de pagamentos: FCX › Saídas
+
+- **Saiu da DFC** o botão **"Importar Baixas do ERP (CNAB)"** e o modal dele. Ficam **"Recalcular Desdobramento CNAB"** e **"Itens do ERP"** (este só aparece se houver Item legado sem vínculo de Conta Contábil). Quem tentar o caminho antigo recebe um aviso que leva ao FCX › Saídas.
+- **FCX › Saídas importa os dois layouts:** (a) o atual — `Contas a Pagar` CSV/XLSX com `Status`, `Valor Pago`, `Data de Pagamento`, `Conta Contábil`, `Centro de Custo`, `Conta Bancária` (fallback `Banco de Pagamento`); (b) o antigo — `Relação dos Títulos Pagos` (abas `PGTO.*` ou `AgendaPagto`), ignorando `Baixa Estornada` e contas internas, removendo o prefixo `070-` da conta bancária e usando a coluna `Item` → Conta Contábil / Categoria DFC.
+- **Modo "Inteligente por mês" (padrão):** para cada mês que aparece no arquivo, os títulos que vieram **do mesmo layout do ERP** naquele mês são trocados pelos do arquivo — subir o arquivo atualizado do dia **não duplica**, mesmo quando um título passa de "A vencer" para "Pago". Lançamentos manuais, de outros meses e do outro layout **não são tocados** (e o relatório avisa se há baixas do outro layout no mesmo mês). Também existem "Adicionar" (ids estáveis) e "Substituir todos". Arquivo com **menos títulos** que o gravado no mês abre o quadro **"Conferir antes de gravar"** e só grava após confirmação.
+- **Gravação 100% no Postgres, com conferência:** `saveSaidas` relê o que o servidor guardou (conteúdo completo na importação; tamanho + hash do meta nas edições comuns) e mostra o relatório/faixa **"Gravado no banco (conferido): N registro(s) · R$ total"**, mais uma linha por mês do arquivo (**títulos e R$ no mês**, com o quanto é Pago) — ou a faixa vermelha, com o motivo — e nesse caso a tela **volta ao que estava**, sem gravar meia importação). A DFC é recalculada só depois da confirmação do banco.
+- A DFC lê **exclusivamente** os títulos com status `Pago` desta base (`dataPagamento` + `contaPagamento` normalizada).
+
+### 3 · Motor blindado do desdobramento CNAB (zero erro contábil)
+
+O desdobramento **só reclassifica** parcelas de "Pagamento a fornecedores" nas categorias da DFC, conforme os títulos pagos na **mesma conta e data (±1 dia útil)**. **Invariante (trava de integridade):** o Total de Saídas do Banco, o Caixa Líquido das Atividades Operacionais e o Saldo Final **não mudam**. Cada lote passa por guardas (`CNAB152.blindar`): lançamento repetido no extrato (mesma conta e identificador) → aborta **todos** os lotes com aquela chave; valor inválido/negativo; `|Σ categorias + resto − total do extrato| > R$ 0,01` → **aborta o rateio daquele lote** e mantém o valor original do extrato, com **alerta de conferência**; diferença de até R$ 0,01 é absorvida no resto. Depois, a prova do mês roda com o `DFC.consolidar` real (`guardarMeses`): se qualquer total divergir, o mês volta ao extrato original.
+
+### 4 · Limpeza visual da DFC
+
+Em "Desdobramento de lotes CNAB" **não há mais** a listagem linha a linha dos lotes nem os alertas amarelos "Excedente Contas a Pagar sem cobertura CNAB no dia…". Fica **um resumo recolhido de uma linha**: quantos lotes foram desdobrados, o valor realocado de *Pagamento a fornecedores* para as demais categorias e a prova **"Total do extrato = Total da DFC"**. O quadro só abre sozinho quando há **conferência** a fazer (lote abortado).
+
+### Premissas assumidas (decisões a confirmar)
+
+1. **Realocação só dentro das atividades operacionais** (padrão): títulos de Obras/Investimento ficam em "Pagamento a fornecedores" e são contados como "não realocados" — assim o **Caixa Líquido Operacional nunca muda**, como o enunciado exige. Há uma opção (**"Atividades da DFC → Também para Investimento / Financiamento"**) que realoca também para elas; ela muda o Caixa Operacional (e o de Investimento), **nunca** o total de saídas do banco nem o saldo final.
+2. Títulos do Contas a Pagar **além do teto do lote** são descartados em silêncio (sem alerta, como pedido). A marca discreta por linha do extrato "sem títulos Pago no Contas a Pagar neste dia" foi mantida (é leve e por linha, não uma lista).
+3. A compactação vale **só para `esp2:saidas`**; as demais chaves do FCX seguem em texto puro.
+
+### Testes
+
+`tests/teste-dfc-saidas-unificado-152.mjs` — **192 verificações** (129 da v15.2, adaptadas, + 63 do ajuste v15.2.1) com código real extraído de `index.html`/`fcx.html` e dados 100% fictícios: retenção de 2 backups e rotina das 23:59 (Postgres), filtros do servidor, compactação/cache (IndexedDB simulado), importação dos dois layouts (CSV/XLSX/XLS reais quando o SheetJS está instalado; senão os casos ficam "pulados"), **prova ao centavo** `Σ categorias DFC após o desdobramento = Σ lançamentos OFX do mês` (jan/2026 = R$ 106.708,90), invariantes (banco, saldo final, caixa operacional), abortos por lote e por mês, estresse com 24 cenários (289 lotes desdobrados), ausência do botão e dos alertas na DFC e paridade com a v15.1 com a flag desligada. Rodar: `NETLIFY_DB_URL=… NODE_PATH=… XLSX_PATH=<pasta do xlsx> node tests/teste-dfc-saidas-unificado-152.mjs`.
+
+`tests/e2e-saidas-v152.cjs` — **37 verificações no navegador real** (27 da v15.2, adaptadas, + 10 do ajuste v15.2.1) (Chromium + servidor local + Postgres, SheetJS): importa o CSV do Contas a Pagar atual e o XLSX do layout antigo (`PGTO.*` + `AgendaPagto`) pela tela FCX › Saídas, confere no Postgres (compactado, hash, contagem e valor), mostra a DFC de janeiro/2026 desdobrada com a prova ao centavo, a ausência do botão e dos alertas, o modo inteligente sem duplicar, o "Substituir" com confirmação, o cache (reabrir o painel baixa só os metas) e a volta à v15.1 com a flag desligada. Rodar: `bash tests/preparar-banco.sh`, `node tests/servidor-local.mjs 8890 &` e `NODE_PATH=… XLSX_PATH=… node tests/e2e-saidas-v152.cjs`.
+
+Os testes das versões anteriores foram **adaptados só nas expectativas que a v15.2 muda de propósito**: o hash do `fcx.html`, o rótulo/selo "v15.2", o hash da árvore `netlify/` e a contagem de botões/ações. Nenhuma outra verificação foi afrouxada.
+
+## v15.1 · Hotfix crítico de arquitetura e desempenho da Conciliação de Cartões (recurso `gestao_v151`, depende da `gestao_v1419`; rótulo visual **v15.1**)
+
+**O problema.** Em Produção (cerca de R$ 20,15 milhões por mês e mais de 150.000 transações entre ERP, Getnet, SafraPay, Credsystem e OFX) a tela **Conciliação de Cartões** da v14.9 travava ("Página sem resposta") e mostrava **"OFX: não foi possível ler — use Recalcular"**. Quatro causas, todas fechadas aqui:
+
+1. **OFX lido como coleção inteira.** A tela esperava a coleção `extratos` completa (centenas de páginas) e estourava o limite de 10 s das Netlify Functions. **Agora** cada conta bancária dos contratos é lida **sozinha**, em segundo plano, em páginas de até **768 KB**, com limite de **25 s** por requisição e **uma** nova tentativa automática (só em erro 5xx, 429, 408 ou tempo esgotado; nunca em 4xx). A tela **não espera** a leitura: a pílula do topo mostra **"OFX: lendo conta 2/4…"** (a conta vai no `title`) e o **Creditado OFX** de cada contrato é atualizado quando a conta dele termina. Se uma conta falha, as outras continuam e a mensagem diz qual conta e por quê. Se **duas contas seguidas** falham (cada uma já com a nova tentativa), o servidor está fora do ar: as demais contas são marcadas como "não lida" **sem esperar** (disjuntor, `ADQ151.OFX_DISJUNTOR`), em vez de 2 × 25 s por conta; o **Recalcular** tenta de novo.
+2. **Cruzamento síncrono sobre ~150.000 linhas.** ERP × Adquirente × Taxas × OFX, o Saldo a Receber, o Nível 1, a auditoria, a ordenação e a assinatura (hash) dos documentos agora rodam em **fatias cooperativas**: no máximo **1.500 registros por fatia**, devolvendo a thread ao navegador (MessageChannel) a cada **8 ms**. O resultado é guardado em memórias que as funções síncronas já existentes consultam; o que ainda não está pronto aparece como "calculando", nunca como tela congelada. O relógio é lido a cada **8 registros** (`ADQ151.CHECA_RELOGIO`; era 32 no primeiro desenho da v15.1). A etapa "Indicadores e taxa efetiva" foi dividida em duas tarefas (triangulação ERP × adquirente × OFX e resumo dos indicadores, ~15–20 ms cada, com cessão entre elas) e toda chamada síncrona que sobra depois do preparo em fatias é cronometrada (`Pipe151.stats.sinc`; hoje a maior é a triangulação, ~14–21 ms). Os desenhos de **andamento** (conta do OFX lida, etapa pronta) são espaçados em, no mínimo, **200 ms** (`Coop151.renderAndamento`, `ADQ151.RENDER_ANDAMENTO_MS`): cada desenho completo da tela custa cerca de 30 ms de layout e, em sequência, competiam com o cálculo; ação da pessoa (clique, filtro, mês) continua imediata. A ordenação cooperativa é **estável e idêntica** ao `Array.sort` (testada).
+3. **Nada grande no `localStorage` / `sessionStorage`.** Dados brutos (ERP, Adquirente, OFX, lotes, agendas) e os índices ficam **só na memória do navegador** (Maps em RAM). Uma trava no `setItem` **recusa qualquer valor acima de 256 KB** (`QuotaExceededError`, que todo chamador do painel já trata) e o adaptador local grava **apenas em memória** as coleções brutas e qualquer documento com mais de 2.000 linhas num array. Com a massa do stress-test o armazenamento do navegador ficou em **52 bytes** no total.
+4. **DOM.** Nenhum contrato abre sozinho com mais de **500 linhas diárias** (na prática o que estava aberto de outra competência volta recolhido); toda sub-tabela expandida nasce com **30 linhas**, com **"Ver mais 30"** e **"Ver todas"** sob demanda, e **teto de 1.000 linhas** no DOM mesmo clicando muitas vezes.
+
+**Decisão técnica registrada: Web Worker não foi usado.** O enunciado aceitava Web Worker **ou** time-slicing de 8 ms. Um Worker exigiria copiar (clonar) as ~150.000 linhas para outra thread a cada cálculo e reescrever as funções do motor (que leem `Repo`, `AdqTaxas`, `DiasUteis`…), com risco real de resultado diferente. O time-slicing preserva **exatamente** o código da v14.9: as funções são **derivadas do próprio código-fonte** em versão assíncrona cooperativa (com âncoras de contagem exata: se uma âncora não bater, a otimização daquela função **não liga** e vale a v14.9). A equivalência foi **medida**: 23 de 23 resultados idênticos aos da v14.9 sobre a massa.
+
+### Mudanças no servidor (aditivas e compatíveis)
+
+- `GET /api/docs?colecao=extratos` ganhou filtros opcionais **`contaId`** (uma ou várias contas, até 20), **`mesDe`** / **`mesAte`** (competência AAAA-MM) e **`maxBytes`** (teto de JSON da página, de 64 KB a 3,5 MB). A resposta traz **`filtrado: true`**. Sem os parâmetros nada muda (a leitura da coleção inteira é a mesma de antes). Um painel novo falando com um servidor antigo filtra no navegador e conta o fato (`OfxInc.stats.filtroIgnorado`).
+- Migração nova `20261114120000_indice_extratos_conta.sql`: índice parcial `idx_documentos_extratos_conta` em `((dados->>'contaId'), doc_id) WHERE colecao = 'extratos'`, repetível (`IF NOT EXISTS`) e que não altera dados. **Atenção:** é um `CREATE INDEX` comum (não concorrente), então **bloqueia gravações em `documentos` por alguns instantes** durante a publicação; faça a publicação fora do horário de movimento. Sem o índice o filtro continua correto, só mais lento.
+- O teste de migrações agora conta **11 migrações (6 aditivas)**; o módulo embutido (`netlify/lib/migracoes-embutidas.mjs`) foi regenerado e confere com a pasta.
+
+### Como liga e desliga
+
+- Recurso `gestao_v151` (versão `v15.1`), dependente da `gestao_v1419`. **Homologação** sempre ligada; **Produção e Falco só depois de "Liberar Versão em Produção"**. **Desligado = v14.9**, tela por tela: cada função trocada guarda a original e é devolvida exatamente (`Otim151._remover`).
+- O selo do cabeçalho passa a mostrar **"v15.1 · Homologação"** (e Produção / Falco após a liberação). A versão interna do recurso é a própria `v15.1` (sem mapeamento de rótulo); a `gestao_v1419` segue com o valor interno `v14.19` e o rótulo `v14.9`.
+
+### Resultado do stress-test (navegador real, servidor local + Postgres, dados fictícios)
+
+Massa: **50.000 linhas de ERP**, **120.000 vendas de adquirente** (Getnet e SafraPay, em CSV e xlsx, gravadas pelo painel e pelo servidor reais), **20.000 lançamentos de OFX no mês** (6 contas) e histórico de 6 meses (36.000), total de 55.776 lançamentos de OFX lidos pela tela. Quadros e tarefas longas medidos no próprio navegador (`requestAnimationFrame` e `PerformanceObserver`), com o carregamento inicial do FCX fora da janela (ver "Limites").
+
+| Ação | v14.9 (recurso desligado) | v15.1 (pior quadro por execução limpa) |
+|---|---|---|
+| Abrir a Conciliação (jan/2026) | 7 quadros > 55 ms · pior **1.533 ms** · 5 tarefas longas | **0 quadros > 50 ms** · pior 33–50 ms · 0 tarefas longas |
+| Trocar o filtro para um contrato | 6 quadros · pior **800 ms** · 6 tarefas longas | **0** · pior 17 ms |
+| Voltar para Todos | 1 quadro · pior **433 ms** · 1 tarefa longa | **0** · pior 17 ms |
+| Abrir o detalhe (clique real) | 0 · pior 17 ms | **0** · pior 17 ms (19 linhas no DOM) |
+| Trocar de competência | 0 · pior 17 ms | **0** · pior 17 ms |
+| Recalcular | 12 quadros · pior **1.617 ms** · 10 tarefas longas | **0** · pior 17–33 ms |
+| Total de quadros bloqueados no roteiro | **26** | **0** |
+
+**Como ler os números e o que ficou de fora.**
+
+1. O relógio de quadros (`requestAnimationFrame`) avança de 16,7 em 16,7 ms: os valores possíveis são 17, 33, 50, 67 ms…; 50 ms = 3 quadros e **não** conta como bloqueio; só se conta quadro acima de **55 ms** (67 ms em diante), e tarefa longa é a do Chrome (≥ 50 ms).
+2. A **primeira pintura** sai em ~0,5 s (461–687 ms) e a tela completa, com as 6 contas do OFX, em ~1,9–2,4 s; a v14.9 congelava a tela por até 1,5 s ao abrir e 1,6 s no Recalcular.
+3. **Nem toda execução é limpa de primeira.** Em 10 execuções do roteiro completo com o código final, **6 foram limpas** e **4 tiveram, só na abertura, um quadro isolado de 67 ms (3 vezes) ou uma tarefa de 50–62 ms com quadros de até 50 ms (1 vez, mais as tarefas longas que acompanharam os 67 ms)**; a repetição passou. Nunca houve quadro acima de 67 ms (a v14.9: 433 a 1.617 ms). A causa medida é o **primeiro desenho com dados da tela**: ~21 ms de montagem do HTML com o código ainda frio mais ~25 ms do primeiro layout (a mesma tela re-layouta em 3–4 ms depois), ou seja ~46–52 ms no limiar, somados ao acaso a uma fatia de ≤ 8 ms ou a uma coleta de lixo de 5–15 ms. O sandbox de teste (Chromium com renderização por software, 2 CPUs divididas com o servidor e o Postgres) agrava o caso.
+4. Por isso o teste **repete o roteiro (até 3 vezes, página nova)** e só **reprova de imediato com quadro ou tarefa de 100 ms ou mais**; as tentativas ficam impressas (use `TENTATIVAS=1` para exigir uma tentativa limpa de primeira). Isso não esconde congelamento: a tela segue respondendo, e uma regressão de verdade (centenas de ms) reprova em todas as tentativas.
+5. A medição inicial usava `document.body.innerText` dentro da janela medida, o que força layout da página inteira e **inflava** os quadros; a janela medida agora só lê o estado em JavaScript (a pílula e o texto da tela são conferidos fora dela).
+
+### Limites a saber
+
+1. **Tudo isto vale com o recurso ligado.** Em Produção, só depois de "Liberar Versão em Produção".
+2. O **Netlify tem limite de 10 s por função** e o servidor local do teste não o reproduz. O desenho (páginas ≤ 768 KB por conta, 25 s no navegador, 1 nova tentativa) foi **testado com falhas simuladas** (503, 429, resposta que não chega, 4xx sem repetição), mas **o tempo real de cada página no Netlify só se confirma em Produção**. Se uma conta ainda estourar, a mensagem diz qual conta e o **Recalcular** tenta de novo só o que falta.
+3. A coleção `extratos` inteira continua sendo assinada **pela DFC** (ela precisa de todos os meses). A Conciliação deixou de **esperar** por ela e, quando ela termina de chegar, os índices por conta são refeitos a partir da memória, uma vez, sem nova requisição.
+4. A **pré-carga do FCX** (iframe + biblioteca xlsx, ~110 ms) acontece logo após o login e **não é da Conciliação**; `fcx.html` é a Regra de Ouro e não foi alterado. O stress-test espera 6,5 s depois do login para medir só a Conciliação.
+5. A ordem interna de alguns mapas auxiliares (`usados`) pode diferir da v14.9; os **valores, totais e linhas exibidos** foram conferidos como idênticos.
+6. O modo cooperativo troca tempo de CPU por fluidez: a primeira pintura sai em ~0,5 s e a tela completa em ~1,8–2,4 s com a massa, contra a tela **congelada** por até 1,4 s da v14.9.
+7. **Web Worker não foi usado** (veja a decisão acima): o limite prático é o primeiro desenho com dados (~45–50 ms com código frio) e a coleta de lixo; ambos ficam no limiar de 50 ms e, em casos raros do sandbox de teste, aparece um quadro isolado de 67 ms.
+8. **Voltar do Recalcular:** o clique em Recalcular logo depois de outro Recalcular, com as memórias ainda frias, recalcula o "antes" na hora (~0,3 s na massa, contra 1,6 s da v14.9); com as memórias quentes (o caso normal) não passa de um quadro.
+9. **DFC e leitura da coleção inteira:** a DFC continua precisando de todos os meses do OFX. Se ela pedir um extrato antes de a Conciliação ter lido a conta, a v15.1 responde pelo caminho da v14.9 (só quando a coleção já está na memória e a Conciliação não está calculando) e **sobe a versão dos extratos** a cada conta lida, para que nenhuma memória da v14.9 (tarifas, auditoria, indicadores) fique com o OFX velho.
+
+### Testes
+
+- `tests/teste-hotfix-v151.mjs`: **76** verificações em Node, sem navegador e sem banco, sobre o **código real** do painel: Regra de Ouro e recurso; constantes (25 s, 1 nova tentativa, 768 KB, 1.500 registros, 8 ms, 30 linhas, teto 1.000, 500 diárias, 256 KB); leitura por conta com repetição (503/429, tempo esgotado, 4xx sem repetição), páginas com cursor, servidor antigo e índice por conta; pílula; fatias nunca acima de 1.500 registros nem de ~8 ms e ordenação idêntica ao `Array.sort`; trava de armazenamento e adaptador em RAM; varredura que garante **nenhum acesso direto a `localStorage`/`sessionStorage`/IndexedDB** nos módulos v15.1; DOM de 30 linhas ("Ver mais 30", teto 1.000, recolher ao trocar de mês); desligado devolve as funções originais.
+- `tests/teste-extratos-filtro-v151.mjs` (servidor + Postgres): filtros `contaId` / `mesDe` / `mesAte`, `filtrado: true`, páginas com `maxBytes` e `apos`, validações 400/401 e índice repetível com `EXPLAIN`.
+- `tests/e2e-ofx-conta-v151.mjs` e `tests/e2e-estresse-v151.mjs` (navegador, **à parte dos testes de Node puro**: pedem Playwright, `psql` e `pg_restore`; veja `tests/estresse-v151/LEIA-ME.md`): o primeiro (15 verificações) simula atraso, 503 com nova tentativa, conta que não responde, servidor fora do ar (disjuntor) e recuperação pela pílula e pelo Creditado OFX; o segundo (13 verificações) restaura a massa (`tests/estresse-v151/massa151.dump`, 1,7 MB), mede quadros e tarefas longas em abrir, filtro, voltar, detalhe, competência e Recalcular, confere o armazenamento do navegador e o máximo de 30 linhas por sub-tabela, e **falha se algum quadro passar de 55 ms ou houver tarefa longa em todas as tentativas** (veja "Como ler os números").
+- Ajustados por causa desta versão: `teste-migracoes` (11 migrações), `teste-padronizacao-versao-v149` (v15.1 no topo da ordem e no selo), `teste-v14192-melhorias` e `teste-economia-netlify-1410` (hash do backend e contagem de botões).
+- **Regra de Ouro:** `public/fcx.html`, `public/contabilidade.html` e `public/contabilidade_v1391.html` são **byte a byte** os mesmos (md5 `640800e0…`, `a41642fb…`, `ea73d20b…`), e as regiões protegidas do painel mantêm os hashes da v14.17.
 
 ## v14.9 · Padronização de versão e auditoria de entrega (o rótulo visual é v14.9; o código é o da v14.19.2 e a flag continua `gestao_v1419`)
 

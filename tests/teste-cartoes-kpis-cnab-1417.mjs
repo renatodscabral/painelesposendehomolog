@@ -237,7 +237,7 @@ for (const [f, h] of [['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.
 }
 /* fcx.html: ÚNICA exceção autorizada (complemento dos dois layouts do Contas a Pagar do ERP: só a importação de Saídas, atrás de gestao_v1417). O arquivo anterior tinha md5 0c13655f…; o novo é conferido aqui e,
    em detalhe, no teste-baixas-erp-layouts-1417 (cálculos, relatórios, storage e FCXAPI idênticos por região). */
-chk('Regra de Ouro: public/fcx.html = v14.08 + a exceção autorizada do complemento (md5 640800e0…)', fs.existsSync(path.join(raiz, 'public', 'fcx.html')) && md5(fs.readFileSync(path.join(raiz, 'public', 'fcx.html'))).startsWith('640800e0'));
+chk('Regra de Ouro: public/fcx.html = v14.08 + a exceção autorizada do complemento (md5 145f7f37… = a da v15.2.1 80a05e8b… + a exceção autorizada da v15.2.2: leitor unificado de FCX › Saídas sem flag)', fs.existsSync(path.join(raiz, 'public', 'fcx.html')) && md5(fs.readFileSync(path.join(raiz, 'public', 'fcx.html'))).startsWith('145f7f37'));
 chk('roteador: as ações a17-* vão para o módulo novo, antes das a15-* e a14-*', html.indexOf('[/^a17-/, () => Adq17]') > 0 && html.indexOf('[/^a17-/, () => Adq17]') < html.indexOf('[/^a15-/, () => Adq15]') && html.indexOf('[/^a15-/, () => Adq15]') < html.indexOf('[/^a14-/, () => Adq14]'));
 chk('o motor da v14.15 (Adq15.triangular) segue sendo a fonte única: o módulo novo não reimplementa o cruzamento (nenhum "calcularMes(" nem "lerErpLinhas(" dentro de ADQ17/Adq17)', !/calcularMes\(|lerErpLinhas\(|lerGetnetTexto\(/.test(adq17));
 

@@ -23,6 +23,10 @@ export const FORMATO = 2;                               // v14.13: + tabelas de 
 export const FORMATO_LEGADO = 1;
 const FORMATOS_ACEITOS = [FORMATO_LEGADO, FORMATO];
 export const RECURSO13 = 'gestao_v1413';
+/* v15.2 · economia de créditos do Netlify (recurso gestao_v152): o banco guarda só os 2 pontos mais recentes (o excedente é apagado logo depois de gravar um novo ponto) e a rotina
+   das 23:59 encerra sem gravar nada quando o dia (Brasília) já tem um ponto PRIMEIRO_ACESSO ou MANUAL. Desligado = retenção e rotina da v15.1 (BACKUP_NUVEM_RETENCAO, padrão 60). */
+export const RECURSO152 = 'gestao_v152';
+export const RETENCAO_152 = 2;
 export const TIPOS = ['AUTOMATICO', 'MANUAL', 'PRIMEIRO_ACESSO'];
 export const LIMITE_LISTA = 30;                         // a tela mostra os 30 pontos mais recentes
 export const RAIZES_FORA = FORA_ESCOPO;
@@ -35,8 +39,9 @@ const FORA_SQL = RAIZES_FORA.map(r => `'${r}'`).join(', '); // constantes do có
 const noEscopo = a => `split_part(${a}.colecao, '/', 1) NOT IN (${FORA_SQL})`;
 const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '').trim();
 
-/** Quantos pontos o banco guarda (padrão 60; mínimo 30 = o que a tela lista; máximo 365). Variável opcional BACKUP_NUVEM_RETENCAO. */
-export function retencao() { const n = parseInt(env('BACKUP_NUVEM_RETENCAO'), 10); return Number.isFinite(n) ? Math.min(Math.max(n, LIMITE_LISTA), 365) : 60; }
+/** Quantos pontos o banco guarda (padrão 60; mínimo 30 = o que a tela lista; máximo 365). Variável opcional BACKUP_NUVEM_RETENCAO.
+    v15.2: com o recurso gestao_v152 ligado (`v152 = true`) a retenção é fixa em RETENCAO_152 (2 pontos) e a variável de ambiente não vale. */
+export function retencao(v152 = false) { if (v152) return RETENCAO_152; const n = parseInt(env('BACKUP_NUVEM_RETENCAO'), 10); return Number.isFinite(n) ? Math.min(Math.max(n, LIMITE_LISTA), 365) : 60; }
 
 const mascaraCpf = d => (/^\d{11}$/.test(d || '') ? `•••.•••.•••-${d.slice(9)}` : '');
 const dig = v => String(v ?? '').replace(/\D/g, '');
@@ -90,6 +95,12 @@ async function recurso13(c, sess) {
   if (ambienteAtual() === 'homolog') return true;
   try { const { rows: [r] } = await c.query(`SELECT (dados -> '${RECURSO13}' ->> 'ativo') = 'true' AS a FROM documentos WHERE caminho = 'config/recursos'`); return !!r?.a; } catch { return false; }
 }
+/** v15.2 · O recurso gestao_v152 está ligado? Com sessão vale o da sessão; na rotina agendada (sem sessão) lê config/recursos (Homologação: sempre ligado). */
+async function recurso152(c, sess) {
+  if (sess && typeof sess.recursoAtivo === 'function') return !!sess.recursoAtivo(RECURSO152);
+  if (ambienteAtual() === 'homolog') return true;
+  try { const { rows: [r] } = await c.query(`SELECT (dados -> '${RECURSO152}' ->> 'ativo') = 'true' AS a FROM documentos WHERE caminho = 'config/recursos'`); return !!r?.a; } catch { return false; }
+}
 /** Quais tabelas de configuração existem neste banco (nomes vêm do código; nada do usuário entra no SQL). */
 async function tabelasExistentes(c) {
   const { rows } = await c.query(`SELECT t.n FROM unnest($1::text[]) AS t(n) WHERE to_regclass('public.' || t.n) IS NOT NULL`, [NOMES_TABELAS]);
@@ -142,11 +153,12 @@ export async function resumoDoPonto(c, id) {
   return { formato: r.formato, ...resumir({ colecoes: r.colecoes || {}, tabelas: r.tabelas_n || {}, destaques: r.destaques || null }) };
 }
 
-/** Retenção: guarda os N pontos mais recentes (e nunca apaga os ids protegidos, como o ponto que acabou de ser restaurado). */
-async function podar(c, protegidos = []) {
+/** Retenção: guarda os N pontos mais recentes (e nunca apaga os ids protegidos, como o ponto que acabou de ser restaurado).
+    v15.2 (`v152 = true`): N = 2 e o DELETE roda na mesma transação que gravou o ponto novo — o banco nunca fica com mais de 2 pontos (mais os protegidos de uma restauração, que saem na poda seguinte). */
+async function podar(c, protegidos = [], v152 = false) {
   const { rowCount } = await c.query(
     `DELETE FROM painel_backups_historico WHERE id <> ALL($2::bigint[]) AND id NOT IN (SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1)`,
-    [retencao(), protegidos.map(Number).filter(Number.isFinite)]);
+    [retencao(v152), protegidos.map(Number).filter(Number.isFinite)]);
   return rowCount;
 }
 
@@ -240,7 +252,7 @@ export async function restaurarTabelas(sess, tabelas) {
   const autor = await autorDe(sess);
   const prev = await comTrava(c => inserirPonto(c, { tipo: 'AUTOMATICO', autor, preventivo: true, nota: 'Preventivo automático antes de restaurar as tabelas de um arquivo .json', v13: true }), { lockMs: 8000 });
   const r = await comTrava(c => aplicarTabelas(c, tabelas, autor), { lockMs: 10000, stmtMs: 40000 });
-  try { await comTrava(async c => { await podar(c, [prev.id]); }, { lockMs: 3000 }); } catch { /* a retenção roda de novo na próxima criação */ }
+  try { await comTrava(async c => { await podar(c, [prev.id], await recurso152(c, sess)); }, { lockMs: 3000 }); } catch { /* a retenção roda de novo na próxima criação */ }
   console.info(`[painel][backup-nuvem] tabelas de configuração restauradas de um .json por ${autor.uid || '?'} (${ambienteAtual()}); preventivo #${prev.id}`);
   return { ok: true, preventivo: { id: Number(prev.id), dataHora: prev.data_hora.toISOString() }, ...r };
 }
@@ -262,20 +274,21 @@ export async function criarManual(sess, nota = '') {
               extract(epoch FROM now() - max(data_hora))::int AS desde FROM painel_backups_historico WHERE tipo_backup = 'MANUAL' AND NOT preventivo`, [FUSO]);
     if (lim.desde !== null && lim.desde < INTERVALO_MANUAL_S) throw new ErroHttp(429, `Um ponto manual acabou de ser criado. Aguarde ${INTERVALO_MANUAL_S - lim.desde} s para criar outro.`);
     if (lim.hoje >= MAX_MANUAIS_DIA) throw new ErroHttp(429, `Limite de ${MAX_MANUAIS_DIA} pontos manuais por dia atingido (evita que pontos antigos sejam descartados). Os pontos automáticos continuam sendo criados.`);
-    const v13 = await recurso13(c, sess), r = await inserirPonto(c, { tipo: 'MANUAL', autor, nota: obs, v13 });
-    const podados = await podar(c, [r.id]);
+    const v13 = await recurso13(c, sess), v152 = await recurso152(c, sess), r = await inserirPonto(c, { tipo: 'MANUAL', autor, nota: obs, v13 });
+    const podados = await podar(c, [r.id], v152);
     return { ponto: projetar(r), podados, ...(v13 ? { resumo: await resumoDoPonto(c, r.id) } : {}) };
   });
 }
 
 /** 'listar' — os últimos 30 pontos (sem o conteúdo) e o total guardado. */
-export async function listar() {
+export async function listar(sess = null) {
   try {
+    const v152 = !!(sess && typeof sess.recursoAtivo === 'function' && sess.recursoAtivo(RECURSO152));
     const { rows } = await db().pool.query(
       `SELECT id, data_hora, tipo_backup, usuario_cpf, usuario_nome, total_registros, tamanho_bytes, versao_painel, preventivo, nota
          FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1`, [LIMITE_LISTA]);
     const { rows: [t] } = await db().pool.query('SELECT count(*)::int AS n, coalesce(sum(tamanho_bytes), 0)::bigint AS bytes FROM painel_backups_historico');
-    return { pontos: rows.map(projetar), guardados: t.n, bytes: Number(t.bytes), retencao: retencao(), escopo: { fora: RAIZES_FORA } };
+    return { pontos: rows.map(projetar), guardados: t.n, bytes: Number(t.bytes), retencao: retencao(v152), escopo: { fora: RAIZES_FORA }, ...(v152 ? { v152: true } : {}) };
   } catch (e) { throw traduzir(e); }
 }
 
@@ -295,7 +308,7 @@ export async function verificarPrimeiroAcesso(sess) {
       const de_novo = await pontoDeHoje(c);                                  // conferido de novo com a trava: dois logins ao mesmo tempo geram UM ponto só
       if (de_novo) return { ok: true, existe: true, criado: false, ponto: { id: Number(de_novo.id), tipo: de_novo.tipo_backup, dataHora: de_novo.data_hora.toISOString() } };
       const r = await inserirPonto(c, { tipo: 'PRIMEIRO_ACESSO', autor, nota: 'Primeiro acesso do dia', v13: await recurso13(c, sess) });
-      await podar(c, [r.id]);
+      await podar(c, [r.id], await recurso152(c, sess));
       return { ok: true, existe: false, criado: true, ponto: { id: Number(r.id), tipo: r.tipo_backup, dataHora: r.data_hora.toISOString() } };
     }, { lockMs: 4000 });
   } catch (e) {
@@ -305,13 +318,32 @@ export async function verificarPrimeiroAcesso(sess) {
   }
 }
 
-/** Rotina diária (função agendada, 23:59 de Brasília = 02:59 UTC). Idempotente: se já houve um AUTOMATICO nas últimas 20 h, não cria outro. */
+/** v15.2 · verificação única e leve da rotina das 23:59 (UMA consulta, sem transação, sem trava e sem montar o snapshot): o recurso está ligado e o dia civil de Brasília já tem um
+    ponto PRIMEIRO_ACESSO ou MANUAL (o preventivo de uma restauração não conta)? Qualquer falha aqui devolve `null` e a rotina segue pelo caminho completo (nunca deixa de proteger os dados). */
+export async function jaTemPontoDoDia() {
+  try {
+    const { rows: [x] } = await db().pool.query(
+      `SELECT (SELECT (dados -> '${RECURSO152}' ->> 'ativo') = 'true' FROM documentos WHERE caminho = 'config/recursos') AS a,
+              (SELECT id FROM painel_backups_historico WHERE tipo_backup IN ('PRIMEIRO_ACESSO', 'MANUAL') AND NOT preventivo
+                  AND (data_hora AT TIME ZONE $1)::date = (now() AT TIME ZONE $1)::date ORDER BY data_hora DESC, id DESC LIMIT 1) AS hoje,
+              (SELECT tipo_backup FROM painel_backups_historico WHERE tipo_backup IN ('PRIMEIRO_ACESSO', 'MANUAL') AND NOT preventivo
+                  AND (data_hora AT TIME ZONE $1)::date = (now() AT TIME ZONE $1)::date ORDER BY data_hora DESC, id DESC LIMIT 1) AS tipo`, [FUSO]);
+    const ligado = ambienteAtual() === 'homolog' || !!x?.a;
+    return { ligado, id: x?.hoje != null ? Number(x.hoje) : null, tipo: x?.tipo || null };
+  } catch { return null; }
+}
+
+/** Rotina diária (função agendada, 23:59 de Brasília = 02:59 UTC). Idempotente: se já houve um AUTOMATICO nas últimas 20 h, não cria outro.
+    v15.2 (recurso gestao_v152): se o dia civil de Brasília já tem um ponto PRIMEIRO_ACESSO ou MANUAL, encerra IMEDIATAMENTE, sem regravar o snapshot (nem podar); senão grava e apaga o excedente (retenção de 2). */
 export async function agendado() {
+  const pre = await jaTemPontoDoDia();
+  if (pre?.ligado && pre.id) return { criado: false, pulado152: true, motivo: `v15.2: o dia (Brasília) já tem um ponto ${pre.tipo} (#${pre.id}); rotina das 23:59 encerrada sem regravar o snapshot`, id: pre.id };
   return comTrava(async c => {
     const { rows: [j] } = await c.query(`SELECT id FROM painel_backups_historico WHERE tipo_backup = 'AUTOMATICO' AND NOT preventivo AND data_hora > now() - interval '20 hours' LIMIT 1`);
     if (j) return { criado: false, motivo: 'já existe ponto agendado nas últimas 20 horas', id: Number(j.id) };
+    const v152 = pre ? pre.ligado : await recurso152(c, null);
     const r = await inserirPonto(c, { tipo: 'AUTOMATICO', autor: null, nota: 'Rotina diária 23:59', v13: await recurso13(c, null) });
-    const podados = await podar(c, [r.id]);
+    const podados = await podar(c, [r.id], v152);
     return { criado: true, ponto: projetar(r), podados };
   }, { lockMs: 15000, stmtMs: 25000 });
 }
@@ -393,7 +425,7 @@ export async function restaurar(sess, { id, confirmacao, incluirUsuarios = false
 
   /* 3 · retenção (sem descartar o ponto restaurado nem o preventivo recém-criado) */
   let podados = 0;
-  try { await comTrava(async c => { podados = await podar(c, [pid, prev.id]); }, { lockMs: 3000 }); } catch { /* a retenção roda de novo na próxima criação */ }
+  try { await comTrava(async c => { podados = await podar(c, [pid, prev.id], await recurso152(c, sess)); }, { lockMs: 3000 }); } catch { /* a retenção roda de novo na próxima criação */ }
   console.info(`[painel][backup-nuvem] ponto #${pid} restaurado por ${autor.uid || '?'} (${ambienteAtual()}): ${resumo.criados} criado(s), ${resumo.atualizados} atualizado(s), ${resumo.removidos} removido(s); preventivo #${prev.id}${usuarios ? '; incluiu usuários' : ''}`);
   return { ok: true, restaurado: projetar({ ...meta, versao_painel: null, tamanho_bytes: null, preventivo: false }), preventivo: { id: Number(prev.id), dataHora: prev.data_hora.toISOString() },
     resumo: { criados: resumo.criados, atualizados: resumo.atualizados, removidos: resumo.removidos, colecoes: resumo.colecoes, documentosNoPonto: resumo.aplicados, ...(resumo.tabelas ? { tabelas: resumo.tabelas } : {}), ...(resumo.avisos.length ? { avisos: resumo.avisos } : {}) }, incluiuUsuarios: usuarios, podados };

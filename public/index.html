@@ -2233,7 +2233,7 @@ class NetlifyAdapter {
   /* ---------- documentos ---------- */
   async get(path) { await this._esvaziar(); return (await this._req('GET', this.api + '?caminho=' + encodeURIComponent(path))).doc || null; }
   async list(col, o = {}) {
-    await this._esvaziar(); const base = this.api + '?colecao=' + encodeURIComponent(col);
+    await this._esvaziar(); const base = this.api + '?colecao=' + encodeURIComponent(col) + (o.semFatias ? '&semFatias=1' : '') + (o.idPrefixos && o.idPrefixos.length ? '&idPrefixos=' + encodeURIComponent([].concat(o.idPrefixos).join(',')) : ''); // v15.2: filtros do FCX
     if (o.orderBy && o.limit) return (await this._req('GET', `${base}&ordem=${encodeURIComponent(o.orderBy)}&dir=${o.dir === 'desc' ? 'desc' : 'asc'}&limite=${o.limit}`)).docs;
     let r = [], apos = '';
     for (let i = 0; i < 500; i++) { const p = await this._req('GET', base + (apos ? '&apos=' + encodeURIComponent(apos) : '')); r = r.concat(p.docs); if (!p.proximo) break; apos = p.proximo; }
@@ -4399,6 +4399,10 @@ function g17() { return typeof Recursos !== 'undefined' && Recursos.ativo('gesta
 function g18() { return typeof Recursos !== 'undefined' && Recursos.ativo('gestao_v1418') && g17(); }
 /** v14.19 · DFC automático, Conciliação de Cartões em 3 blocos, cruzamento em 2 níveis e Líquido pós Taxa Efetiva Total: recurso ativo neste ambiente? (depende da v14.18; desligado, tudo se comporta como na v14.18.2) */
 function g19() { return typeof Recursos !== 'undefined' && Recursos.ativo('gestao_v1419') && g18(); }
+/** v15.1 · hotfix de desempenho da Conciliação de Cartões (OFX por conta, fatias cooperativas, dados só em memória, DOM em 30 linhas): recurso ativo neste ambiente? (depende da v14.19; desligado, tudo se comporta como na v14.9) */
+function g151() { return typeof Recursos !== 'undefined' && Recursos.ativo('gestao_v151') && g19(); }
+/** v15.2 · economia no Netlify, fonte única de pagamentos (FCX › Saídas), desdobramento CNAB blindado e DFC enxuta: recurso ativo neste ambiente? (depende da v15.1; desligado, tudo se comporta como na v15.1) */
+function g152() { return typeof Recursos !== 'undefined' && Recursos.ativo('gestao_v152') && g151(); }
 function g96() { return typeof Recursos !== 'undefined' && Recursos.ativo('gestao_v1396'); }
 function g95() { return typeof Recursos !== 'undefined' && Recursos.ativo('backup_nuvem_v1395'); }
 function g94() { return typeof Recursos !== 'undefined' && Recursos.ativo('gestao_v1394'); }
@@ -4412,7 +4416,9 @@ function g93() { return typeof Recursos !== 'undefined' && Recursos.ativo('gesta
  * (o documento config/recursos da Homologação vai para a Produção junto com as Configurações gerais, e também para a Falco).
  */
 const Recursos = {
-  LISTA: { pe_v1365: { versao: 'v13.65', titulo: 'Ponto de Equilíbrio: cards reativos ao mês e realizado por mês normalizado' }, ret_credsystem_v1366: { versao: 'v13.66', titulo: 'Retaguarda: aba Pendências Credsystem (cancelamentos, ocorrências e baixas indevidas)' }, seg_v1367: { versao: 'v13.67', titulo: 'Data da Última Conciliação nos depósitos, trava de alto risco nas exclusões e Reverter Ação no log' }, versoes_v1368: { versao: 'v13.68', titulo: 'Versão ativa no cabeçalho e quadro Versões dos Ambientes' }, pe_v13681: { versao: 'v13.68.1', titulo: 'Ponto de Equilíbrio: realizado estrito (R$ 0 sem importação) e projeção opcional pela média cadastral' }, conc_v1369: { versao: 'v13.69', titulo: 'Conciliação de Meios de Pagamento (Crédito de Terceiros por EC, Depósitos, Pix, Esposende Card e Resumo do Fechamento) e ECs por empresa' }, adq_emp_v13691: { versao: 'v13.69.1', titulo: 'Regras de taxa (adquirente + bandeira) por Empresa / CNPJ, com Todas / Padrão como reserva' }, conc_tx_v1370: { versao: 'v13.70', titulo: 'Taxas por Empresa/CNPJ + Adquirente com herança para os ECs e vínculo automático do EC pelo CNPJ' }, conc_varr_v13701: { versao: 'v13.70.1', titulo: 'Varredura e auditoria dos ECs por empresa (lojas × ECs, múltiplos ECs, duplicados e legados)' }, conc_getnet_v1371: { versao: 'v13.71', titulo: 'Conciliação Getnet (ERP × extrato), auditoria de MDR, custo de POS e antecipação com abatimento do aluguel das maquininhas' }, conc_erp_v13711: { versao: 'v13.71.1', titulo: 'Leitor da Apuração dos Créditos (ERP): cabeçalho nas 10 primeiras linhas, nomes reais das colunas e descarte de títulos e totais' }, conc_unif_v1372: { versao: 'v13.72', titulo: 'Fonte única de taxas (Regras de Taxa) e Auditoria de Adquirentes unificada: Conciliação e Cruzamento, Regras de Taxa Contratuais e Resumo do Fechamento' }, conc_det_v1373: { versao: 'v13.73', titulo: 'ERP Analítico Detalhado: trava de totais, prestações (LOTE) na Conciliação Credsystem, PIX - POS com a taxa do FCX e fechamento pelo sistema' }, conc_ofx_v1374: { versao: 'v13.74', titulo: 'Conciliação bancária: vendas do dia D × extrato OFX do dia D+1 (débito Getnet por bandeira, antecipação Getnet, PIX Credsystem, Pix direto e sangrias), autorizações NSU/AUT e relatório de conciliados, divergências e pendências' }, conc_lote_v13741: { versao: 'v13.74.1', titulo: 'Débito esperado no banco inclui as prestações (DOCUMENTO LOTE, COMPLEMENTO em branco) pelo valor líquido' }, conc_leitura_v13742: { versao: 'v13.74.2', titulo: 'Garantia de leitura do ERP: classificação Débito (DEBITO ou LOTE) × Crédito (CREDITO ou PAR), quadro de leitura por operadora e filtro de conta que não descarta lançamentos sem empresa' }, ret_lote_v13743: { versao: 'v13.74.3', titulo: 'Recebimentos de prestação (LOTE) gravados na Conciliação dos Recebimentos da Retaguarda como cartão de débito, somados aos demais recebimentos em cartão'  }, fcx_semanas_v1377: { versao: 'v13.77', titulo: 'FCX: semana informada no Peso dos dias (visão e Orçamento semanais seguem a semana cadastrada), coluna "Saldo do período" e valores em R$ fixos na linha do Saldo acumulado'  }, fcx_recebivel_v1378: { versao: 'v13.78', titulo: 'FCX: aba Recebível Diário (relatório de Contas a Pagar e Receber para a diretoria, em paisagem) com crítica de carga, cartão da Conciliação, prestação da Retaguarda, semanas seguintes com farol e saídas detalhadas'  }, fcx_recebivel_v1379: { versao: 'v13.79', titulo: 'Recebível Diário: capa só com tabelas (saídas por conta e por forma de pagamento), R$ com centavos em todas as células, LOTE só do arquivo, detalhamento com quebra de linha e A4 paisagem' }, fcx_recebivel_v1380: { versao: 'v13.80', titulo: 'Recebível Diário: cartão por adquirente e bandeira (bruto, MDR, antecipação, POS e líquido), Credsystem como recebível futuro no vencimento, Prestação em Débito, Resumo Consolidado de Entradas com gráfico e gráfico da previsão semanal' }, fcx_recebivel_v1381: { versao: 'v13.81', titulo: 'Recebível Diário: capa executiva com um único Consolidado de Entradas (Vendas + Prestações) por meio de pagamento, cartão por adquirente e Saídas do dia lado a lado' }, fcx_recebivel_v1382: { versao: 'v13.82', titulo: 'Recebível Diário: impressão/PDF limpos (sem formulário e alertas), Capa → Semanas → Detalhamentos com folha nova e linhas inteiras, saídas por fornecedor e valor, máscara de moeda nos campos' }, acessos_v1383: { versao: 'v13.83.1', titulo: 'Gestão de Acessos: sub-permissões por tela e ação lidas pelo roteador, perfil Loja (ponta) com "Pode solicitar viagem" e CPF validado, permissão Visão / Dashboard com o Resumo do Recebível do Dia na Tela Inicial' }, acessos_v1384: { versao: 'v13.84', titulo: 'Gestão de Acessos: "Colaboradores sem acesso" recolhido num agrupador com contador (busca e filtros dentro)' }, fcx_periodo_v1385: { versao: 'v13.85', titulo: 'FCX · Visualização: período por calendário (Data Inicial / Data Final) e detalhamento diário com agrupadores de Entradas e Saídas' }, contabil_v1386: { versao: 'v13.86', titulo: 'Módulo Contábil (Módulo 12): plano de contas único, partidas dobradas, relatórios e o plano de contas do FCX lido do Contábil (somente leitura no FCX)' }, rd_cartao_v1387: { versao: 'v13.87', titulo: 'Recebível Diário: prestação no cartão como "Débito <bandeira>" com MDR, débito × crédito por adquirente, Resumo de Fechamento por Adquirente e Credsystem só consolidada' }, gestao_v1419: { versao: 'v14.19', titulo: 'Conciliação de Cartões simplificada e automática: DFC limpo (sem seletores: créditos casados pela Auditoria entram sozinhos em Recebimento de cartões / Recebimento Credsystem e o Líquido Esperado da Auditoria é o Previsto dos cartões, com selo de 1 linha); tela em 3 blocos (barra compacta de carga e competência, 4 cards executivos e tabela única de contratos por adquirente com drill-down); cruzamento em 2 níveis (ERP consolidado por adquirente × soma dos contratos importados, e contrato × taxas × OFX individual por CNPJ) com contratos sem Lojas Vinculadas; Líquido Esperado e Saldo a Receber abatendo a Taxa Efetiva Total (MDR + antecipação + POS + retenções), com busca de tarifas de POS e retenções nas demais contas do CNPJ e pelo Cadastro de POS; mantém a OP = CX na Retaguarda (v14.18.1) e as vigências de antecipação por contrato (v14.18.2); desempenho: a tela não trava mais (OFX em segundo plano com limite de 10 s, cache por competência validado pelo conteúdo e drill-down sob demanda com 50 linhas); refinamentos (6 melhorias): contrato “Sem movimento no mês” (conta como presente e libera o ERP × Adquirente com R$ 0,00), DFC executiva só com o Realizado (sem Previsto/Orçado nem variação), Relatório DFC horizontal mês a mês com Total Acumulado (PDF A4 paisagem, Excel e CSV), exportação do Extrato OFX com todos os lançamentos filtrados, reclassificação de categorias em lote por planilha (uma conta por arquivo, arquivo de outra conta recusado, categoria inexistente mantida e listada) e modal central de progresso com cronômetro e cancelamento' },
+  LISTA: { pe_v1365: { versao: 'v13.65', titulo: 'Ponto de Equilíbrio: cards reativos ao mês e realizado por mês normalizado' }, ret_credsystem_v1366: { versao: 'v13.66', titulo: 'Retaguarda: aba Pendências Credsystem (cancelamentos, ocorrências e baixas indevidas)' }, seg_v1367: { versao: 'v13.67', titulo: 'Data da Última Conciliação nos depósitos, trava de alto risco nas exclusões e Reverter Ação no log' }, versoes_v1368: { versao: 'v13.68', titulo: 'Versão ativa no cabeçalho e quadro Versões dos Ambientes' }, pe_v13681: { versao: 'v13.68.1', titulo: 'Ponto de Equilíbrio: realizado estrito (R$ 0 sem importação) e projeção opcional pela média cadastral' }, conc_v1369: { versao: 'v13.69', titulo: 'Conciliação de Meios de Pagamento (Crédito de Terceiros por EC, Depósitos, Pix, Esposende Card e Resumo do Fechamento) e ECs por empresa' }, adq_emp_v13691: { versao: 'v13.69.1', titulo: 'Regras de taxa (adquirente + bandeira) por Empresa / CNPJ, com Todas / Padrão como reserva' }, conc_tx_v1370: { versao: 'v13.70', titulo: 'Taxas por Empresa/CNPJ + Adquirente com herança para os ECs e vínculo automático do EC pelo CNPJ' }, conc_varr_v13701: { versao: 'v13.70.1', titulo: 'Varredura e auditoria dos ECs por empresa (lojas × ECs, múltiplos ECs, duplicados e legados)' }, conc_getnet_v1371: { versao: 'v13.71', titulo: 'Conciliação Getnet (ERP × extrato), auditoria de MDR, custo de POS e antecipação com abatimento do aluguel das maquininhas' }, conc_erp_v13711: { versao: 'v13.71.1', titulo: 'Leitor da Apuração dos Créditos (ERP): cabeçalho nas 10 primeiras linhas, nomes reais das colunas e descarte de títulos e totais' }, conc_unif_v1372: { versao: 'v13.72', titulo: 'Fonte única de taxas (Regras de Taxa) e Auditoria de Adquirentes unificada: Conciliação e Cruzamento, Regras de Taxa Contratuais e Resumo do Fechamento' }, conc_det_v1373: { versao: 'v13.73', titulo: 'ERP Analítico Detalhado: trava de totais, prestações (LOTE) na Conciliação Credsystem, PIX - POS com a taxa do FCX e fechamento pelo sistema' }, conc_ofx_v1374: { versao: 'v13.74', titulo: 'Conciliação bancária: vendas do dia D × extrato OFX do dia D+1 (débito Getnet por bandeira, antecipação Getnet, PIX Credsystem, Pix direto e sangrias), autorizações NSU/AUT e relatório de conciliados, divergências e pendências' }, conc_lote_v13741: { versao: 'v13.74.1', titulo: 'Débito esperado no banco inclui as prestações (DOCUMENTO LOTE, COMPLEMENTO em branco) pelo valor líquido' }, conc_leitura_v13742: { versao: 'v13.74.2', titulo: 'Garantia de leitura do ERP: classificação Débito (DEBITO ou LOTE) × Crédito (CREDITO ou PAR), quadro de leitura por operadora e filtro de conta que não descarta lançamentos sem empresa' }, ret_lote_v13743: { versao: 'v13.74.3', titulo: 'Recebimentos de prestação (LOTE) gravados na Conciliação dos Recebimentos da Retaguarda como cartão de débito, somados aos demais recebimentos em cartão'  }, fcx_semanas_v1377: { versao: 'v13.77', titulo: 'FCX: semana informada no Peso dos dias (visão e Orçamento semanais seguem a semana cadastrada), coluna "Saldo do período" e valores em R$ fixos na linha do Saldo acumulado'  }, fcx_recebivel_v1378: { versao: 'v13.78', titulo: 'FCX: aba Recebível Diário (relatório de Contas a Pagar e Receber para a diretoria, em paisagem) com crítica de carga, cartão da Conciliação, prestação da Retaguarda, semanas seguintes com farol e saídas detalhadas'  }, fcx_recebivel_v1379: { versao: 'v13.79', titulo: 'Recebível Diário: capa só com tabelas (saídas por conta e por forma de pagamento), R$ com centavos em todas as células, LOTE só do arquivo, detalhamento com quebra de linha e A4 paisagem' }, fcx_recebivel_v1380: { versao: 'v13.80', titulo: 'Recebível Diário: cartão por adquirente e bandeira (bruto, MDR, antecipação, POS e líquido), Credsystem como recebível futuro no vencimento, Prestação em Débito, Resumo Consolidado de Entradas com gráfico e gráfico da previsão semanal' }, fcx_recebivel_v1381: { versao: 'v13.81', titulo: 'Recebível Diário: capa executiva com um único Consolidado de Entradas (Vendas + Prestações) por meio de pagamento, cartão por adquirente e Saídas do dia lado a lado' }, fcx_recebivel_v1382: { versao: 'v13.82', titulo: 'Recebível Diário: impressão/PDF limpos (sem formulário e alertas), Capa → Semanas → Detalhamentos com folha nova e linhas inteiras, saídas por fornecedor e valor, máscara de moeda nos campos' }, acessos_v1383: { versao: 'v13.83.1', titulo: 'Gestão de Acessos: sub-permissões por tela e ação lidas pelo roteador, perfil Loja (ponta) com "Pode solicitar viagem" e CPF validado, permissão Visão / Dashboard com o Resumo do Recebível do Dia na Tela Inicial' }, acessos_v1384: { versao: 'v13.84', titulo: 'Gestão de Acessos: "Colaboradores sem acesso" recolhido num agrupador com contador (busca e filtros dentro)' }, fcx_periodo_v1385: { versao: 'v13.85', titulo: 'FCX · Visualização: período por calendário (Data Inicial / Data Final) e detalhamento diário com agrupadores de Entradas e Saídas' }, contabil_v1386: { versao: 'v13.86', titulo: 'Módulo Contábil (Módulo 12): plano de contas único, partidas dobradas, relatórios e o plano de contas do FCX lido do Contábil (somente leitura no FCX)' }, rd_cartao_v1387: { versao: 'v13.87', titulo: 'Recebível Diário: prestação no cartão como "Débito <bandeira>" com MDR, débito × crédito por adquirente, Resumo de Fechamento por Adquirente e Credsystem só consolidada' }, gestao_v152: { versao: 'v15.2', titulo: 'Economia de créditos do Netlify (o backup na nuvem guarda só os 2 últimos pontos e apaga o excedente logo depois de gravar; o backup agendado das 23:59 não regrava nada se já existe um ponto de Primeiro Acesso ou Manual no mesmo dia, horário de Brasília; as Saídas do FCX vão compactadas ao banco e o painel só relê o que mudou), fonte única de pagamentos em FCX › Saídas (importação do Contas a Pagar atual e das baixas do ERP antigo PGTO.* num só lugar, modo inteligente por mês sem duplicar o arquivo atualizado do dia, gravação 100% no Postgres com confirmação de registros e R$ do mês) com o botão Importar Baixas do ERP (CNAB) fora da DFC, desdobramento de lotes CNAB blindado (a DFC lê só os títulos Pago da base oficial; Total de Saídas do Banco, Caixa Líquido Operacional e Saldo Final nunca mudam; diferença maior que R$ 0,01 aborta o rateio do lote e mostra alerta de conferência) e DFC mais leve (sem a lista diária de lotes e sem os avisos de excedente: só um resumo recolhido de uma linha com a prova Total do extrato = Total da DFC)' },
+  gestao_v151: { versao: 'v15.1', titulo: 'Hotfix crítico de arquitetura e desempenho da Conciliação de Cartões para o volume real de Produção (mais de 150.000 transações entre ERP, adquirentes e OFX): o OFX deixa de ser lido como coleção inteira e passa a vir por conta bancária do contrato, em páginas leves (filtro novo e aditivo no servidor), com limite de 25 s e uma nova tentativa automática, em segundo plano e com progresso na pílula do topo (OFX: lendo conta 1/4…) e Creditado OFX atualizado conta a conta; o cruzamento ERP × Adquirente × Taxas × OFX roda em fatias cooperativas (até 1.500 registros por fatia, cedendo a tela a cada 8 ms) para a página nunca ficar sem resposta; dados brutos e índices ficam só na memória do navegador (nada grande vai para localStorage ou sessionStorage); e as tabelas só abrem com 30 linhas (nenhum contrato abre sozinho com mais de 500 linhas diárias), com paginação sob demanda' },
+  gestao_v1419: { versao: 'v14.19', titulo: 'Conciliação de Cartões simplificada e automática: DFC limpo (sem seletores: créditos casados pela Auditoria entram sozinhos em Recebimento de cartões / Recebimento Credsystem e o Líquido Esperado da Auditoria é o Previsto dos cartões, com selo de 1 linha); tela em 3 blocos (barra compacta de carga e competência, 4 cards executivos e tabela única de contratos por adquirente com drill-down); cruzamento em 2 níveis (ERP consolidado por adquirente × soma dos contratos importados, e contrato × taxas × OFX individual por CNPJ) com contratos sem Lojas Vinculadas; Líquido Esperado e Saldo a Receber abatendo a Taxa Efetiva Total (MDR + antecipação + POS + retenções), com busca de tarifas de POS e retenções nas demais contas do CNPJ e pelo Cadastro de POS; mantém a OP = CX na Retaguarda (v14.18.1) e as vigências de antecipação por contrato (v14.18.2); desempenho: a tela não trava mais (OFX em segundo plano com limite de 10 s, cache por competência validado pelo conteúdo e drill-down sob demanda com 50 linhas); refinamentos (6 melhorias): contrato “Sem movimento no mês” (conta como presente e libera o ERP × Adquirente com R$ 0,00), DFC executiva só com o Realizado (sem Previsto/Orçado nem variação), Relatório DFC horizontal mês a mês com Total Acumulado (PDF A4 paisagem, Excel e CSV), exportação do Extrato OFX com todos os lançamentos filtrados, reclassificação de categorias em lote por planilha (uma conta por arquivo, arquivo de outra conta recusado, categoria inexistente mantida e listada) e modal central de progresso com cronômetro e cancelamento' },
   gestao_v1418: { versao: 'v14.18', titulo: 'Contratos de adquirentes em tabela única (Contratos × Conta Bancária × Lojas e ECs) com Lojas e ECs puxados sozinhos do Cadastro de Lojas por adquirente e empresa/CNPJ (botão Puxar Lojas e ECs do Cadastro de Lojas, editáveis à mão); taxa efetiva com Antecipação Efetiva da coluna da adquirente ou Apurada contra o repasse líquido do OFX (Getnet) e leitor ampliado de tarifas/aluguel de POS e retenções/chargebacks na conta do contrato; abatimento mensal de MDR, antecipação, tarifas e retenções no Saldo a Receber de Antecipações (Bruto − Taxas = Líquido disponível); Auditoria de Adquirentes na DFC (créditos auditados com a categoria de cartões, Líquido Esperado como Previsto em Realizado × Previsto e quadro Reconciliação de Recebíveis de Cartões no Resumo Executivo A4); v14.18.1: o Gravar ERP envia os Recebimentos de Prestação (OP = CX) da Apuração dos Créditos para a Retaguarda › Conciliação (coluna Cartão), agrupados por Dt Venda + Loja, com confirmação e aviso do total gravado; v14.18.2: Vigências de Antecipação por contrato (várias taxas por período, Data Início obrigatória e Data Fim opcional = Em aberto, sem sobreposição de datas) com a taxa vigente na Dt Venda aplicada no teto/estimativa de antecipação, no Líquido Esperado, na Taxa Efetiva, no Painel Executivo, no Laudo, no Saldo a Receber e na DFC' },
   gestao_v1417: { versao: 'v14.17', titulo: 'Conciliação de Cartões: painel executivo de custos e taxas (faturamento bruto conciliado ERP × adquirente e diferença não conciliada, taxa efetiva total em R$ e % com MDR efetivo × contratado, antecipação com prazo médio e excesso sobre o teto, tarifas/aluguel de POS e retenções do OFX, saúde do repasse bancário com furos, liquidado a menor/a maior e valores em virada de mês, comparativo por contrato/CNPJ e ranking das maiores divergências) e Laudo Operacional Mensal em A4 (Imprimir / Salvar PDF, Baixar PDF) com parecer editável, código de verificação e assinaturas; DFC: desdobramento analítico de lotes CNAB (CNAB, PAGTO FORNECEDORES, REMESSA, ARQUIVO PAG ou marcado na tabela) pelos títulos Pago do Contas a Pagar do FCX — consumo 1 para 1 primeiro, rateio virtual por categoria com trava de teto e alerta de excedente, extrato e saldo do banco idênticos, selo e detalhe na linha do extrato e botão Recalcular Desdobramento CNAB; complemento: leitor único com detecção automática dos dois layouts reais de Contas a Pagar / Baixas do ERP (modelo atual em CSV/XLSX e modelo antigo em Excel) no FCX → Saídas e no botão Importar Baixas do ERP (CNAB) da DFC, com data e conta do pagamento, tabela editável de Itens do ERP → Conta Contábil / Categoria DFC e desdobramento CNAB filtrado por data e conta de pagamento' },
   gestao_v1416: { versao: 'v14.16', titulo: 'DFC · Extratos: nenhum lançamento do OFX é mais descartado quando o banco repete o FITID/CHECKNUM (Caixa: terminal repetido em dezenas de depósitos do mesmo dia e entre DEB PIX CHAVE e TAR PIX) — a identidade passa a ser FITID + data + valor + histórico + ocorrência, e reimportar o mesmo arquivo continua bloqueado; importação do extrato em Excel (.xls/.xlsx) da Caixa com a Conta Bancária obrigatória (ignora SALDO DIA e valor zero, lê valores como - 136.200,00, usa CPF/CNPJ e Nome/Razão Social no cruzamento com Fornecedores e Clientes e guarda o saldo final do extrato); botão para limpar/reimportar os extratos de uma conta no mês; extratos gravados em partes por tamanho (≤ 200 KB)' },
@@ -4439,6 +4445,9 @@ const Recursos = {
   /** v14.9 · padrão de versão limpo (v14.9 → v15.1 → v15.2 …): rótulo EXIBIDO de cada versão interna. A ordem e a comparação seguem a versão interna ('v14.19'), que não muda. */
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
+  /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
+  BUILD: 'v15.2.2',
+  codigo() { return this.maior(this.BUILD, this.atual()); },
   /** Versão efetiva de um banco: a Homologação roda tudo; Produção/Falco, a base + os recursos já liberados (config/recursos). */
   versaoDoc(doc, homolog = false) { return Object.entries(this.LISTA).filter(([k]) => homolog || doc?.[k]?.ativo).reduce((v, [, r]) => this.maior(v, r.versao), this.BASE); },
   atual() { return this.versaoDoc(Repo.get('config', 'recursos'), Ambiente.homolog); },
@@ -4482,12 +4491,12 @@ const Versoes = {
     if (!v) return '';
     const lin = a => { const x = v[a.id] || {}, atual = a.id === Ambiente.id; return `<tr class="${atual ? 'atual' : ''}"><td><b>${esc(this.ROT[a.id])}</b>${atual ? ' <span class="pill ok">em uso</span>' : ''}</td><td class="mono">${esc(a.banco)}</td><td><span class="ver-tag ${a.id}">${x.versao ? esc(Recursos.rot(x.versao)) : '—'}</span></td><td class="hint">${x.erro ? 'sem acesso a este banco' : a.id === 'homolog' ? 'versão em testes' : x.liberadoEm ? `liberada em ${Fmt.dataHora(x.liberadoEm)}${x.por ? ' · ' + esc(x.por) : ''}` : 'versão base (nenhuma liberação)'}</td></tr>`; };
     const ambs = Ambiente.rc ? AMBIENTES.filter(a => a.id === 'rc') : AMBIENTES; // white-label: dentro da Falco só aparece a própria base
-    return `<h3 style="margin:0 0 8px">Versões dos Ambientes</h3><div class="tbl-wrap"><table class="nolabel ver-tab"><thead><tr><th>Ambiente</th><th>Banco</th><th>Versão</th><th>Situação</th></tr></thead><tbody>${ambs.map(lin).join('')}</tbody></table></div>${Ambiente.rc ? '' : this.alerta(v)}`;
+    return `<h3 style="margin:0 0 8px">Versões dos Ambientes</h3><p class="hint" style="margin:0 0 8px" id="verCodigo1522">Código instalado: <b>${esc(Recursos.rot(Recursos.BUILD))}</b> — igual em todos os ambientes. O leitor de FCX › Saídas desta versão (ERP Legado e ERP Sállamos) vale em todos eles, sem precisar liberar; a coluna Versão mostra o que está <b>liberado</b> em cada banco.</p><div class="tbl-wrap"><table class="nolabel ver-tab"><thead><tr><th>Ambiente</th><th>Banco</th><th>Versão</th><th>Situação</th></tr></thead><tbody>${ambs.map(lin).join('')}</tbody></table></div>${Ambiente.rc ? '' : this.alerta(v)}`;
   },
   htmlCache() { return this._cache ? this.html(this._cache) : ''; },
   async preencher(id) { const v = await this.carregar(); const el = document.getElementById(id); if (el) el.innerHTML = this.html(v); },
   /** Badge do canto superior direito: versão ativa + ambiente (Homologação em amarelo). */
-  badge() { return `<button class="ver-badge ${Ambiente.id}" data-a="sess-ctx-versao" data-marca-fixa title="Versões dos ambientes" aria-label="Versão ${esc(Recursos.rot(Recursos.atual()))} · ${esc(this.ROT[Ambiente.id])}. Ver as versões dos ambientes">${esc(Recursos.rot(Recursos.atual()))} · ${esc(this.ROT[Ambiente.id])}</button>`; },
+  badge() { const cod = Recursos.rot(Recursos.codigo()), lib = Recursos.rot(Recursos.atual()); return `<button class="ver-badge ${Ambiente.id}" data-a="sess-ctx-versao" data-marca-fixa title="Código instalado ${esc(cod)} · recursos liberados neste ambiente: ${esc(lib)}. Ver as versões dos ambientes" aria-label="Versão ${esc(cod)} · ${esc(this.ROT[Ambiente.id])}. Ver as versões dos ambientes">${esc(cod)} · ${esc(this.ROT[Ambiente.id])}</button>`; },
   async abrir() {
     const m = UI.modal({ titulo: 'Versões dos Ambientes', largo: true, corpo: `<div id="verPop" data-marca-fixa>${this.htmlCache() || '<p class="hint">Carregando…</p>'}</div><p class="hint" style="margin:10px 0 0">Você está em <b>${esc(this.ROT[Ambiente.id])}</b> (${esc(Ambiente.atual.banco)}). O código é um só; cada banco roda a versão liberada nele.</p>`,
       acoes: [{ rotulo: 'Fechar', classe: 'sec' }, { rotulo: 'Trocar empresa / ambiente', classe: 'sec', acao: () => { setTimeout(() => Sessao.acao('sess-ctx-trocar'), 30); } }] });
@@ -17068,7 +17077,7 @@ const Sessao = {
     this.ativa = false; this.limpar(); this.pararVigia(); this._pendente = null;
     try { Retaguarda.liberarAdq?.(); Contratos.pararVigia?.(); } catch { }
     Repo._unsubs.forEach(x => { try { x(); } catch { } }); Repo._unsubs = []; Repo.cols = {}; Repo.prontas.clear(); Repo.rev++;
-    try { const h = $('#fcxHost'); if (h) { h.innerHTML = ''; h.hidden = true; } FCX._cache = null; FCX._cacheProm = null; } catch { }
+    try { const h = $('#fcxHost'); if (h) { h.innerHTML = ''; h.hidden = true; } FCX._cache = null; FCX._cacheProm = null; if (typeof Z152 !== 'undefined') Z152.limpar(); } catch { } // v15.2: apaga o cache local do FCX
     try { const h = $('#contabilHost'); if (h) { h.innerHTML = ''; h.hidden = true; } ModContabil._st = null; document.body.classList.remove('ct-on'); } catch { } /* v13.86 */
     const mod = $('#modais'); if (mod) mod.innerHTML = ''; document.body.classList.remove('modal-aberto', 'nav-open', 'fcx-on');
     Auth.limpar(); App.rota = 'menu';
@@ -28536,7 +28545,7 @@ const CNAB17 = {
       emMemoria = CP_OFX.casarLote(cand, idx, { usadas, util: utilD }).filter(r => r && r.id).length;
     }
     /* ---- Etapa 2 · títulos Pago ainda livres ---- */
-    const titulos = saidasEf.filter(s => s && s.id != null && s.tipo === 'pago' && /^\d{4}-\d{2}-\d{2}/.test(String(s.date || '')) && !usadas.has(String(s.id))).map(s => {
+    const titulos = saidasEf.filter(s => s && s.id != null && s.tipo === 'pago' && !s.crediario && /^\d{4}-\d{2}-\d{2}/.test(String(s.date || '')) && !usadas.has(String(s.id))).map(s => {
       const liq = Number(s.valorLiquido != null && s.valorLiquido !== '' ? s.valorLiquido : s.valor) || 0, data = String(s.date).slice(0, 10), cents = this.cents(liq), contaPag = String(s.contaPagamento || '').trim();
       return { id: String(s.id), data, ref: this.ref(data, util), forn: String(s.fornecedor || '').trim(), conta: String(s.conta || '').trim(), cat: catItem(s) || catDe(s.conta) || '', item: s.erp17 === 'B' ? String(s.item || '') : '', contaPag, contaN: this.norm(contaPag), total: cents, resta: cents, s };
     }).filter(x => x.resta > 0);
@@ -29036,7 +29045,10 @@ const Pagto17 = {
       let txt; try { txt = new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch { txt = new TextDecoder('windows-1252').decode(u8); }
       wb = XLSX.read(txt.replace(/^﻿/, ''), { type: 'string', raw: true });
     }
-    return { nome: file.name, tamanho: file.size, sheets: wb.SheetNames.map(nome => ({ nome, rows: XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: null, raw: true }) })) };
+    /* v15.2.2: o Excel pode declarar a planilha inteira — PGTO.JANEIRO26 vem como A1:AC1048576 com só 2.911 linhas de verdade — e o sheet_to_json montaria ~30 milhões de células vazias (≈ 22 s e ≈ 450 MB no arquivo real: o navegador trava).
+       Antes de converter, a faixa é reduzida à parte realmente usada (A1 até a última linha/coluna com célula). */
+    const usada = ws => { let mr = -1, mc = -1; for (const k in ws) { if (k.charCodeAt(0) === 33) continue; const c = XLSX.utils.decode_cell(k); if (c.r > mr) mr = c.r; if (c.c > mc) mc = c.c; } return mr < 0 ? null : XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: mr, c: mc } }); };
+    return { nome: file.name, tamanho: file.size, sheets: wb.SheetNames.map(nome => { const ws = wb.Sheets[nome], ref = ws && ws['!ref'] ? usada(ws) : null; if (ref) ws['!ref'] = ref; return { nome, rows: XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }) }; }) };
   },
   /** relatório do popup de crítica de carga (v13.99) a partir da interpretação */
   relatorioCarga(origem, arq, rel, extra = {}) {
@@ -30790,8 +30802,8 @@ Object.assign(Adq19, {
     const E = this.esc, u = this.ui, N = leve ? null : this.nivel1(mes), erpN = Adq15.erpDocs(mes).length, erpInc = Adq15.erpDocs(mes).some(d => d.incompleto), cr = Adq14.contratos().filter(c => c.adquirente === ADQ_CREDSYSTEM);
     const nArq = Adq14.lotes(mes).filter(l => !l.semMovimento).length + Adq15.agendas(mes).filter(a => !a.semMovimento).length + erpN, est = Adq14.bancoEstado(), A0 = leve ? null : Adq14.auditar(mes, '*'), contasOfx = A0 ? (A0.banco || []) : [], semOfx = contasOfx.filter(b => b.semOfx).length;
     const ox = this.perf.ligado() ? this.perf.estadoOfx() : null;
-    const pOfx = ox && ox.estado === 'erro' ? this.pillT('bad', 'OFX: não foi possível ler — use Recalcular', ox.erros.map(x => `${x.col}: ${x.msg}`).join(' · '))
-      : !est.carregou ? this.pill('neutral', 'OFX: carregando…') : leve ? this.pill('neutral', 'OFX: conferência em cálculo…') : contasOfx.length ? this.pill(semOfx ? 'warn' : 'ok', `OFX: ${contasOfx.length - semOfx}/${contasOfx.length} conta(s) com extrato`) : this.pill('neutral', 'OFX: sem contas vinculadas');
+    const pOfx = ox && ox.estado === 'erro' ? this.pillT('bad', 'OFX: não foi possível ler — use Recalcular', ox.erros.map(x => `${x.conta ? x.col + ' (' + x.conta + ')' : x.col}: ${x.msg}`).join(' · '))
+      : !est.carregou ? (est.lendo && typeof OfxInc !== 'undefined' && OfxInc.ativo() ? OfxInc.pilula(est) : this.pill('neutral', 'OFX: carregando…')) : leve ? this.pill('neutral', 'OFX: conferência em cálculo…') : contasOfx.length ? this.pill(semOfx ? 'warn' : 'ok', `OFX: ${contasOfx.length - semOfx}/${contasOfx.length} conta(s) com extrato`) : this.pill('neutral', 'OFX: sem contas vinculadas');
     const pills = [erpInc ? this.pill('bad', 'ERP incompleto: reimporte') : erpN ? this.pill('ok', 'ERP importado') : this.pill('warn', 'ERP não importado'),
       ...(N ? [...N.porAdq.values()].map(x => x.semMov && x.semMov.length ? this.pillT(x.parcial ? 'warn' : 'ok', `${x.adquirente}: ${x.nImportados}/${x.nTotal} contrato(s)`, `Sem movimento no mês: ${x.semMov.join('; ')}`) : this.pill(x.parcial ? 'warn' : 'ok', `${x.adquirente}: ${x.nImportados}/${x.nTotal} contrato(s)`)) : [this.pill('neutral', 'Conciliação em cálculo…')]), ...(cr.length ? [this.pill('neutral', 'Credsystem: direto do ERP')] : []),
       pOfx].join('');
@@ -32379,6 +32391,1618 @@ if (typeof TabelaPro !== 'undefined') {
 /* ---- fim das ligações do ModalProgressoCarga v14.19.2 · Item 6 ---- */
 
 /* ---- fim v14.19 ---- */
+
+/* =====================================================================
+   v15.1 · HOTFIX DE ARQUITETURA E DESEMPENHO DA CONCILIAÇÃO DE CARTÕES — recurso gestao_v151 (depende de gestao_v1419)
+   ===================================================================== */
+/* =====================================================================
+   v15.1 · BASE (recurso gestao_v151, depende de gestao_v1419): constantes, agendador cooperativo, trava de armazenamento e otimizações de custo por transação.
+   Desligado, nada aqui é chamado e o painel é o da v14.9 (interno v14.19). Só front-end; nada vai para o banco.
+     · Coop151  — agendador cooperativo: cede a thread ao navegador a cada 8 ms (MessageChannel, sem o atraso mínimo de 4 ms do setTimeout aninhado) e processa no máximo 1.500
+                  registros por fatia; `fatiar(lista, fn)` é o laço de todo processamento em lote da v15.1 (índice do OFX, ordenação, carga do servidor).
+     · Armaz151 — dados brutos (ERP, adquirentes, OFX) e índices ficam SÓ em memória (Map): nada grande é serializado em localStorage / sessionStorage (um JSON.stringify de 30 MB
+                  congela o navegador por segundos e estoura a cota de 5 MB). Trava no setItem (recusa valores grandes com QuotaExceededError, que todo chamador já trata) e no
+                  LocalAdapter (coleções pesadas ficam só na memória do adaptador).
+     · Otim151  — memoização de funções PURAS chamadas milhões de vezes por transação (normalização de texto, datas úteis, CNPJ só dígitos, formatação em R$) e de leituras
+                  baratas que o motor repetia a cada registro (Recursos.ativo, Adq14.contratos, ConcMP.empresaPorCnpj). Resultado idêntico ao original: só deixa de refazer a conta.
+   ===================================================================== */
+const ADQ151 = {
+  RECURSO: 'gestao_v151',
+  /** OFX por conta: limite de tempo de cada requisição ao servidor e nova tentativa automática (1x) */
+  OFX_TIMEOUT_MS: 25000,
+  OFX_REPETIR: 1,
+  OFX_DISJUNTOR: 2,            // contas seguidas que falharam por tempo / 5xx / sem conexão (já com a nova tentativa): o servidor não está respondendo — as demais ficam para o Recalcular, em vez de esperar 2 × 25 s por conta
+  /** tamanho máximo (bytes de JSON) de cada página de extratos pedida ao servidor: respostas leves, o JSON.parse de cada uma fica em poucos ms */
+  OFX_PAGINA_BYTES: 768 * 1024,
+  /** processamento em lote: no máximo 1.500 registros por fatia e cede a thread a cada 8 ms (a thread principal nunca fica presa por mais de um quadro de 16 ms por culpa do painel) */
+  FATIA_REGISTROS: 1500,
+  FATIA_MS: 8,
+  RENDER_ANDAMENTO_MS: 200, /* renderizações de ANDAMENTO (conta do OFX lida, etapa do cálculo pronta) no máximo a cada 200 ms: cada desenho completo da tela custa ~30 ms de layout */
+  CHECA_RELOGIO: 8, /* o relógio é lido a cada 8 registros (era 32): num laço cujo corpo custa ~1 ms por registro (DiasUteis, parcelasGetnet) a fatia passava de 30 ms antes da primeira leitura */
+  /** DOM estrito: linhas iniciais de toda sub-tabela expandida (+ 30 por clique em "Ver mais") e teto de linhas diárias para um contrato abrir sozinho */
+  SUB_LINHAS: 30,
+  SUB_LINHAS_MAX: 1000,
+  AUTOABRIR_MAX: 500,
+  /** armazenamento do navegador: valores maiores que isto (caracteres) são recusados */
+  STORAGE_MAX: 256 * 1024,
+  /** coleções "brutas" (arrays de dezenas de milhares de linhas): só em memória, mesmo no adaptador local */
+  COLECOES_BRUTAS: ['extratos', 'adq_erp', 'adq_lotes', 'adq_agendas'],
+  /** campos de array a partir dos quais um documento é "bruto" (não vai para o armazenamento do navegador) */
+  ARRAY_BRUTO: 2000,
+  ligado() { return typeof g151 === 'function' && g151(); },
+};
+
+/* ---------------- agendador cooperativo ---------------- */
+const Coop151 = {
+  _fila: [], _canal: null, _pend: false,
+  stats: { cedeu: 0, fatias: 0, maiorFatiaMs: 0 },
+  agora() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); },
+  /**
+   * Pede um desenho da tela para mostrar ANDAMENTO (pílula "OFX: lendo conta i/N…", etapa do cálculo pronta). Várias chamadas seguidas viram UM desenho, e dois desenhos de andamento
+   * ficam a pelo menos ADQ151.RENDER_ANDAMENTO_MS um do outro (o último estado sempre é desenhado). Ação da pessoa (clique, filtro, mês) NÃO passa por aqui: continua imediata.
+   */
+  renderAndamento() {
+    if (this._rt) return; const falta = Math.max(0, (this._ultRender ?? -1e9) + ADQ151.RENDER_ANDAMENTO_MS - this.agora()); this.stats.renders = (this.stats.renders || 0) + 1;
+    this._rt = setTimeout(() => { this._rt = null; this._ultRender = this.agora(); try { App.agendarRender(); } catch (e) { /* sem tela (testes de unidade) */ } }, falta);
+  },
+  /** devolve o controle ao navegador (pinta, trata cliques) e volta na próxima tarefa — MessageChannel: sem o atraso de 4 ms do setTimeout aninhado */
+  ceder() {
+    this.stats.cedeu++;
+    return new Promise(res => {
+      this._fila.push(res); if (this._pend) return; this._pend = true;
+      const rodar = () => { this._pend = false; const f = this._fila; this._fila = []; for (const r of f) r(); };
+      if (typeof MessageChannel === 'function') {
+        if (!this._canal) { this._canal = new MessageChannel(); this._canal.port1.onmessage = () => { const p = this._canal.port1; if (p.unref) p.unref(); if (this._rodar) this._rodar(); }; }
+        this._rodar = rodar; const p1 = this._canal.port1; if (p1.ref) p1.ref(); /* Node (testes): enquanto há espera, o processo fica vivo */ this._canal.port2.postMessage(0);
+      } else setTimeout(rodar, 0);
+    });
+  },
+  /**
+   * Percorre `lista` chamando fn(item, i). Cede a thread a cada `ms` milissegundos OU a cada `max` registros (o que vier primeiro): nenhuma fatia passa de 1.500 registros nem de ~8 ms
+   * (mais o custo de UM registro). `sinal.cancelado = true` interrompe (devolve false). A checagem do relógio é feita a cada ADQ151.CHECA_RELOGIO (8) registros: performance.now() custa ~0,2 µs, e com 32 um laço de corpo caro estourava a fatia.
+   */
+  async fatiar(lista, fn, { max = ADQ151.FATIA_REGISTROS, ms = ADQ151.FATIA_MS, sinal = null, passo = ADQ151.CHECA_RELOGIO } = {}) {
+    let t0 = this.agora(), n = 0; const N = lista.length;
+    for (let i = 0; i < N; i++) {
+      fn(lista[i], i); n++;
+      if (n >= max || (n % passo === 0 && this.agora() - t0 >= ms)) {
+        const d = this.agora() - t0; this.stats.fatias++; if (d > this.stats.maiorFatiaMs) this.stats.maiorFatiaMs = d; if (d >= 30) this.lenta(d);
+        n = 0; await this.ceder(); if (sinal && sinal.cancelado) return false; t0 = this.agora();
+      }
+    }
+    return true;
+  },
+  /**
+   * Sessão de fatias para laços que não são `fatiar(lista, fn)` (laços aninhados, assíncronos): `S.passo(k)` conta k registros e devolve true quando a fatia estourou 1.500 registros
+   * ou ~8 ms (o relógio é lido a cada ADQ151.CHECA_RELOGIO = 8 registros); `await S.ceder()` devolve a thread ao navegador e zera a fatia.
+   */
+  sessao() {
+    const C = this, S = {
+      t0: C.agora(), n: 0, c: 0,
+      passo(k = 1) { S.n += k; S.c += k; if (S.n >= ADQ151.FATIA_REGISTROS) return true; if (S.c >= ADQ151.CHECA_RELOGIO) { S.c = 0; return C.agora() - S.t0 >= ADQ151.FATIA_MS; } return false; },
+      async ceder() { const d = C.agora() - S.t0; C.stats.fatias++; if (d > C.stats.maiorFatiaMs) C.stats.maiorFatiaMs = d; if (d >= 30) C.lenta(d); S.n = 0; S.c = 0; await C.ceder(); S.t0 = C.agora(); },
+    };
+    return S;
+  },
+  /** diagnóstico: guarda (no máximo 12) as fatias que passaram de 30 ms e de onde cederam */
+  lenta(d) { const L = this.stats.lentas || (this.stats.lentas = []); if (L.length < 12) L.push({ ms: Math.round(d), em: String(new Error().stack || '').split('\n').slice(3, 6).map(x => x.replace(/^\s*at\s+/, '').replace(/\(.*[\\/]/, '(')).join(' < ') }); },
+  /** cede se a fatia corrente já passou do orçamento (para laços que não são sobre uma lista) → Promise<boolean> (true = cedeu) */
+  async talvezCeder(t0, ms = ADQ151.FATIA_MS) { if (this.agora() - t0 < ms) return false; await this.ceder(); return true; },
+  /** ordenação cooperativa estável: corridas de ≤192 itens ordenadas pelo sort nativo e fundidas em passagens fatiadas. Mesma ordem do Array.sort estável. */
+  async ordenar(arr, cmp, opts = {}) {
+    const N = arr.length, RUN = 192; if (N <= RUN) return arr.sort(cmp);
+    let runs = []; const t0 = [this.agora()];
+    for (let i = 0; i < N; i += RUN) { runs.push(arr.slice(i, i + RUN).sort(cmp)); if (this.agora() - t0[0] >= ADQ151.FATIA_MS / 2) { await this.ceder(); t0[0] = this.agora(); } }
+    while (runs.length > 1) {
+      const nx = [];
+      for (let r = 0; r < runs.length; r += 2) {
+        if (r + 1 >= runs.length) { nx.push(runs[r]); continue; }
+        const a = runs[r], b = runs[r + 1], out = new Array(a.length + b.length); let i = 0, j = 0, k = 0, n = 0, t = this.agora();
+        while (i < a.length && j < b.length) { out[k++] = cmp(b[j], a[i]) < 0 ? b[j++] : a[i++]; if (++n >= ADQ151.FATIA_REGISTROS || (n % 16 === 0 && this.agora() - t >= ADQ151.FATIA_MS)) { n = 0; await this.ceder(); if (opts.sinal && opts.sinal.cancelado) return null; t = this.agora(); } }
+        while (i < a.length) out[k++] = a[i++]; while (j < b.length) out[k++] = b[j++];
+        nx.push(out);
+      }
+      runs = nx;
+    }
+    const res = runs[0]; for (let i = 0; i < N; i++) arr[i] = res[i]; return arr;
+  },
+};
+
+/* ---------------- dados brutos só em memória ---------------- */
+const Armaz151 = {
+  stats: { recusados: 0, somenteRam: 0 }, recusas: [], _inst: false,
+  ativo() { return ADQ151.ligado(); },
+  /** o documento é "bruto" (coleção pesada ou array gigante): nunca vai para o armazenamento do navegador */
+  pesado(caminho, v) {
+    const col = String(caminho || '').split('/')[0]; if (ADQ151.COLECOES_BRUTAS.includes(col)) return true;
+    if (!v || typeof v !== 'object') return false;
+    for (const k of Object.keys(v)) { const x = v[k]; if (Array.isArray(x) && x.length > ADQ151.ARRAY_BRUTO) return true; }
+    return false;
+  },
+  instalar() {
+    if (this._inst || typeof Storage === 'undefined') return; this._inst = true;
+    try {
+      const p = Storage.prototype, orig = p.setItem; if (orig._a151) return;
+      const f = function (k, v) {
+        const n = v == null ? 0 : String(v).length;
+        if (n > ADQ151.STORAGE_MAX && Armaz151.ativo()) {
+          Armaz151.stats.recusados++; Armaz151.recusas.push({ chave: String(k).slice(0, 80), chars: n }); if (Armaz151.recusas.length > 20) Armaz151.recusas.shift();
+          const e = new Error('v15.1: dados grandes ficam só na memória (gravação de ' + Math.round(n / 1024) + ' KB no armazenamento do navegador recusada)'); e.name = 'QuotaExceededError'; e.code = 22; throw e;
+        }
+        return orig.apply(this, arguments);
+      };
+      f._a151 = true; f._orig = orig; p.setItem = f;
+    } catch (e) { /* sem Storage.prototype gravável: segue sem a trava */ }
+    try {
+      if (typeof LocalAdapter === 'function' && !LocalAdapter.prototype._gravar._a151) {
+        const og = LocalAdapter.prototype._gravar;
+        const g = function (p, v) { if (Armaz151.ativo() && v != null && Armaz151.pesado(p, v)) { this.mem[p] = v; Armaz151.stats.somenteRam++; return; } return og.apply(this, arguments); };
+        g._a151 = true; g._orig = og; LocalAdapter.prototype._gravar = g;
+      }
+    } catch (e) { /* sem LocalAdapter */ }
+  },
+};
+
+/* ---------------- otimizações de custo (resultado idêntico ao original) ---------------- */
+const Otim151 = {
+  stats: { memos: 0 }, _on: null, _reg: [],
+  /** troca obj[nome] por `nova` guardando o original (a v15.1 desligada devolve cada função ao que era na v14.9) */
+  _troca(obj, nome, nova) { const o = obj[nome]; nova._o151 = true; nova._orig = o; obj[nome] = nova; this._reg.push([obj, nome, o, nova]); this.stats.memos++; return nova; },
+  /** memoiza obj[nome] (função PURA) por texto do 1º argumento (+ 2º argumento, se houver). Mapa com teto: ao encher, recomeça. */
+  puro(obj, nome, { cap = 200000, dois = false } = {}) {
+    const o = obj && obj[nome]; if (typeof o !== 'function' || o._o151) return false;
+    const m = new Map();
+    const f = dois
+      ? function (a, b) { if (typeof a !== 'string' || (typeof b !== 'number' && b !== undefined)) return o.apply(this, arguments); const k = a + '|' + b; let v = m.get(k); if (v === undefined) { v = o.apply(this, arguments); if (m.size >= cap) m.clear(); m.set(k, v); } return v; }
+      : function (a) { if (typeof a !== 'string') return o.apply(this, arguments); let v = m.get(a); if (v === undefined) { v = o.apply(this, arguments); if (m.size >= cap) m.clear(); m.set(a, v); } return v; };
+    f._memo = m; this._troca(obj, nome, f); return true;
+  },
+  /** memoiza obj[nome] (leitura barata e repetida) enquanto a chave de versão não mudar: `ver()` devolve um texto (versões das coleções de que ela depende) */
+  porVersao(obj, nome, ver, { argumentos = false, copia = null, chave = null } = {}) {
+    const o = obj && obj[nome]; if (typeof o !== 'function' || o._o151) return false;
+    let v0 = null, m = new Map();
+    const f = function () {
+      const v = ver(); if (v !== v0) { v0 = v; m = new Map(); }
+      const k = chave ? chave.apply(this, arguments) : argumentos ? (arguments.length === 1 ? String(arguments[0]) : Array.prototype.join.call(arguments, '\u0001')) : '';
+      if (m.has(k)) { const r = m.get(k); return copia ? copia(r) : r; }
+      const r = o.apply(this, arguments); m.set(k, r); return copia ? copia(r) : r;
+    };
+    f._m = () => m; this._troca(obj, nome, f); return true;
+  },
+  /** liga ou desliga as otimizações conforme o recurso gestao_v151 (chamada a cada desenho da Conciliação e a cada leitura do OFX: custo desprezível quando nada muda) */
+  sincronizar() {
+    let on = false; try { on = !!ADQ151.ligado(); } catch (e) { on = false; }
+    if (on === this._on) return on; this._on = on; if (on) this._instalar(); else this._remover(); return on;
+  },
+  _remover() { const r = this._reg.splice(0).reverse(); for (const [obj, nome, o, nova] of r) { if (obj[nome] === nova) obj[nome] = o; } if (typeof Motor151 !== 'undefined') Motor151.removido(); },
+  _instalar() {
+    try {
+      /* normalização de texto e CNPJ só dígitos: chamadas por transação (histórico do OFX, vendas, lojas) */
+      this.puro(AdqTaxas, 'chave'); this.puro(Adq14, 'norm', { cap: 50000 }); this.puro(Adq14, 'dig', { cap: 50000 });
+      if (typeof ConcMP !== 'undefined') { this.puro(ConcMP, 'dig', { cap: 50000 }); this.puro(ConcMP, 'ecN', { cap: 50000 }); }
+      /* datas: dias úteis e soma de dias (feriados nacionais fixos: função pura da data) */
+      this.puro(MotorConciliacao, 'somaDias', { cap: 100000, dois: true }); this.puro(DiasUteis, 'util'); this.puro(DiasUteis, 'proximo'); this.puro(DiasUteis, 'somar', { cap: 100000, dois: true });
+      /* formatação em R$: um Intl.NumberFormat reutilizado (toLocaleString cria um formatador a cada chamada) */
+      const nf = (o) => new Intl.NumberFormat('pt-BR', o), BRL = nf({ style: 'currency', currency: 'BRL' }), BRL0 = nf({ style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }), cnum = new Map(), cpct = new Map();
+      const ok = n => !(n == null || n === '' || isNaN(n));
+      const fmt = (c, d) => { let f = c.get(d); if (!f) { f = nf({ minimumFractionDigits: d, maximumFractionDigits: d }); c.set(d, f); } return f; };
+      this._troca(Fmt, 'brl', n => ok(n) ? BRL.format(Number(n)) : '—'); this._troca(Fmt, 'brl0', n => ok(n) ? BRL0.format(Number(n)) : '—');
+      this._troca(Fmt, 'num', (n, d = 0) => (n == null || isNaN(n)) ? '—' : fmt(cnum, d).format(Number(n))); this._troca(Fmt, 'pct', (n, d = 2) => (n == null || isNaN(n)) ? '—' : fmt(cpct, d).format(Number(n)) + '%');
+      /* leituras baratas repetidas a cada registro pelo motor */
+      this.porVersao(Recursos, 'ativo', () => Repo.versao('config') + '|' + (typeof Ambiente !== 'undefined' ? Ambiente._id || '' : ''), { argumentos: true });
+      this.porVersao(Adq14, 'contratos', () => Repo.versao(ADQ14.COL_C) + '|' + Repo.versao('config') + '|' + Repo.versao('lojas'), { copia: l => l.map(c => ({ ...c })) });
+      if (typeof ConcMP !== 'undefined' && typeof ConcMP.empresaPorCnpj === 'function') this.porVersao(ConcMP, 'empresaPorCnpj', () => Repo.versao('config'), { argumentos: true });
+      if (typeof Motor151 !== 'undefined') Motor151.instalar(this);
+      if (typeof Tela151 !== 'undefined') Tela151.instalar(this);
+    } catch (e) { console.warn('[v15.1] otimizações de custo: ', e); }
+  },
+};
+Armaz151.instalar();
+/* ---- fim da base v15.1 ---- */
+
+/* =====================================================================
+   v15.1 · ITEM 1 · OFX POR CONTA BANCÁRIA (paginação / busca incremental no servidor) — recurso gestao_v151. Desligado, o OFX é lido como na v14.9 (coleção inteira, 10 s).
+   O que travava: a Conciliação de Cartões esperava a COLEÇÃO INTEIRA "extratos" (centenas de páginas em Produção) e estourava o limite de 10 s → "OFX: não foi possível ler".
+   Agora: 1 leitura leve POR CONTA BANCÁRIA do contrato (e das demais contas do CNPJ, onde ficam as tarifas de POS), direto do servidor com o filtro novo e aditivo de /api/docs
+   (contaId=…&maxBytes=…, páginas de no máximo 768 KB), com limite de 25 s por requisição e UMA nova tentativa automática, sempre em segundo plano:
+     · a tela não espera: o progresso aparece na pílula do topo ("OFX: lendo conta 1/4…") e cada conta, ao terminar, já atualiza o "Creditado OFX" dos contratos dela;
+     · os lançamentos e o índice por conta (créditos e débitos por dia, cobertura) ficam SÓ em memória (Map), montados em fatias cooperativas (≤ 1.500 registros, cede a cada 8 ms);
+     · se a coleção inteira já está em memória (assinatura do DFC), nenhuma requisição é feita: o índice é montado a partir dela;
+     · um servidor antigo (que ignora o filtro) continua funcionando: o painel filtra a conta no navegador.
+   ===================================================================== */
+const OfxInc = {
+  _docs: new Map(),       // id do documento → documento lido do servidor (só memória)
+  _idx: new Map(),        // grupo da conta → índice (mesma forma de Adq14.bancoConta)
+  _lidas: new Map(),      // grupo da conta → { em, nDocs, nTx, fonte }
+  _ver: 0,                // sobe a cada conta que termina (invalida o que depende do OFX)
+  _carga: null, _sinal: null, _srcVer: null, _repo: false, _atualizando: false, _bumps: 0, _pedida: false,
+  est: { fase: 'ocioso', i: 0, n: 0, conta: '', erros: [], nTx: 0, nDocs: 0, em: 0, contas: [] },
+  stats: { reqs: 0, retentativas: 0, paginas: 0, bytes: 0, contas: 0, doRepo: 0, filtroIgnorado: 0, disjuntor: 0 },
+  /** só no Netlify (servidor com o filtro), no ambiente atual e com o recurso ligado */
+  ativo() { return ADQ151.ligado() && typeof Cloud !== 'undefined' && !!Cloud.adapter && !!Cloud.adapter.netlify && !Cloud.adapter.remoto && typeof fetch === 'function'; },
+  versao() { return this._ver; },
+  /** os resultados guardados pelo código original (triangular, indicadores, auditoria, saldo a receber, extras do mês…) usam Repo.versao('extratos') como chave; a leitura por conta não passa por essa coleção, então
+      cada mudança do OFX (conta que terminou, releitura, atualização pela memória) AVANÇA essa versão: o que foi calculado com a conta ainda pendente nunca fica preso. As nossas próprias voltas são descontadas em _rv(). */
+  _mudou() { this._ver++; try { Repo._bump('extratos'); this._bumps++; } catch (e) { /* sem Repo (testes de unidade) */ } },
+  _rv() { return Repo.versao('extratos') - this._bumps; },
+  nTx() { let n = 0; this._lidas.forEach(x => { n += x.nTx; }); return n; },
+  nLidas() { return this._lidas.size; },
+  _g: { v: null, m: new Map() },
+  /** grupo da conta (ela + as equivalentes): memoizado enquanto o cadastro de contas não muda (o motor pergunta isto milhares de vezes) */
+  grupoDe(contaId) {
+    const v = Repo.versao('contasBancarias'); if (this._g.v !== v) this._g = { v, m: new Map() };
+    let x = this._g.m.get(contaId); if (!x) { const eq = Adq14.contasEquivalentes(contaId); x = { eq, gk: eq.ids.slice().sort()[0] || contaId }; this._g.m.set(contaId, x); }
+    return x;
+  },
+  /** a conta (do contrato) já foi lida? */
+  contaLida(contaId) { if (!contaId) return true; return this._lidas.has(this.grupoDe(contaId).gk); },
+
+  /* ---------------- quais contas ler ---------------- */
+  /** contas dos contratos (o que o repasse confere) primeiro e, depois, as demais contas das empresas dos contratos (tarifas de POS e retenções): um grupo por conta real (equivalentes juntas) */
+  contasAlvo() {
+    const grupos = new Map();
+    const add = (contaId, papel) => {
+      if (!contaId) return; const { eq, gk } = this.grupoDe(contaId); let g = grupos.get(gk);
+      if (!g) grupos.set(gk, g = { gk, ids: new Set(), rotulo: '', papel });
+      eq.ids.forEach(i => g.ids.add(String(i))); g.ids.add(String(contaId));
+      const c = eq.conta || Repo.get('contasBancarias', contaId); if (!g.rotulo) g.rotulo = c ? ContasBancarias.rotulo(c) : String(contaId);
+    };
+    const cs = Adq14.contratos(); cs.forEach(c => add(c.contaId, 'contrato'));
+    [...new Set(cs.filter(c => ADQ15.ADQS_TRI.includes(c.adquirente)).map(c => c.empresaId))].forEach(e => { try { Adq19.contasDaEmpresa(e).forEach(k => add(k.id, 'empresa')); } catch (err) { /* empresa sem contas */ } });
+    return [...grupos.values()].map(g => ({ ...g, ids: [...g.ids] }));
+  },
+
+  /* ---------------- leitura no servidor (25 s por requisição, 1 nova tentativa) ---------------- */
+  _url(ids, apos) {
+    const base = (Cloud.adapter.api || '/api/docs');
+    return `${base}?colecao=extratos&contaId=${encodeURIComponent(ids.join(','))}&maxBytes=${ADQ151.OFX_PAGINA_BYTES}${apos ? '&apos=' + encodeURIComponent(apos) : ''}`;
+  },
+  async _pagina(url) {
+    const tent = 1 + ADQ151.OFX_REPETIR; let ultimo = null;
+    for (let t = 0; t < tent; t++) {
+      const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac ? setTimeout(() => ac.abort(), ADQ151.OFX_TIMEOUT_MS) : null;
+      this.stats.reqs++;
+      try {
+        const r = await fetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { 'x-painel': '1' }, signal: ac ? ac.signal : undefined });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { const e = new Error(j.erro || 'Erro ' + r.status + ' no servidor do painel.'); e.status = r.status; e.fatal = r.status < 500 && r.status !== 429 && r.status !== 408; throw e; }
+        return j;
+      } catch (e) {
+        const abortou = e && (e.name === 'AbortError' || /abort/i.test(String(e.message)));
+        ultimo = abortou ? Object.assign(new Error('tempo esgotado (' + Math.round(ADQ151.OFX_TIMEOUT_MS / 1000) + ' s) lendo os extratos da conta no servidor'), { status: 0 }) : e;
+        if ((e && e.fatal) || t === tent - 1) break;
+        this.stats.retentativas++; await new Promise(res => setTimeout(res, 400 * (t + 1)));
+      } finally { if (tm) clearTimeout(tm); }
+    }
+    throw ultimo || new Error('Sem conexão com o servidor do painel.');
+  },
+  /** todas as páginas dos extratos desta conta (grupo): [{...doc}] na ordem do servidor (doc_id) */
+  async _lerConta(ids, S) {
+    const set = new Set(ids), out = []; let apos = '';
+    for (let i = 0; i < 400; i++) {
+      const j = await this._pagina(this._url(ids, apos)); this.stats.paginas++; S.t0 = Coop151.agora(); S.n = 0; S.c = 0; /* a espera da rede não conta como fatia */
+      if (!j.filtrado) this.stats.filtroIgnorado++;
+      for (const d of (j.docs || [])) { if (set.has(String(d.contaId))) { out.push(d); this._docs.set(d.id, d); } if (S.passo()) await S.ceder(); }
+      if (!j.proximo) break; apos = j.proximo; await Coop151.ceder();
+    }
+    return out;
+  },
+
+  /* ---------------- índice por conta (mesma estrutura de Adq14.bancoConta), montado em fatias ---------------- */
+  _cmp: (() => { const C = typeof Intl !== 'undefined' && Intl.Collator ? new Intl.Collator() : null; return C ? (a, b) => C.compare(a, b) : (a, b) => a.localeCompare(b); })(),
+  _vazio(gk, eq) {
+    return { grupo: gk, ids: eq.ids, contas: eq.contas, tx: [], cred: [], deb: [], credDia: new Map(), debDia: new Map(), cobertura: [], temAlgum: false, cobre: () => false, pendente: true };
+  },
+  async _indexar(g, docs, S) {
+    const eq = Adq14.contasEquivalentes(g.ids[0]), gk = eq.ids.slice().sort()[0] || g.ids[0], ids = new Set(eq.ids), vistos = new Set(), tx = [], cobMes = new Map(), C = this._cmp;
+    for (const d of docs) {
+      if (!ids.has(d.contaId)) continue;
+      const ds = [], arr = Array.isArray(d.transacoes) ? d.transacoes : [];
+      for (const t of arr) {
+        if (t && typeof t.data === 'string' && t.data.length >= 10) {
+          const val = Number(t.valor);
+          if (isFinite(val) && val !== 0) {
+            ds.push(t.data.slice(0, 10)); const k = `${t.data}|${val}|${t.id}`;
+            if (!vistos.has(k)) { vistos.add(k); tx.push({ id: d.id + '|' + t.id, data: t.data.slice(0, 10), valor: Adq14.r2(val), hist: String(t.hist || ''), h: ' ' + AdqTaxas.chave(t.hist) + ' ', tipo: String(t.tipo || ''), contaDoc: d.contaId, t }); }
+          }
+        }
+        if (S.passo()) await S.ceder();
+      }
+      if (d.saldo?.data && String(d.mes || '') && String(d.saldo.data).startsWith(d.mes)) ds.push(String(d.saldo.data).slice(0, 10));
+      if (ds.length) { ds.sort(); const key = d.contaId + '|' + d.mes, c = cobMes.get(key) || { ini: ds[0], fim: ds.at(-1) }; if (ds[0] < c.ini) c.ini = ds[0]; if (ds.at(-1) > c.fim) c.fim = ds.at(-1); cobMes.set(key, c); }
+      if (S.passo(arr.length > 400 ? 8 : 1)) await S.ceder();
+    }
+    const ISO = /^\d{4}-\d{2}-\d{2}$/;
+    await Coop151.ordenar(tx, (a, b) => { const x = a.data, y = b.data; if (x !== y) { if (ISO.test(x) && ISO.test(y)) return x < y ? -1 : 1; const c = C(x, y); if (c) return c; } return C(a.id, b.id); });
+    S.t0 = Coop151.agora(); S.n = 0; S.c = 0; /* a ordenação cooperativa já cedeu várias vezes: a fatia recomeça aqui */
+    const cob = []; [...cobMes.values()].sort((a, b) => C(a.ini, b.ini)).forEach(c => { const u = cob.at(-1); if (u && c.ini <= DiasUteis.proximo(Adq14.somaDias(u.fim, 1))) { if (c.fim > u.fim) u.fim = c.fim; } else cob.push({ ...c }); });
+    const cred = [], deb = [], credDia = new Map(), debDia = new Map();
+    for (const t of tx) {
+      const L = t.valor > 0 ? cred : t.valor < 0 ? deb : null, M = t.valor > 0 ? credDia : debDia; if (!L) continue;
+      L.push(t); (M.get(t.data) || M.set(t.data, []).get(t.data)).push(t); if (S.passo()) await S.ceder();
+    }
+    return { grupo: gk, ids: eq.ids, contas: eq.contas, tx, cred, deb, credDia, debDia, cobertura: cob, temAlgum: tx.length > 0 || cob.length > 0, cobre: iso => cob.some(c => iso >= c.ini && iso <= c.fim) };
+  },
+  /** índice da conta (e das equivalentes) para o motor; conta ainda não lida → índice vazio marcado `pendente` (nada é inventado) */
+  indice(contaId) {
+    const { eq, gk } = this.grupoDe(contaId), x = this._idx.get(gk); if (x) { this._conferirFrescor(); return x; }
+    return this._vazio(gk, eq);
+  },
+  /** conta sem índice por conta e FORA de uma leitura por conta, com a coleção inteira já em memória: vale o cálculo da v14.9 (memorizado por versão). É o caso da DFC, da Auditoria e de qualquer tela que não passa
+      pela Conciliação (a DFC abre primeiro e assina "extratos"): nada fica "pendente" nem zerado fora da Conciliação. Dentro da leitura por conta, as pendentes seguem vazias até a conta terminar. */
+  usaLegado(contaId) {
+    if (this._carga || !Repo.prontas.has('extratos') || (Repo.falhas && Repo.falhas.extratos) || this._idx.has(this.grupoDe(contaId).gk)) return false;
+    /* a Conciliação já pediu a leitura por conta (e a conta falhou): nunca monta o índice inteiro de uma vez dentro do desenho da tela — fica "pendente" e o Recalcular tenta de novo.
+       Só a leitura da DFC com sobreposição (DFC._ov18 > 0) volta ao cálculo da v14.9 depois disso. */
+    return !this._pedida || !(typeof Motor151 !== 'undefined' && typeof Motor151.livre === 'function' ? Motor151.livre() : true);
+  },
+  /** os índices vieram do servidor (ou de uma versão anterior da coleção) e a coleção inteira em memória mudou — ex.: um OFX recém-importado na DFC: refaz os índices a partir dela, em fatias, uma vez por versão
+      (enquanto isso vale o índice atual; nada de requisição nova nem de tarefa longa) */
+  _conferirFrescor() {
+    if (this._carga || this._atualizando || !this._lidas.size || !Repo.prontas.has('extratos') || this._rv() === this._srcVer) return;
+    this._atualizando = true;
+    Promise.resolve().then(() => this.atualizarDoRepo()).catch(e => console.warn('[v15.1] OFX da memória', e)).finally(() => { this._atualizando = false; });
+  },
+
+  /* ---------------- carga em segundo plano ---------------- */
+  _sessao() { return Coop151.sessao(); },
+  /** garante as contas bancárias (cadastro pequeno) sem esperar a coleção de extratos */
+  async _garantirContas() {
+    const P = Adq19.perf;
+    try { Repo.assinar('contasBancarias'); } catch (e) { /* sem permissão: a leitura direta mostra o motivo */ }
+    if (Repo.prontas.has('contasBancarias')) return;
+    if (!(await P._pronta('contasBancarias', ADQ151.OFX_TIMEOUT_MS))) await P._recarregar('contasBancarias', ADQ151.OFX_TIMEOUT_MS);
+  },
+  /** inicia (ou devolve a carga em andamento) */
+  carregar(forcar = false) {
+    if (this._carga) return this._carga;
+    this._pedida = true;
+    const velho = !!Adq14._bancoCarga && Date.now() - Adq14._bancoCarga.em > ADQ14.TTL_BANCO;
+    const p = (async () => {
+      const r = { em: Date.now(), erros: [], nDocs: 0, nContas: 0, nTx: 0, forcado: !!forcar }, est = this.est;
+      if (forcar || !Adq14._bancoCarga) { Adq14._bancoCarga = null; this._lidas.clear(); this._idx.clear(); this._docs.clear(); this._mudou(); } // Recalcular / 1ª leitura: recomeça
+      est.fase = 'lendo'; est.erros = []; est.i = 0; est.n = 0; est.conta = ''; est.em = r.em;
+      try { await this._garantirContas(); } catch (e) { r.erros.push({ col: 'contasBancarias', msg: String((e && e.message) || e) }); est.erros = r.erros.slice(); }
+      const alvo = this.contasAlvo(), S = this._sessao(); est.n = alvo.length; est.contas = alvo.map(g => g.rotulo);
+      const doRepo = Repo.prontas.has('extratos') && !forcar && !(Repo.falhas && Repo.falhas.extratos); let seguidas = 0;
+      for (let i = 0; i < alvo.length; i++) {
+        const g = alvo[i]; est.i = i + 1; est.conta = g.rotulo; Coop151.renderAndamento();
+        if (!doRepo && seguidas >= ADQ151.OFX_DISJUNTOR && !this._lidas.has(g.gk)) { r.erros.push({ col: 'extratos', conta: g.rotulo, msg: `não lida: o servidor não respondeu nas ${seguidas} contas anteriores — use Recalcular` }); est.erros = r.erros.slice(); this.stats.disjuntor++; continue; }
+        const jaLida = this._lidas.get(g.gk); if (jaLida && !forcar && !velho) { r.nDocs += jaLida.nDocs; r.nTx += jaLida.nTx; continue; }
+        try {
+          let docs;
+          if (doRepo) { const set = new Set(g.ids); docs = Repo.todos('extratos').filter(d => set.has(String(d.contaId))); this.stats.doRepo++; }
+          else docs = await this._lerConta(g.ids, S);
+          const idx = await this._indexar(g, docs, S); this._idx.set(g.gk, idx);
+          const nTx = idx.tx.length; this._lidas.set(g.gk, { em: Date.now(), nDocs: docs.length, nTx, fonte: doRepo ? 'memoria' : 'servidor' });
+          r.nDocs += docs.length; r.nTx += nTx; this.stats.contas++; seguidas = 0;
+          if (doRepo) this._docs.clear(); // índice montado a partir da coleção em memória: não duplica os documentos
+        } catch (e) { r.erros.push({ col: 'extratos', conta: g.rotulo, msg: String((e && e.message) || e) }); est.erros = r.erros.slice(); seguidas = e && e.fatal ? 0 : seguidas + 1; }
+        this._mudou(); est.nTx = this.nTx(); est.nDocs = r.nDocs; Coop151.renderAndamento();
+        await Coop151.ceder();
+      }
+      r.nContas = alvo.length; est.nTx = r.nTx; est.nDocs = r.nDocs; est.fase = r.erros.length ? 'erro' : 'ok'; this._srcVer = Repo.prontas.has('extratos') ? this._rv() : null; this._repo = doRepo; /* a versão da coleção na hora da leitura já está conciliada: só uma mudança POSTERIOR dela (OFX importado, coleção que chega depois) refaz os índices */
+      Adq14._bancoCarga = r; Adq14._memoA = null; this._mudou(); return r;
+    })();
+    this._carga = Adq14._carga = p.finally(() => { this._carga = null; Adq14._carga = null; Coop151.renderAndamento(); });
+    return this._carga;
+  },
+  /** a coleção inteira (DFC) chegou ou mudou depois da leitura por conta: refaz só os índices a partir dela, uma vez por versão (dado mais novo, sem requisição) */
+  async atualizarDoRepo() {
+    if (!this.ativo() || this._carga || !Repo.prontas.has('extratos') || !this._lidas.size) return false;
+    const v = this._rv(); if (v === this._srcVer) return false;
+    if (!Repo.todos('extratos').length) { this._srcVer = v; return false; } /* coleção vazia (ou sem acesso): fica o que veio por conta */
+    const S = this._sessao(); S.t0 = Coop151.agora(); S.n = 0; S.c = 0;
+    try {
+      for (const g of this.contasAlvo()) {
+        if (!this._lidas.has(g.gk)) continue; if (this._carga) return false;
+        const set = new Set(g.ids), docs = Repo.todos('extratos').filter(d => set.has(String(d.contaId)));
+        const idx = await this._indexar(g, docs, S); if (this._carga) return false; /* uma releitura (Recalcular) começou no meio: ela manda */
+        this._idx.set(g.gk, idx); this._lidas.set(g.gk, { em: Date.now(), nDocs: docs.length, nTx: idx.tx.length, fonte: 'memoria' });
+      }
+      this._docs.clear(); this._srcVer = v; this._repo = true; this._mudou(); Coop151.renderAndamento(); return true;
+    } catch (e) { console.warn('[v15.1] OFX da memória', e); return false; }
+  },
+
+  /* ---------------- tela ---------------- */
+  /** pílula do topo durante a leitura: "OFX: lendo conta 1/4…" (com a conta no title) */
+  pilula(est) {
+    const s = this.est, E = x => Adq19.esc(x), n = s.n || 0, i = Math.min(s.i || 1, n || 1);
+    const dica = `Lendo os extratos OFX do servidor por conta bancária (uma leitura leve por conta): ${s.conta || '…'}. O "Creditado OFX" de cada contrato é atualizado quando a conta dele termina.`;
+    return `<span class="pill neutral" title="${E(dica)}" role="status">${E(n ? `OFX: lendo conta ${i}/${n}…` : 'OFX: preparando a leitura…')}</span>`;
+  },
+};
+
+/* ---------------- ganchos (todos atrás de OfxInc.ativo(); desligado = v14.9) ---------------- */
+Object.assign(Adq14, { _o151: { carregarBanco: Adq14.carregarBanco, bancoConta: Adq14.bancoConta, bancoEstado: Adq14.bancoEstado, garantirAssinaturas: Adq14.garantirAssinaturas, pronto: Adq14.pronto } });
+Object.assign(Adq14, {
+  carregarBanco(forcar = false) {
+    Otim151.sincronizar();
+    if (!OfxInc.ativo()) return Adq14._o151.carregarBanco.apply(this, arguments);
+    if (forcar && this._inv19) { this._inv19 = false; try { Adq19.perf.invalidar(); } catch (e) { /* sem perf */ } } // Recalcular: as memórias saem só agora (o "antes" já foi mostrado)
+    const p = OfxInc.carregar(forcar);
+    /* Recalcular: o recálculo que vem logo depois da releitura (Adq14.recalcular) já encontra tudo preparado, calculado em fatias */
+    return forcar && typeof Pipe151 !== 'undefined' ? p.then(async r => { try { await Pipe151.preparar(Adq14.ui.mes); } catch (e) { console.warn('[v15.1] preparo do Recalcular', e); } return r; }) : p;
+  },
+  bancoConta(contaId) {
+    if (!OfxInc.ativo() || OfxInc.usaLegado(contaId)) return Adq14._o151.bancoConta.apply(this, arguments); // desligado, ou fora da leitura por conta com a coleção em memória (DFC): como na v14.9
+    return OfxInc.indice(contaId);
+  },
+  bancoEstado() {
+    const e = Adq14._o151.bancoEstado.apply(this, arguments); if (!OfxInc.ativo()) return e;
+    const s = OfxInc.est; return { ...e, nTx: OfxInc.nTx() || e.nTx, parcial: !e.carregou && OfxInc.nLidas() > 0, lendo: s.fase === 'lendo', i: s.i, n: s.n, conta: s.conta, errosConta: s.erros };
+  },
+  /** a tela da conciliação não assina (nem espera) a coleção inteira "extratos": o OFX vem por conta (OfxInc). A cadeia v14.14 → v15 continua valendo: só a assinatura de 'extratos' é omitida */
+  garantirAssinaturas() {
+    Otim151.sincronizar();
+    if (!OfxInc.ativo()) return Adq14._o151.garantirAssinaturas.apply(this, arguments);
+    try { Motor151.agendaFp(); } catch (e) { /* sem Motor151 (testes de unidade) */ }
+    const ra = Repo.assinar; Repo.assinar = function (c) { if (c === 'extratos') return; return ra.apply(this, arguments); };
+    try { return Adq14._o151.garantirAssinaturas.apply(this, arguments); } finally { Repo.assinar = ra; }
+  },
+  pronto() {
+    if (!OfxInc.ativo()) return Adq14._o151.pronto.apply(this, arguments);
+    return [ADQ14.COL_C, ADQ14.COL_L, 'adq_taxas', 'contasBancarias', 'lojas'].every(c => Repo.prontas.has(c) || !Repo.cols[c]) && (typeof g15 !== 'function' || !g15() || Adq15.pronto());
+  },
+});
+/* ---- fim do OFX por conta v15.1 ---- */
+
+/* =====================================================================
+   v15.1 · MOTOR — o cruzamento ERP × Adquirente × Taxas × OFX em fatias cooperativas (recurso gestao_v151, depende da v14.19).
+   O perfil do navegador com a massa real (50 mil linhas de ERP, 120 mil de adquirente, dezenas de milhares de lançamentos de OFX) mostrou onde o tempo ia:
+     · 78% do `triangular` era `lojasSemContrato` refazendo `escopoErp` (que varre o Cadastro de Lojas inteiro) para CADA grupo do ERP × CADA contrato;
+     · `calcularMes` calculava todos os lotes de uma vez (um laço por venda da SafraPay de ~90 ms) e `prazoAnt` / `diasGetnet` repetiam esses laços;
+     · `cruzar` e `extratoLido` varriam todas as contas em uma só chamada (100 a 200 ms);
+     · `debitosOfx` relia os débitos da conta a cada contrato.
+   Duas técnicas, ambas com RESULTADO IDÊNTICO ao do motor da v14.9:
+     1. memória por versão dos dados (escopo do ERP, chave de loja, prazo / dias de antecipação por cálculo, débitos do OFX por conta): cada leitura é feita UMA vez;
+     2. versões COOPERATIVAS das funções pesadas, derivadas do próprio código-fonte do motor (`deriva`: o texto da função é copiado e só recebe pontos de cessão `await __S.ceder()` dentro dos
+        laços — a lógica não é reescrita, então não pode divergir). O resultado vai para uma memória que a função síncrona original consulta antes de calcular: a tela, que chama a função
+        síncrona, passa a só montar o que já está pronto. Se algum trecho do código-fonte não casar (motor alterado), a derivação falha com segurança e a função original segue valendo.
+   Nenhuma fatia passa de ~8 ms de CPU (Coop151.sessao). Desligado, `Otim151.sincronizar()` devolve cada função ao que era na v14.9.
+   ===================================================================== */
+const Motor151 = {
+  stats: { escopoHit: 0, derivadas: 0, derivadasFalhas: [], loteHit: 0, loteMiss: 0, cruzHit: 0, exHit: 0, prazoHit: 0, debHit: 0, scHit: 0 },
+  A: {},                       // funções assíncronas derivadas (nome → fn); ausente = âncora não casou
+  _gen: 0, _lotes: new WeakMap(), _cruz: new Map(), _ex: new Map(), _prazo: new WeakMap(), _dias: new WeakMap(), _deb: new Map(), _cred: new Map(), _sem: new Map(), _sc: new Map(), _id: new WeakMap(), _n: 0, _pronto: false,
+  /** versão dos dados de que o cadastro de contratos / lojas depende */
+  ver() { return Repo.versao(ADQ14.COL_C) + '|' + Repo.versao('config') + '|' + Repo.versao('lojas'); },
+  /** versões de que um lote calculado depende (as mesmas do `calcularMes`) */
+  tokLote() { return ['adq_lotes', 'adq_taxas', 'adq_contratos', 'config', 'lojas'].map(c => Repo.versao(c)).join('.') + '|' + this._gen; },
+  /** versões de que o cruzamento com o OFX depende */
+  tokCruz() {
+    return [typeof OfxInc !== 'undefined' ? OfxInc.versao() : 0, Repo.versao('extratos'), Repo.versao('contasBancarias'), Repo.versao('adq_taxas'), Repo.versao('config'), Repo.versao('lojas'), Repo.versao('adq_contratos'), Repo.versao('adq_erp'), this._gen].join('.');
+  },
+  /** versões de que o ERP e o cadastro de contratos / lojas dependem (Credsystem, lojas sem contrato) */
+  tokErp() { return ['adq_erp', 'adq_contratos', 'lojas', 'config', 'adq_taxas'].map(c => Repo.versao(c)).join('.') + '|' + this._gen; },
+  /** versões de que o saldo a receber de um contrato depende (lotes, agendas, ERP, taxas, contratos, cadastro) + o dia */
+  tokSaldo() { return ['adq_lotes', 'adq_agendas', 'adq_erp', 'adq_taxas', 'adq_contratos', 'config', 'lojas'].map(c => Repo.versao(c)).join('.') + '|' + this._gen + '|' + (typeof Datas !== 'undefined' ? Datas.hojeISO() : ''); },
+  tokCalc() { return ['adq_taxas', 'config', 'lojas', 'adq_contratos'].map(c => Repo.versao(c)).join('.') + '|' + this._gen; },
+  /** a leitura do DFC com sobreposição (DFC._ov18 > 0) roda o motor com outra classificação: nunca usa nem grava estas memórias */
+  livre() { return !(typeof DFC !== 'undefined' && DFC._ov18 > 0); },
+  idDe(o) { let i = this._id.get(o); if (!i) { i = ++this._n; this._id.set(o, i); } return i; },
+  chaveCalcs(calcs) { let s = ''; for (const c of calcs) s += this.idDe(c) + ','; return s; },
+  /* ---------------- assinatura de conteúdo das coleções (token das memórias), documento a documento ---------------- */
+  _dh: new WeakMap(), _fpJob: null,
+  /** assinatura de UM documento: campo a campo, e arrays grandes (vendas do lote, agenda…) em pedaços de 1.000 linhas — a mesma conta no caminho síncrono e no cooperativo */
+  _partes(d) {
+    const P = Adq19.perf, ps = [];
+    for (const k of Object.keys(d)) {
+      const v = d[k];
+      if (Array.isArray(v) && v.length > 2000) { for (let i = 0; i < v.length; i += 1000) ps.push(() => P.hash(JSON.stringify(v.slice(i, i + 1000)))); ps.push(() => P.hash('#' + k + v.length)); }
+      else ps.push(() => P.hash(k + ':' + JSON.stringify(v)));
+    }
+    return ps;
+  },
+  hashDoc(d) { let h = this._dh.get(d); if (h !== undefined) return h; h = Adq19.perf.hash(this._partes(d).map(f => f()).join('|')); this._dh.set(d, h); return h; },
+  async hashDocCoop(d, S) {
+    if (this._dh.has(d)) return; const out = [];
+    for (const f of this._partes(d)) { out.push(f()); if (Coop151.agora() - S.t0 >= ADQ151.FATIA_MS) await S.ceder(); } /* cada parte pode custar vários ms: o relógio é lido a cada uma */
+    this._dh.set(d, Adq19.perf.hash(out.join('|')));
+  },
+  /** calcula, em fatias e em segundo plano, a assinatura das coleções do motor assim que cada uma chega (a tela não paga o JSON.stringify de lotes e agendas inteiros dentro do desenho) */
+  agendaFp() {
+    if (this._fpJob || !this.livre()) return; const P = Adq19.perf, cols = ADQ19.PERF_DEPS.filter(c => c !== 'extratos');
+    const falta = c => Repo.prontas.has(c) && !(P._fp[c] && P._fp[c].v === Repo.versao(c)); if (!cols.some(falta)) return;
+    this._fpJob = (async () => {
+      const S = Coop151.sessao();
+      try { for (const col of cols) { if (!falta(col)) continue; S.t0 = Coop151.agora(); S.n = 0; S.c = 0; for (const d of Repo.todos(col)) { if (!this._dh.has(d)) await this.hashDocCoop(d, S); } P.fp(col); await S.ceder(); } }
+      catch (e) { this._fundoFalhou = true; console.warn('[v15.1] assinatura das coleções', e); } finally { this._fpJob = null; Coop151.renderAndamento(); }
+    })();
+  },
+  /** meses do ERP gravado que ainda não foram reassemblados para a versão atual da coleção */
+  erpFalta() {
+    if (!this.A.loadERP || !Repo.prontas.has(ADQ15.COL_ERP)) return [];
+    const v = Repo.versao(ADQ15.COL_ERP), le = Adq15._le && Adq15._le.v === v ? Adq15._le.m : null, ms = new Set();
+    for (const d of Repo.todos(ADQ15.COL_ERP)) if (d && d.formato === 'erp-apuracao' && d.competencia && !(le && le.has(d.competencia))) ms.add(d.competencia);
+    return [...ms];
+  },
+  /** reassembla, em fatias e em segundo plano, o ERP de cada mês (a tela só lê a memória) */
+  agendaErp() {
+    if (this._erpJob || !this.livre() || !this.A.loadERP) return; const falta = this.erpFalta(); if (!falta.length) return;
+    this._erpJob = (async () => {
+      const S = Coop151.sessao();
+      try { for (const m of falta.sort().reverse()) { S.t0 = Coop151.agora(); S.n = 0; S.c = 0; const v = Repo.versao(ADQ15.COL_ERP); if (!(Adq15._le && Adq15._le.v === v)) Adq15._le = { v, m: new Map() }; if (!Adq15._le.m.has(m)) await this.A.loadERP.call(Adq15, S, m); await S.ceder(); } }
+      catch (e) { this._fundoFalhou = true; console.warn('[v15.1] ERP em fatias', e); } finally { this._erpJob = null; Coop151.renderAndamento(); }
+    })();
+  },
+  /**
+   * A tela da Conciliação não pode calcular, dentro do desenho, a assinatura das coleções GRANDES (lotes, agendas e ERP) nem reassemblar o ERP (50 ms+ cada, cresce com os dados):
+   * `Adq19.perf.pronto()` só libera a tela quando isso já foi feito em fatias (abertura, Recalcular, novo ERP gravado). Coleções pequenas continuam pelo caminho de sempre.
+   */
+  GRANDES: ['adq_lotes', 'adq_agendas', 'adq_erp'],
+  fundoPronto() {
+    if (this._fundoFalhou || !this.livre()) return true;
+    const P = Adq19.perf, cols = this.GRANDES.filter(c => ADQ19.PERF_DEPS.includes(c) && Repo.prontas.has(c));
+    if (!cols.some(c => !(P._fp[c] && P._fp[c].v === Repo.versao(c))) && !this.erpFalta().length) return true;
+    this.agendaFp(); this.agendaErp(); return false;
+  },
+  /** Recalcular (perf.invalidar): o botão é a saída de emergência — descarta tudo o que foi preparado */
+  invalidar() { this._gen++; this.removido(); },
+  removido() { this._cruz.clear(); this._ex.clear(); this._deb.clear(); this._cred.clear(); this._sem.clear(); this._sc.clear(); this._ant = new WeakMap(); this._lotes = new WeakMap(); this._prazo = new WeakMap(); this._dias = new WeakMap(); },
+
+  /* ---------------- derivação das versões cooperativas ---------------- */
+  /**
+   * Cria, a partir do código-fonte de `fn`, uma função assíncrona `(S, ...args)` com os pontos de cessão pedidos. `trocas` = [[trecho, substituto, vezes = 1]]: cada trecho deve aparecer EXATAMENTE
+   * `vezes` vezes no código da função; qualquer diferença → null (a função original segue valendo). `this` é o mesmo do original.
+   */
+  deriva(nome, fn, trocas) {
+    const falha = m => { this.stats.derivadasFalhas.push(nome + ': ' + m); return null; };
+    try {
+      if (typeof fn !== 'function') return falha('função ausente');
+      const src = Function.prototype.toString.call(fn);
+      if (/\barguments\b|\bsuper\b/.test(src)) return falha('usa arguments/super');
+      const m = /^\s*(?:async\s+)?(?:function\s*)?[\w$]*\s*\(([^)]*)\)\s*\{/.exec(src); if (!m) return falha('cabeçalho não reconhecido');
+      let corpo = src.slice(m[0].length - 1);
+      for (const [de, para, vezes = 1] of trocas) {
+        const n = corpo.split(de).length - 1; if (n !== vezes) return falha('trecho "' + de.slice(0, 60) + '" aparece ' + n + ' vez(es), esperado ' + vezes);
+        corpo = corpo.split(de).join(para);
+      }
+      const params = m[1].trim();
+      const f = new Function('return async function (__S' + (params ? ', ' + params : '') + ') ' + corpo)();
+      this.stats.derivadas++; return f;
+    } catch (e) { return falha(String((e && e.message) || e)); }
+  },
+  preparar() {
+    if (this._pronto) return; this._pronto = true;
+    const D = (n, o, nome, tr) => { const f = this.deriva(n, o && o[nome], tr); if (f) this.A[n] = f; return f; };
+    const laco = (de, nomeVar, itens, passo = '') => [de, `const __V${nomeVar} = ${itens}; for (let __i${nomeVar} = 0; __i${nomeVar} < __V${nomeVar}.length; __i${nomeVar}++) { const ${nomeVar} = __V${nomeVar}[__i${nomeVar}]; if (__S.passo(${passo})) await __S.ceder();`];
+    D('calcularSafra', Adq14, 'calcularSafra', [laco('for (const r of lote.vendas || []) {', 'r', 'lote.vendas || []')]);
+    D('calcularGetnet', Adq14, 'calcularGetnet', [laco('for (const g of lote.grupos || []) {', 'g', 'lote.grupos || []')]);
+    if (this.A.calcularSafra && this.A.calcularGetnet) D('calcularLote', Adq14, 'calcularLote', [['this.calcularSafra(lote, c)', 'await Motor151.A.calcularSafra.call(this, __S, lote, c)'], ['this.calcularGetnet(lote, c)', 'await Motor151.A.calcularGetnet.call(this, __S, lote, c)']]);
+    D('prazoAnt', Adq17, 'prazoAnt', [laco('for (const r of calc.lote?.vendas || []) {', 'r', 'calc.lote?.vendas || []'), laco('for (const g of calc.lote?.grupos || []) {', 'g', 'calc.lote?.grupos || []')]);
+    D('diasGetnet', Adq18, 'diasGetnet', [laco('for (const g of calc.lote?.grupos || []) {', 'g', 'calc.lote?.grupos || []')]);
+    D('cruzar', Adq14, 'cruzar', [
+      ['for (const g of ordem) {', 'for (const g of ordem) { if (__S.passo(8)) await __S.ceder();', 4],
+      ['const linhas = ordem.map(g => {', 'const linhas = []; for (const g of ordem) { if (__S.passo(6)) await __S.ceder(); linhas.push(((g) => {'],
+      ['      return l; });', '      return l; })(g)); }'],
+    ]);
+    D('calcCredsystem', Adq15, 'calcCredsystem', [laco('for (const g of grupos) {', 'g', 'grupos')]);
+    D('lojasSemContrato', Adq15, 'lojasSemContrato', [
+      ['this.erpGrupos(mes).filter(g => ADQ15.ADQS_CONCILIA.includes(g.adqNome)).forEach(g => {', 'for (const g of this.erpGrupos(mes).filter(g => ADQ15.ADQS_CONCILIA.includes(g.adqNome))) { if (__S.passo()) await __S.ceder(); ((g) => {'],
+      ['x.n += g.n; });', 'x.n += g.n; })(g); }'],
+    ]);
+    /* ERP gravado: tuplas → grupos (um laço por linha do ERP, ~50 mil linhas) em fatias; o resultado entra na MESMA memória do loadERP (por versão da coleção) */
+    D('loadERP', Adq15, 'loadERP', [
+      ['partes.forEach(pt => (pt.grupos || []).forEach(t => grupos.push(this.grupoDeTupla(t, pt.descs, meta.codigos))));', 'for (const pt of partes) { for (const t of (pt.grupos || [])) { grupos.push(this.grupoDeTupla(t, pt.descs, meta.codigos)); if (__S.passo()) await __S.ceder(); } }'],
+      ['grupos: leg.flatMap(d => this.gruposLegado(d))', 'grupos: await (async () => { const o = []; for (const d of leg) { o.push(...this.gruposLegado(d)); await __S.ceder(); } return o; })()'],
+      ['this._le.m.set(mes, r); return r;', 'if (this._le && this._le.v === v && !this._le.m.has(mes)) this._le.m.set(mes, r); return this._le && this._le.v === v && this._le.m.has(mes) ? this._le.m.get(mes) : r;'],
+    ]);
+    /* ERP × Getnet (consolidado e por contrato): os dois laços (ERP; grupos do lote) em fatias, com a antecipação estimada vinda da memória por grupo */
+    const ANT = "const regra = Adq14.regraDe(lote.adquirente, g.band, calc.empresaId, g.dv); if (regra && regra.antecipado && g.mod !== 'debito') antEst.set(g.dv, (antEst.get(g.dv) || 0) + this.c(Adq14.antecipacaoGrupo(regra, g, g.bruto - g.mdr).ant));";
+    D('cruzarErpGetnet', Adq15, 'cruzarErpGetnet', [
+      [ANT, "const __a = Motor151.antGrupo(lote, g, calc.empresaId); if (__a !== null) antEst.set(g.dv, (antEst.get(g.dv) || 0) + __a);"],
+      ['ge.forEach(g => {', 'for (const g of ge) { if (__S.passo()) await __S.ceder(); ((g) => {'],
+      ['antErp.set(g.dv, (antErp.get(g.dv) || 0) + this.c(g.ant)); });', 'antErp.set(g.dv, (antErp.get(g.dv) || 0) + this.c(g.ant)); })(g); }'],
+      ['(lote.grupos || []).forEach(g => {', 'for (const g of (lote.grupos || [])) { if (__S.passo()) await __S.ceder(); ((g) => {'],
+      ['antEst.set(g.dv, (antEst.get(g.dv) || 0) + __a); });', 'antEst.set(g.dv, (antEst.get(g.dv) || 0) + __a); })(g); }'],
+    ]);
+    /* nível 1 (ERP × Adquirente consolidado): o mesmo corpo da v14.19, chamando a versão em fatias acima; o resultado entra na memória `_n1` que a função síncrona consulta */
+    if (this.A.cruzarErpGetnet && Adq19.nivel1) {
+      const n1 = Adq19.nivel1._p19 ? Adq19.nivel1._orig : Adq19.nivel1;
+      const f = this.deriva('nivel1', n1, [
+        ['cr = Adq15.cruzarErpGetnet(sint, ge, cobErp);', 'cr = await Motor151.A.cruzarErpGetnet.call(Adq15, __S, sint, ge, cobErp);'],
+        ['calcsA.forEach(x => Adq15.cruzarErpGetnet(x.calc, [], cobErp).ant.dias.forEach(d => est.set(d.data, (est.get(d.data) || 0) + d.est)));', 'for (const x of calcsA) { (await Motor151.A.cruzarErpGetnet.call(Adq15, __S, x.calc, [], cobErp)).ant.dias.forEach(d => est.set(d.data, (est.get(d.data) || 0) + d.est)); }'],
+      ]); if (f) this.A.nivel1 = f;
+    }
+    /* saldo bruto a receber de um contrato: laços por grupo do lote / venda da agenda / linha do ERP em fatias */
+    D('saldoContrato', Adq18, 'saldoContrato', [
+      ["Adq14.lotes().filter(l => l.adquirente === 'GETNET' && l.empresaId === c.empresaId).forEach(l => (l.grupos || []).forEach(g => { if (g.dv > corte) return; this.parcelasGetnet(g, 'GETNET', c.empresaId).forEach(([d, v]) => { if (d > corte) soma(d, v); }); }));",
+       "for (const l of Adq14.lotes().filter(l => l.adquirente === 'GETNET' && l.empresaId === c.empresaId)) for (const g of (l.grupos || [])) { if (__S.passo()) await __S.ceder(); if (g.dv > corte) continue; this.parcelasGetnet(g, 'GETNET', c.empresaId).forEach(([d, v]) => { if (d > corte) soma(d, v); }); }"],
+      ["Adq15.agendas().filter(a => a.empresaId === c.empresaId).forEach(a => Adq15.vendasAgenda(a).forEach(v => dvPorChave.set(Adq15.keyVenda(v.nsu, v.aut, v.terminal), v.dv)));",
+       "for (const a of Adq15.agendas().filter(a => a.empresaId === c.empresaId)) { await __S.ceder(); for (const v of Adq15.vendasAgenda(a)) { dvPorChave.set(Adq15.keyVenda(v.nsu, v.aut, v.terminal), v.dv); if (__S.passo()) await __S.ceder(); } }"],
+      ["Adq14.lotes().filter(l => l.adquirente === 'SAFRAPAY' && l.empresaId === c.empresaId).forEach(l => (l.vendas || []).forEach(a => { const v = Object.fromEntries(Adq14.SF_COLS.map((k, j) => [k, a[j]])); if (!(v.dp > corte)) return; const dv = dvPorChave.get(Adq15.keyVenda(v.nsu, v.aut, v.terminal)); if (dv == null) semAgenda++; else if (dv > corte) return; soma(v.dp, Number(v.valor) || 0); }));",
+       "for (const l of Adq14.lotes().filter(l => l.adquirente === 'SAFRAPAY' && l.empresaId === c.empresaId)) for (const a of (l.vendas || [])) { if (__S.passo()) await __S.ceder(); const v = Object.fromEntries(Adq14.SF_COLS.map((k, j) => [k, a[j]])); if (!(v.dp > corte)) continue; const dv = dvPorChave.get(Adq15.keyVenda(v.nsu, v.aut, v.terminal)); if (dv == null) semAgenda++; else if (dv > corte) continue; soma(v.dp, Number(v.valor) || 0); }"],
+      ["Adq15.mesesErp().forEach(m => Adq15.erpDoContrato(c, m).grupos.forEach(g => { if (!g.dcr || (g.dv && g.dv > corte)) return; const d = DiasUteis.proximo(g.dcr); if (d > corte) soma(d, (g.dc === 'DB' ? -1 : 1) * Math.abs(Adq15.c(g.bruto) / 100)); }));",
+       "for (const m of Adq15.mesesErp()) for (const g of Adq15.erpDoContrato(c, m).grupos) { if (__S.passo()) await __S.ceder(); if (!g.dcr || (g.dv && g.dv > corte)) continue; const d = DiasUteis.proximo(g.dcr); if (d > corte) soma(d, (g.dc === 'DB' ? -1 : 1) * Math.abs(Adq15.c(g.bruto) / 100)); }"],
+    ]);
+    const exOrig = Adq14._o15 && Adq14._o15.extratoLido;
+    D('extratoLido', Adq14._o15 || {}, 'extratoLido', [
+      ['return [...porConta.values()].map(o => {', 'const __R = []; for (const o of [...porConta.values()]) { await __S.ceder(); __R.push(await (async o => {'],
+      ['const creditos = cred.map(t => {', 'const creditos = []; for (const t of cred) { if (__S.passo(6)) await __S.ceder(); creditos.push((t => {'],
+      ['reconhecido: reconhece(t) }; });', 'reconhecido: reconhece(t) }; })(t)); }'],
+      [', alerta, aviso, faltas };\n    });', ', alerta, aviso, faltas }; })(o)); } return __R;'],
+    ]);
+    void exOrig;
+  },
+
+  /* ---------------- preparação cooperativa (antes da chamada síncrona da tela) ---------------- */
+  /** calcula, lote a lote e em fatias, tudo o que o `calcularMes` precisa */
+  async preLotes(mes, S) {
+    AdqTaxas.limparCache(); const t = this.tokLote();
+    for (const l of Adq14.lotes(mes)) {
+      const c = this._lotes.get(l); if (c && c.t === t) continue;
+      const f = this.A.calcularLote; if (!f) { await S.ceder(); this.lote(l); continue; }
+      const r = await f.call(Adq14, S, l); this._lotes.set(l, { t, r }); await S.ceder();
+    }
+  },
+  /** Credsystem entra no calcularMes pelo v14.15.1 (sem laço por venda): cálculo normal */
+  lote(l) { return Adq14.calcularLote(l); },
+  /** o contrato Credsystem vem do ERP (laço por grupo do ERP): calculado em fatias e guardado para o calcularMes */
+  async preCredsystem(mes, S) {
+    if (!this.livre() || !this.A.calcCredsystem) return; const t = this.tokErp();
+    for (const c of Adq14.contratos().filter(x => x.adquirente === 'CREDSYSTEM')) {
+      const k = c.id + '|' + mes; const h = this._cred.get(k); if (h && h.t === t) continue;
+      const r = await this.A.calcCredsystem.call(Adq15, S, c, mes); this._cred.set(k, { t, r }); await S.ceder();
+    }
+  },
+  /** lojas do ERP sem contrato da adquirente (um laço por grupo do ERP; não depende do filtro) */
+  async preSemContrato(mes, S) {
+    if (!this.livre() || !this.A.lojasSemContrato) return; const t = this.tokErp(), h = this._sem.get(mes);
+    if (h && h.t === t) return; const r = await this.A.lojasSemContrato.call(Adq15, S, mes, []); this._sem.set(mes, { t, r });
+  },
+  /** nível 1 em fatias (o resultado entra na memória `_n1` do próprio nivel1; a chamada síncrona seguinte só a lê) */
+  async preNivel1(mes, S) {
+    if (!this.livre() || !this.A.nivel1) return;
+    try { await this.A.nivel1.call(Adq19, S, mes); } catch (e) { /* o original síncrono refaz e mostra o erro */ }
+  },
+  /** saldo bruto a receber de cada contrato do escopo, em fatias */
+  async preSaldo(mes, filtro, S) {
+    if (!this.livre() || !this.A.saldoContrato) return; const corte = Adq18.corteDe(mes), t = this.tokSaldo();
+    const cs = Adq14.contratos().filter(c => (filtro === '*' || !filtro || c.id === filtro || (typeof filtro === 'string' && filtro.startsWith('adq:') && filtro.slice(4) === c.adquirente)) && ADQ15.ADQS_TRI.includes(c.adquirente));
+    for (const c of cs) {
+      const k = c.id + '|' + corte, h = this._sc.get(k); if (h && h.t === t) continue;
+      try { const r = await this.A.saldoContrato.call(Adq18, S, c, corte); this._sc.set(k, { t, r }); this._podar(this._sc, 40); } catch (e) { /* o original síncrono refaz e mostra o erro */ }
+      await S.ceder();
+    }
+  },
+  /** cruzamento com o OFX e extratos lidos do mês para o escopo `filtro` ('*', id de contrato ou 'adq:NOME'), em fatias — a mesma seleção de cálculos do Adq14.auditar */
+  async preAuditar(mes, S, filtro = '*') {
+    if (!this.livre()) return;
+    const calcs = [...Adq14.calcularMes(mes).values()].filter(c => filtro === '*' || !filtro || (c.contrato.id || Adq14.idContrato(c.adquirente, c.empresaId)) === filtro || (typeof filtro === 'string' && filtro.startsWith('adq:') && filtro.slice(4) === c.adquirente));
+    const k = this.chaveCalcs(calcs) + '|' + this.tokCruz(); let cruz = this._cruz.get(k);
+    if (!cruz) { const f = this.A.cruzar; if (f) { cruz = await f.call(Adq14, S, calcs); this._cruz.set(k, cruz); this._podar(this._cruz); } }
+    if (cruz) {
+      const ke = k + '|' + this.idDe(cruz) + '|' + mes + '|' + (typeof Datas !== 'undefined' ? Datas.hojeISO() : ''); const f2 = this.A.extratoLido;
+      if (f2 && !this._ex.has(ke)) { const r = await f2.call(Adq14, S, calcs, cruz, mes); this._ex.set(ke, r); this._podar(this._ex); }
+    }
+  },
+  /** prazo médio de antecipação (SafraPay: laço por venda) e dias de repasse da Getnet de cada cálculo do mês */
+  async prePrazos(mes, S) {
+    if (!this.livre()) return; const t = this.tokCalc();
+    for (const c of Adq14.calcularMes(mes).values()) {
+      if (!c || !c.lote) continue;
+      if (this.A.prazoAnt && !(this._prazo.get(c) || {}).t) { try { this._prazo.set(c, { t, r: await this.A.prazoAnt.call(Adq17, S, c) }); } catch (e) { /* o original síncrono refaz e mostra o erro */ } }
+      if (c.adquirente === 'GETNET' && this.A.diasGetnet && !(this._dias.get(c) || {}).t) { try { this._dias.set(c, { t, r: await this.A.diasGetnet.call(Adq18, S, c) }); } catch (e) { /* idem */ } }
+      await S.ceder();
+    }
+  },
+  /** tarifas de POS e retenções do OFX de cada conta do escopo, uma por vez */
+  async preDebitos(mes, S) {
+    if (!this.livre()) return; const vistos = new Set();
+    for (const c of Adq14.contratos()) { if (!c.contaId) continue; const g = Adq14.grupoConta(c.contaId); if (vistos.has(g)) continue; vistos.add(g); try { Adq17.debitosOfx(c.contaId, mes); } catch (e) { /* o cálculo síncrono mostra o erro */ } await S.ceder(); }
+  },
+  /**
+   * antecipação ESTIMADA de um grupo do lote (centavos) ou null (sem regra de antecipação / débito) — a conta que o `cruzarErpGetnet` refazia, para cada grupo, a CADA chamada
+   * (consolidado + um por contrato + a triangulação). Guardada por grupo e por (adquirente, empresa); o token é o dos lotes (taxas / contratos / cadastro).
+   */
+  _ant: new WeakMap(),
+  antGrupo(lote, g, empresaId) {
+    const t = this.tokLote(), k = lote.adquirente + '|' + empresaId; let m = this._ant.get(g);
+    if (!m || m.t !== t) this._ant.set(g, m = { t, v: new Map() });
+    let v = m.v.get(k); if (v !== undefined) return v;
+    const regra = Adq14.regraDe(lote.adquirente, g.band, empresaId, g.dv);
+    v = regra && regra.antecipado && g.mod !== 'debito' ? Adq15.c(Adq14.antecipacaoGrupo(regra, g, g.bruto - g.mdr).ant) : null;
+    m.v.set(k, v); return v;
+  },
+  /** preenche, em fatias, a antecipação estimada de todos os grupos Getnet do mês (por empresa do contrato e para o consolidado, que usa empresa vazia) */
+  async preAnt(mes, S) {
+    if (!this.livre()) return;
+    for (const c of Adq14.calcularMes(mes).values()) {
+      if (!c || !c.lote || c.lote.adquirente !== 'GETNET') continue;
+      for (const g of c.lote.grupos || []) { this.antGrupo(c.lote, g, c.empresaId); this.antGrupo(c.lote, g, ''); if (S.passo(2)) await S.ceder(); }
+    }
+  },
+  _podar(m, max = 24) { while (m.size > max) m.delete(m.keys().next().value); },
+
+  /* ---------------- instalação (ligada e desligada por Otim151.sincronizar) ---------------- */
+  instalar(O) {
+    this.preparar();
+    /* (1) escopo do ERP de um contrato: o Cadastro de Lojas é varrido UMA vez por contrato (e não por grupo do ERP × contrato) */
+    O.porVersao(Adq15, 'escopoErp', () => Motor151.ver(), {
+      chave(c) { if (!c || typeof c !== 'object') return '\u0000' + String(c); return c.id + '|' + c.adquirente + '|' + c.empresaId + '|' + (Array.isArray(c.lojas) ? c.lojas.join(',') : String(c.lojas || '')); },
+    });
+    /* (2) chave de loja do ERP: texto → texto (função pura) */
+    O.puro(Adq15, 'lojaKey', { cap: 100000 });
+    /* (3) lote calculado: lê a memória preenchida em fatias (ou calcula e guarda) */
+    const oLote = Adq14.calcularLote;
+    O._troca(Adq14, 'calcularLote', function (lote) {
+      if (!Motor151.livre()) return oLote.apply(this, arguments); const t = Motor151.tokLote(), c = Motor151._lotes.get(lote);
+      if (c && c.t === t) { Motor151.stats.loteHit++; return c.r; }
+      Motor151.stats.loteMiss++; const r = oLote.apply(this, arguments); Motor151._lotes.set(lote, { t, r }); return r;
+    });
+    /* (4) cruzamento com o OFX */
+    const oCruz = Adq14.cruzar;
+    O._troca(Adq14, 'cruzar', function (calcs) {
+      if (!Motor151.livre() || !Array.isArray(calcs)) return oCruz.apply(this, arguments); const k = Motor151.chaveCalcs(calcs) + '|' + Motor151.tokCruz(), h = Motor151._cruz.get(k);
+      if (h) { Motor151.stats.cruzHit++; return h; } const r = oCruz.apply(this, arguments); Motor151._cruz.set(k, r); Motor151._podar(Motor151._cruz); return r;
+    });
+    /* (5) extratos lidos do mês (o desvio é no original que o v14.15 chama, para o pós-processamento do v14.15 continuar valendo) */
+    if (Adq14._o15 && typeof Adq14._o15.extratoLido === 'function') {
+      const oEx = Adq14._o15.extratoLido;
+      O._troca(Adq14._o15, 'extratoLido', function (calcs, cruz, mes) {
+        if (!Motor151.livre() || !Array.isArray(calcs)) return oEx.apply(this, arguments);
+        const k = Motor151.chaveCalcs(calcs) + '|' + Motor151.tokCruz() + '|' + Motor151.idDe(cruz) + '|' + mes + '|' + (typeof Datas !== 'undefined' ? Datas.hojeISO() : ''), h = Motor151._ex.get(k);
+        if (h) { Motor151.stats.exHit++; return h.map(b => ({ ...b })); } const r = oEx.apply(this, arguments); Motor151._ex.set(k, r); Motor151._podar(Motor151._ex); return r.map(b => ({ ...b }));
+      });
+    }
+    /* (6) prazo médio de antecipação e dias de repasse da Getnet, por cálculo */
+    const oPrazo = Adq17.prazoAnt;
+    O._troca(Adq17, 'prazoAnt', function (calc) {
+      if (!Motor151.livre() || !calc || typeof calc !== 'object') return oPrazo.apply(this, arguments); const t = Motor151.tokCalc(), c = Motor151._prazo.get(calc);
+      if (c && c.t === t) { Motor151.stats.prazoHit++; return c.r; } const r = oPrazo.apply(this, arguments); Motor151._prazo.set(calc, { t, r }); return r;
+    });
+    const oDias = Adq18.diasGetnet;
+    O._troca(Adq18, 'diasGetnet', function (calc) {
+      if (!Motor151.livre() || !calc || typeof calc !== 'object') return oDias.apply(this, arguments); const t = Motor151.tokCalc(), c = Motor151._dias.get(calc);
+      if (c && c.t === t) return c.r; const r = oDias.apply(this, arguments); Motor151._dias.set(calc, { t, r }); return r;
+    });
+    /* (6a) assinatura de conteúdo: por documento (memorizada), sem refazer o JSON.stringify da coleção inteira a cada versão */
+    const P0 = Adq19.perf;
+    O._troca(P0, 'fp', function (col) {
+      if (col === 'extratos' && typeof OfxInc !== 'undefined' && OfxInc.ativo()) return 'ofx' + OfxInc.versao();
+      const v = Repo.versao(col), c = this._fp[col]; if (c && c.v === v) return c.s;
+      const t0 = this.agora(); let a = 0, b = 0, n = 0;
+      for (const d of Repo.todos(col)) { n++; const h = Motor151.hashDoc(d); a = (a + (h >>> 0)) | 0; b = (b + Math.imul(Math.floor(h / 4294967296) + 1, 2654435761)) | 0; }
+      const s = n + ':' + (a >>> 0).toString(36) + ':' + (b >>> 0).toString(36); this._fp[col] = { v, s }; this.stats.fpCalc++; this.stats.fpMs += this.agora() - t0; return s;
+    });
+    /* (6a-2) ERP × Getnet: a antecipação estimada de cada grupo vem da memória por grupo (mesma conta, feita uma vez) */
+    if (typeof Adq15.cruzarErpGetnet === 'function' && !Adq15.cruzarErpGetnet._o151) {
+      const oCeg = Adq15.cruzarErpGetnet, src = Function.prototype.toString.call(oCeg), ancora = "const regra = Adq14.regraDe(lote.adquirente, g.band, calc.empresaId, g.dv); if (regra && regra.antecipado && g.mod !== 'debito') antEst.set(g.dv, (antEst.get(g.dv) || 0) + this.c(Adq14.antecipacaoGrupo(regra, g, g.bruto - g.mdr).ant));";
+      const h = /^\s*(?:function\s*)?[\w$]*\s*\(([^)]*)\)\s*\{/.exec(src);
+      if (h && src.split(ancora).length === 2 && !/\barguments\b|\bsuper\b/.test(src)) {
+        let nova = null; try { nova = new Function('return function (' + h[1] + ') ' + src.slice(h[0].length - 1).split(ancora).join("const __a = Motor151.antGrupo(lote, g, calc.empresaId); if (__a !== null) antEst.set(g.dv, (antEst.get(g.dv) || 0) + __a);"))(); } catch (e) { nova = null; }
+        if (nova) { if (!Motor151._cegContado) { Motor151._cegContado = true; Motor151.stats.derivadas++; } O._troca(Adq15, 'cruzarErpGetnet', function (calc) { return Motor151.livre() && calc && calc.lote ? nova.apply(this, arguments) : oCeg.apply(this, arguments); }); }
+        else Motor151.stats.derivadasFalhas.push('cruzarErpGetnet: não compilou');
+      } else Motor151.stats.derivadasFalhas.push('cruzarErpGetnet: âncora não casou');
+    }
+    /* (6a-3) saldo bruto de um contrato: lê a memória preenchida em fatias (ou calcula e guarda) */
+    if (typeof Adq18.saldoContrato === 'function') {
+      const oSc = Adq18.saldoContrato, cp = r => ({ ...r, avisos: r.avisos.slice(), porMes: { ...r.porMes } });
+      O._troca(Adq18, 'saldoContrato', function (c, corte) {
+        if (!Motor151.livre() || !c || typeof c !== 'object') return oSc.apply(this, arguments); const t = Motor151.tokSaldo(), k = c.id + '|' + corte, h = Motor151._sc.get(k);
+        if (h && h.t === t) { Motor151.stats.scHit++; return cp(h.r); } const r = oSc.apply(this, arguments); Motor151._sc.set(k, { t, r }); Motor151._podar(Motor151._sc, 40); return cp(r);
+      });
+    }
+    /* (6b) Credsystem e lojas sem contrato (laços por grupo do ERP) */
+    if (typeof Adq15.calcCredsystem === 'function') {
+      const oCred = Adq15.calcCredsystem;
+      O._troca(Adq15, 'calcCredsystem', function (c, mes) {
+        if (!Motor151.livre() || !c || typeof c !== 'object') return oCred.apply(this, arguments); const t = Motor151.tokErp(), k = c.id + '|' + mes, h = Motor151._cred.get(k);
+        if (h && h.t === t) return h.r; const r = oCred.apply(this, arguments); Motor151._cred.set(k, { t, r }); Motor151._podar(Motor151._cred, 12); return r;
+      });
+    }
+    if (typeof Adq15.lojasSemContrato === 'function') {
+      const oSem = Adq15.lojasSemContrato;
+      O._troca(Adq15, 'lojasSemContrato', function (mes) {
+        if (!Motor151.livre()) return oSem.apply(this, arguments); const t = Motor151.tokErp(), h = Motor151._sem.get(mes);
+        if (h && h.t === t) return h.r.map(x => ({ ...x })); const r = oSem.apply(this, arguments); Motor151._sem.set(mes, { t, r }); Motor151._podar(Motor151._sem, 12); return r.map(x => ({ ...x }));
+      });
+    }
+    /* (8) a tela: etapas em fatias cooperativas, filtro novo também em fatias (esqueleto + andamento) e sem o pré-aquecimento que calculava todos os filtros de uma vez */
+    if (typeof Pipe151 !== 'undefined') Pipe151.instalar(O);
+    /* (7) tarifas e retenções do OFX por conta e mês */
+    const oDeb = Adq18.debitosOfx;
+    O._troca(Adq18, 'debitosOfx', function (contaId, mes) {
+      if (!Motor151.livre()) return oDeb.apply(this, arguments); const k = contaId + '|' + mes + '|' + Motor151.tokCruz() + '|' + Repo.versao('adq_taxas'), h = Motor151._deb.get(k);
+      if (h) { Motor151.stats.debHit++; return h; } const r = oDeb.apply(this, arguments); Motor151._deb.set(k, r); Motor151._podar(Motor151._deb, 64); return r;
+    });
+  },
+};
+/* ---- fim do motor v15.1 ---- */
+
+/* =====================================================================
+   v15.1 · PIPELINE DA TELA — as 5 etapas da Conciliação de Cartões (recurso gestao_v151).
+   Na v14.19.1 cada etapa era UMA chamada síncrona de 60 a 400 ms (calcularMes, nivel1, auditar, indicadores, saldoReceber) e o "pré-aquecimento" calculava os demais filtros um a um, cada
+   um também de uma vez. Aqui cada etapa primeiro PREPARA, em fatias cooperativas (≤ 8 ms de CPU, Motor151 / Coop151), o que depende de laços longos — lotes, cruzamento com o OFX por conta,
+   prazo de antecipação, débitos do OFX — e só então faz a chamada síncrona que a tela sempre fez (agora só monta o que já está em memória). Trocar o filtro, o mês ou clicar em
+   Recalcular passa pelo mesmo caminho (esqueleto + andamento), nunca por um cálculo de uma vez dentro do desenho da tela.
+   ===================================================================== */
+const Pipe151 = {
+  stats: { rodadas: 0, reinicios: 0, esperasOfx: 0, sinc: {} },
+  /** chamada SÍNCRONA que sobra depois do preparo em fatias (lê memórias já prontas): cronometrada por nome, para o diagnóstico mostrar qual ainda é a maior (`Pipe151.stats.sinc`) */
+  sinc(nome, f) { const t = Coop151.agora(); try { return f(); } finally { const d = Coop151.agora() - t, o = this.stats.sinc[nome] || (this.stats.sinc[nome] = { n: 0, max: 0 }); o.n++; if (d > o.max) o.max = Math.round(d * 10) / 10; } },
+  /** mesmo contrato do Adq19.perf.aquecer: devolve o estado do andamento ({ k, t, i, n, rot, espera, … }) ou null se o último cálculo falhou */
+  aquecer(mes, filtro) {
+    const P = Adq19.perf, k = mes + '|' + filtro, t = P.tok(null, true);
+    if (P._aq && P._aq.k === k && P._aq.t === t) return P._aq; if (P._falha && P._falha.k === k && P._falha.t === t) return null;
+    const S = Coop151.sessao(), M = Motor151;
+    const passos = [
+      ['ERP × Adquirente por contrato', async () => { await M.preLotes(mes, S); await M.preCredsystem(mes, S); this.sinc('calcularMes', () => Adq14.calcularMes(mes)); await Coop151.ceder(); await M.preAnt(mes, S); }, false],
+      ['ERP × Adquirente consolidado', async () => { await M.preNivel1(mes, S); this.sinc('nivel1', () => Adq19.nivel1(mes)); }, false],
+      ['Repasses × extratos OFX', async () => { await M.preAuditar(mes, S, '*'); this.sinc('auditar', () => Adq14.auditar(mes, '*')); }, true],
+      ['Indicadores e taxa efetiva', async () => { await M.prePrazos(mes, S); await M.preDebitos(mes, S); if (filtro !== '*') await M.preAuditar(mes, S, filtro); await M.preSemContrato(mes, S); await Coop151.ceder(); /* a triangulação (ERP × adquirente × OFX por contrato) e o resumo dos indicadores são duas tarefas, não uma só */ this.sinc('triangular', () => Adq15.triangular(mes, filtro)); await Coop151.ceder(); this.sinc('indicadores', () => Adq17.indicadores(mes, filtro)); }, true],
+      ['Saldo a receber', async () => { await M.preSaldo(mes, filtro, S); await Coop151.ceder(); this.sinc('saldoReceber', () => Adq18.saldoReceber(mes, filtro)); }, true],
+    ];
+    const aq = P._aq = { k, t, i: 0, n: passos.length, rot: passos[0][0], ms: 0, espera: false, de: P.agora(), passos: [] };
+    P.stats.fatiados++; this.stats.rodadas++;
+    const rodar = async () => {
+      for (;;) {
+        if (P._aq !== aq) return;
+        if (P.tok(null, true) !== aq.t) { P._aq = null; this.stats.reinicios++; return Coop151.renderAndamento(); } // a base mudou no meio (ex.: mais uma conta do OFX chegou): a tela refaz o pedido; o que não depende do OFX já está em memória
+        if (aq.i >= passos.length) { aq.total = P.agora() - aq.de; P.ultimo = aq; P._aq = null; return Coop151.renderAndamento(); }
+        const [rot, fn, precisaOfx] = passos[aq.i]; aq.rot = rot;
+        if (precisaOfx && !Adq14.bancoEstado().carregou) { aq.espera = true; this.stats.esperasOfx++; return void setTimeout(rodar, 60); }
+        aq.espera = false; const t0 = P.agora();
+        try { await fn(); } catch (e) { if (P._aq === aq) { P._aq = null; P._falha = { k, t, msg: String((e && e.message) || e) }; } console.error('[v15.1] cálculo', rot, e); return Coop151.renderAndamento(); }
+        if (P._aq !== aq) return;
+        const ms = P.agora() - t0; aq.ms += ms; aq.passos.push([rot, Math.round(ms)]); aq.i++; Coop151.renderAndamento(); await Coop151.ceder();
+      }
+    };
+    setTimeout(rodar, 0); return aq;
+  },
+  /** o que o Recalcular precisa (calcularMes e auditar de todos os contratos) já preparado, em fatias, sem passar pela tela */
+  async preparar(mes) {
+    const S = Coop151.sessao(), M = Motor151; await M.preLotes(mes, S); await M.preCredsystem(mes, S); this.sinc('calcularMes', () => Adq14.calcularMes(mes)); await Coop151.ceder(); await M.preAnt(mes, S); await Coop151.ceder();
+    await M.preAuditar(mes, S, '*'); this.sinc('auditar', () => Adq14.auditar(mes, '*'));
+  },
+  instalar(O) {
+    const P = Adq19.perf;
+    O._troca(P, 'aquecer', function (mes, filtro) { return Pipe151.aquecer(mes, filtro); });
+    const oPronto = P.pronto; O._troca(P, 'pronto', function () { return oPronto.apply(this, arguments) && Motor151.fundoPronto(); });
+    const oInv = P.invalidar; O._troca(P, 'invalidar', function () { Motor151.invalidar(); return oInv.apply(this, arguments); });
+    /* sem o pré-aquecimento que calculava todos os filtros e meses de uma vez: o filtro escolhido passa pelo pipeline em fatias */
+    O._troca(P, 'aquecerFundo', function () { return { k: 'v15.1', i: 0, n: 0, ms: [], pronto: true }; });
+    /* filtro novo (base já calculada, mas indicadores / saldo do filtro não): também em fatias, com esqueleto — em vez de calcular dentro do desenho da tela */
+    O._troca(P, 'modo', function (mes, filtro) { if (this.quente(mes, filtro)) return 'pronto'; return this.pesado(mes) ? 'fatiado' : 'agora'; });
+  },
+};
+/* ---- fim do pipeline v15.1 ---- */
+
+/* =====================================================================
+   v15.1 · TELA — DOM estrito do drill-down da Conciliação de Cartões (recurso gestao_v151, depende da v14.19).
+     · toda sub-tabela expandida nasce com 30 linhas (ADQ151.SUB_LINHAS) e cresce sob demanda: "Ver mais 30" (até 1.000) ou "Ver todas" (até 1.000); nada mais que isso entra no DOM;
+     · nenhuma linha de contrato / adquirente nasce expandida: o estado `aberto` só vale na competência em que a pessoa clicou — ao trocar de mês o detalhe volta recolhido, de modo que um
+       contrato com mais de 500 linhas diárias (ADQ151.AUTOABRIR_MAX) nunca abre sozinho com a carga pesada de outra competência.
+   Desligado, `Otim151.sincronizar()` devolve `fatiar`, `acao` e `render` ao que eram na v14.9.
+   ===================================================================== */
+const Tela151 = {
+  stats: { recolhidas: 0, cortes: 0 },
+  /** o que ficou aberto em outra competência (ou foi aberto sem clique) volta recolhido */
+  recolherForaDeContexto() {
+    const u = Adq19.ui; if (!u || !u.aberto) return; const mes = Adq14.ui && Adq14.ui.mes, am = u.abertoMes || (u.abertoMes = {});
+    for (const id of Object.keys(u.aberto)) if (am[id] !== mes) { delete u.aberto[id]; this.stats.recolhidas++; }
+  },
+  /** abrir sozinho só é permitido para um contrato de até 500 linhas diárias (a tela da v15.1 não abre nada sozinha: regra de segurança para quem chamar) */
+  podeAbrirSozinho(nDiarias) { return Number(nDiarias) <= ADQ151.AUTOABRIR_MAX; },
+  instalar(O) {
+    const A = Adq19, oFatiar = A.fatiar, oAcao = A.acao, oRender = A.render;
+    O._troca(A, 'fatiar', function (L, chave, legado, msgLegado) {
+      if (!this.perf.ligado()) return oFatiar.apply(this, arguments);
+      const E = this.esc, N = n => Fmt.num(n), u = this.ui, base = ADQ151.SUB_LINHAS, cap = ADQ151.SUB_LINHAS_MAX; u.mais ||= {};
+      const tudo = !!u.todas[chave], lim = tudo ? cap : Math.min(cap, u.mais[chave] || base), linhas = L.slice(0, lim); let rodape = '';
+      if (L.length > linhas.length) {
+        Tela151.stats.cortes++;
+        const mais = lim < cap ? `<button class="btn ghost sm" data-a="a19-vermais" data-k="${E(chave)}">Ver mais ${base}</button> ` : '';
+        rodape = `<p class="hint a19-nota">Mostrando ${N(linhas.length)} de ${N(L.length)} linha(s)${lim >= cap ? ` (limite de ${N(cap)}: use "só divergências" ou Exportar KPIs para o restante)` : ` · ${mais}<button class="btn ghost sm" data-a="a19-vertodas" data-k="${E(chave)}">Ver todas (${N(Math.min(L.length, cap))})</button>`}${linhas.length > base ? ` <button class="btn ghost sm" data-a="a19-vertodas" data-k="${E(chave)}" data-v="0">Mostrar só ${base}</button>` : ''}</p>`;
+      } else if (linhas.length > base) rodape = `<p class="hint a19-nota">Mostrando todas as ${N(L.length)} linha(s) · <button class="btn ghost sm" data-a="a19-vertodas" data-k="${E(chave)}" data-v="0">Mostrar só ${base}</button></p>`;
+      return { linhas, rodape };
+    });
+    O._troca(A, 'acao', function (a, el) {
+      const u = this.ui;
+      if (a === 'a19-vermais') { u.mais ||= {}; const k = el.dataset.k; u.mais[k] = Math.min(ADQ151.SUB_LINHAS_MAX, (u.mais[k] || ADQ151.SUB_LINHAS) + ADQ151.SUB_LINHAS); return App.render(); }
+      if (a === 'a19-vertodas' && el.dataset.v === '0' && u.mais) delete u.mais[el.dataset.k];
+      if (a === 'a19-linha' || a === 'a19-abrir-adq' || a === 'a19-aba') { const id = a === 'a19-abrir-adq' ? 'adq:' + el.dataset.v : el.dataset.id; (u.abertoMes || (u.abertoMes = {}))[id] = Adq14.ui.mes; }
+      return oAcao.apply(this, arguments);
+    });
+    O._troca(A, 'render', function () { Tela151.recolherForaDeContexto(); return oRender.apply(this, arguments); });
+  },
+};
+/* ---- fim da tela v15.1 ---- */
+
+
+/* ---- fim v15.1 ---- */
+
+/* =====================================================================
+   v15.2 · ECONOMIA NO NETLIFY, FONTE ÚNICA DE PAGAMENTOS (FCX › SAÍDAS), DESDOBRAMENTO CNAB BLINDADO E DFC ENXUTA — recurso gestao_v152 (depende de gestao_v151)
+   ===================================================================== */
+/* =====================================================================
+   v15.2 · FRENTE 1 (c) · COMPACTAÇÃO E CACHE INTELIGENTE DO FCX (esp2:saidas) — recurso gestao_v152 (depende de gestao_v151)
+   O FCX guarda cada chave (esp2:saidas, esp2:config…) como um documento-meta em `fcx/<chave>` + fatias de 80.000 caracteres em `fcx/<chave>~N`. As Saídas (Contas a Pagar do ERP, dezenas
+   de milhares de títulos) passavam de vários MB e eram regravadas e RELIDAS inteiras do Postgres a cada abertura do painel. Com o recurso ligado:
+     · ESCRITA — o JSON de esp2:saidas é compactado no navegador (gzip, CompressionStream) e guardado como texto base64 com o marcador `z1:`; o documento-meta passa a trazer
+                 `z: 'gzip-b64'`, `tamanho` (do JSON original), `zTamanho` (do texto guardado) e `hash` (impressão do JSON original). Sem CompressionStream, grava como sempre.
+     · LEITURA — o painel pede ao servidor SÓ os documentos-meta (filtro aditivo `semFatias`, alguns KB) e compara a versão de cada chave (atualizadoEm + fatias + tamanho + hash) com o cache
+                 local (IndexedDB do navegador, um banco por ambiente). Só as chaves cuja versão mudou são baixadas (filtro aditivo `idPrefixos`); o resto vem do cache — nenhum megabyte
+                 repetido do Postgres a cada abertura. O cache local é apagado ao sair do painel.
+     · Quem lê um documento compactado (meta.z) o descompacta MESMO com o recurso desligado (retorno à v15.1 não deixa o FCX sem as Saídas); só a gravação compactada depende do recurso.
+   Servidor sem os filtros (versão antiga) devolve a coleção inteira: o painel usa essa lista e segue funcionando (sem a economia). Nada aqui toca o livro contábil nem o extrato.
+   ===================================================================== */
+const Z152 = {
+  RECURSO: 'gestao_v152',
+  /** chaves do FCX que são compactadas ao gravar (as demais continuam em texto, mas também entram no cache local) */
+  CHAVES: ['esp2:saidas'],
+  MARCA: 'z1:',
+  /** abaixo disto (caracteres) não vale compactar */
+  MIN_COMPACTAR: 20000,
+  IDB_BASE: 'painel-fcx-cache-v152', LOJA: 'chaves',
+  ligado() { return typeof g152 === 'function' && g152(); },
+  temGzip() { return typeof CompressionStream === 'function' && typeof DecompressionStream === 'function' && typeof Blob === 'function'; },
+
+  /* ---------------- hash e base64 (sem dependências) ---------------- */
+  /** impressão curta e estável (cyrb53) do JSON original — detecta versão trocada; não é segurança */
+  hash(s) {
+    s = String(s ?? ''); let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + '.' + s.length.toString(36);
+  },
+  b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
+  deB64(t) { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; },
+  async _fluxo(u8, transf) { const r = new Blob([u8]).stream().pipeThrough(transf), partes = []; let n = 0; const rd = r.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; partes.push(value); n += value.length; } const out = new Uint8Array(n); let o = 0; for (const p of partes) { out.set(p, o); o += p.length; } return out; },
+  /** texto → 'z1:' + base64(gzip(utf-8)) */
+  async compactar(texto) { return this.MARCA + this.b64(await this._fluxo(new TextEncoder().encode(String(texto)), new CompressionStream('gzip'))); },
+  /** 'z1:…' → texto original (lança erro se o marcador ou o gzip estiverem errados) */
+  async descomprimir(guardado) {
+    const g = String(guardado ?? ''); if (!g.startsWith(this.MARCA)) throw new Error('conteúdo compactado sem o marcador z1:');
+    if (typeof DecompressionStream !== 'function') throw new Error('este navegador não descompacta gzip (DecompressionStream)');
+    return new TextDecoder().decode(await this._fluxo(this.deB64(g.slice(this.MARCA.length)), new DecompressionStream('gzip')));
+  },
+  /** o que gravar para (chave, valor): { guardado, meta } compactado, ou null (grava o texto como sempre) */
+  async preparar(chave, valor) {
+    if (!this.CHAVES.includes(chave) || !this.temGzip()) return null;
+    const v = String(valor); if (v.length < this.MIN_COMPACTAR) return null;
+    let g; try { g = await this.compactar(v); } catch { return null; }
+    if (g.length > v.length * 0.9) return null; // não compensou
+    return { guardado: g, meta: { z: 'gzip-b64', zTamanho: g.length, hash: this.hash(v) } };
+  },
+  /** versão de uma chave (meta): muda a cada gravação */
+  sig(m) { return [m.atualizadoEm || '', m.partes || 0, m.tamanho || 0, m.z || '', m.hash || ''].join('|'); },
+  /** o valor lido bate com o que o meta anuncia? (tamanho do JSON original e, quando há, a impressão) */
+  coerente(m, valor) { return typeof valor === 'string' && (m.tamanho == null || valor.length === m.tamanho) && (!m.hash || this.hash(valor) === m.hash); },
+
+  /* ---------------- cache local (IndexedDB) ---------------- */
+  _db: undefined,
+  nomeBanco() { try { return this.IDB_BASE + (typeof Ambiente !== 'undefined' && Ambiente.sufixo ? Ambiente.sufixo : ''); } catch { return this.IDB_BASE; } },
+  async idb() {
+    if (this._db !== undefined) return this._db;
+    if (typeof indexedDB === 'undefined') return (this._db = null);
+    this._db = await new Promise(res => {
+      let feito = false; const fim = v => { if (!feito) { feito = true; res(v); } }, t = setTimeout(() => fim(null), 3000);
+      try {
+        const rq = indexedDB.open(this.nomeBanco(), 1);
+        rq.onupgradeneeded = () => { try { rq.result.createObjectStore(this.LOJA, { keyPath: 'id' }); } catch { /* já existe */ } };
+        rq.onsuccess = () => { clearTimeout(t); fim(rq.result); }; rq.onerror = rq.onblocked = () => { clearTimeout(t); fim(null); };
+      } catch { clearTimeout(t); fim(null); }
+    });
+    return this._db;
+  },
+  _tx(db, modo, fn) { return new Promise(res => { try { const tx = db.transaction(this.LOJA, modo), st = tx.objectStore(this.LOJA); let r; try { r = fn(st); } catch { res(null); return; } tx.oncomplete = () => res(r && 'result' in r ? r.result : true); tx.onerror = tx.onabort = () => res(null); } catch { res(null); } }); },
+  async lerTudo(db) { if (!db) return new Map(); const l = await this._tx(db, 'readonly', st => st.getAll()); return new Map((Array.isArray(l) ? l : []).map(e => [e.id, e])); },
+  gravarCache(db, id, sig, valor) { if (!db) return Promise.resolve(false); return this._tx(db, 'readwrite', st => st.put({ id, sig, valor, em: Date.now() })).catch(() => false); },
+  async podarCache(db, vivos) { if (!db) return; try { const todos = await this.lerTudo(db); const sobra = [...todos.keys()].filter(k => !vivos.has(k)); if (sobra.length) await this._tx(db, 'readwrite', st => { sobra.forEach(k => st.delete(k)); }); } catch { /* cache é só otimização */ } },
+  /** sai do painel: nada de dados do FCX fica no navegador */
+  async limpar() { try { const db = await this.idb(); if (db) await this._tx(db, 'readwrite', st => st.clear()); } catch { /* sem cache */ } try { if (this._db) { this._db.close(); } } catch { /* ok */ } this._db = undefined; },
+
+  /* ---------------- leitura das chaves do FCX (substitui FCX.precarregar com o recurso ligado) ---------------- */
+  stats: { metas: 0, doCache: 0, baixadas: 0, bytesBaixados: 0, semFiltro: false, ms: 0 },
+  /** monta o cache do FCX: Map(id → { chave, meta, partes, valor }) — chaves de versão igual à do cache local não são baixadas */
+  async carregar(F) {
+    const t0 = Date.now(), S = this.stats; S.metas = 0; S.doCache = 0; S.baixadas = 0; S.bytesBaixados = 0; S.semFiltro = false;
+    const db = await this.idb();
+    let docs = null; try { docs = await Cloud.adapter.list('fcx', { semFatias: true }); } catch { docs = null; }
+    const cache = new Map();
+    if (!docs) { F._cache = cache; F._listado = false; return cache; } // como na v15.1: cada chave é lida direto, quando pedida
+    const ignorou = docs.some(d => String(d.id).includes('~')); S.semFiltro = ignorou; // servidor antigo: a lista já trouxe as fatias
+    const porId = new Map(docs.map(d => [d.id, d])), metas = docs.filter(d => d.chave && !String(d.id).includes('~')), guardadas = await this.lerTudo(db), velhas = [];
+    S.metas = metas.length;
+    for (const m of metas) {
+      const e = guardadas.get(m.id);
+      if (e && e.sig === this.sig(m) && typeof e.valor === 'string' && this.coerente(m, e.valor)) { cache.set(m.id, { chave: m.chave, meta: m, partes: [], valor: e.valor, doCache: true }); S.doCache++; }
+      else velhas.push(m);
+    }
+    if (velhas.length) {
+      let fatias = porId;
+      if (!ignorou) { fatias = new Map(); for (let i = 0; i < velhas.length; i += 15) { const l = await Cloud.adapter.list('fcx', { idPrefixos: velhas.slice(i, i + 15).map(m => m.id) }); l.forEach(d => fatias.set(d.id, d)); } } // o servidor aceita até 20 chaves por consulta
+      await Promise.all(velhas.map(async m => {
+        const partes = [];
+        for (let i = 0; i < (m.partes || 0); i++) { let p = fatias.get(m.id + '~' + i); if (!p) p = await Cloud.adapter.get('fcx/' + m.id + '~' + i); if (!p) throw new Error('Fatia ausente: ' + m.chave); partes.push(p.v); }
+        const guardado = partes.join(''); S.baixadas++; S.bytesBaixados += guardado.length;
+        let valor = null, erro = null;
+        try { valor = m.z ? await this.descomprimir(guardado) : guardado; } catch (e) { erro = 'Não consegui descompactar ' + m.chave + ': ' + ((e && e.message) || e); }
+        cache.set(m.id, { chave: m.chave, meta: m, partes, valor, ...(erro ? { erro } : {}) });
+        if (!erro && this.coerente(m, valor)) this.gravarCache(db, m.id, this.sig(m), valor);
+      }));
+    }
+    this.podarCache(db, new Set(metas.map(m => m.id)));
+    F._cache = cache; F._listado = true; S.ms = Date.now() - t0;
+    return cache;
+  },
+
+  /** valor do documento: texto como está ou, quando o meta diz que foi compactado, o JSON original (vale com o recurso desligado também) */
+  async valorDe(meta, guardado) { return meta && meta.z ? this.descomprimir(guardado) : guardado; },
+  /** depois de gravar uma chave: o cache local passa a ter a versão nova (só se o valor bate com o meta) */
+  aposGravar(k, meta, valor) { return this.idb().then(db => { if (db && this.coerente(meta, valor)) return this.gravarCache(db, k, this.sig(meta), valor); return false; }).catch(() => false); },
+
+  /* ---------------- conferência do que está GRAVADO no banco (usada pelo FCX depois de salvar as Saídas) ---------------- */
+  /** lê a chave direto do banco (ignora o cache), descompacta e devolve { meta, valor }; null se não existe */
+  async lerDoBanco(chave) {
+    const k = FCX.chave(chave), meta = await Cloud.adapter.get('fcx/' + k); if (!meta) return null;
+    const partes = await Promise.all(Array.from({ length: meta.partes || 0 }, (_, i) => Cloud.adapter.get('fcx/' + k + '~' + i).then(p => { if (!p) throw new Error('Fatia ausente no banco: ' + chave); return p.v; })));
+    const g = partes.join(''); return { meta, valor: meta.z ? await this.descomprimir(g) : g };
+  },
+};
+if (typeof window !== 'undefined') window.Z152 = Z152;
+
+/* =====================================================================
+   v15.2 · FRENTE 2 · FONTE ÚNICA DE PAGAMENTOS: FCX › SAÍDAS — MOTOR PURO da importação inteligente por mês (sem DOM, sem Repo, sem Auth) + conferência do que foi gravado.
+   O Contas a Pagar / as baixas do ERP entram SÓ pela tela Saídas do FCX (fcx.html). O leitor dos dois layouts é o PAGTO17 (modelo atual · Contas a Pagar; modelo antigo · Relação dos Títulos
+   Pagos, abas PGTO.* ou AgendaPagto, sem "Baixa Estornada" nem contas internas, prefixo 070- removido, coluna Item → Conta Contábil / Categoria DFC). A DFC lê esta mesma base (títulos Pago).
+   Modos ao importar (o FCX mostra o seletor; "Inteligente" é o padrão com o recurso ligado):
+     · smart   — INTELIGENTE POR MÊS/COMPETÊNCIA: para cada mês (da coluna `date` do título: vencimento no layout atual, pagamento no antigo) que aparece no arquivo, os títulos que VIERAM DO MESMO
+                 LAYOUT DO ERP (marca erp17) nesse mês são trocados pelos do arquivo. Subir o arquivo atualizado do dia não duplica nada — mesmo quando um título muda de "A vencer" para "Pago"
+                 (o id estável inclui o status). Lançamentos manuais, de outros meses e do OUTRO layout não são tocados (e o relatório avisa se houver baixas do outro layout no mesmo mês).
+     · append  — acrescenta; ids estáveis: reimportar o mesmo arquivo atualiza em vez de duplicar (comportamento da v14.17).
+     · replace — troca todas as saídas pelas do arquivo.
+   `planejarImportacao(existentes, novas, modo, { layout, origem, conflito })` → { resultado, relatorio, efetivas } sem alterar as entradas. Valores em centavos inteiros (soma exata).
+   v15.2.1: o isolamento é por mês E por origem (origemModelo: erp_legado × erp_sallamos); mês com lançamentos do OUTRO ERP é bloqueado (ou só substituído com confirmação) — veja planejarImportacao.
+   ===================================================================== */
+const Saidas152 = {
+  RECURSO: 'gestao_v152',
+  MODOS: { smart: 'Inteligente por mês (recomendado)', append: 'Adicionar aos lançamentos existentes', replace: 'Substituir todos os lançamentos' },
+  ativo() { return typeof g152 === 'function' && g152(); },
+  cents: n => Math.round((Number(n) + Number.EPSILON) * 100),
+  /** mês (AAAA-MM) de um título: o mesmo critério da lista de Saídas do FCX (campo `date`) */
+  mesDe: s => String((s && s.date) || '').slice(0, 7),
+  /** conta de pagamento normalizada: sem o prefixo numérico do ERP ("070-ESPOSENDE -SANTANDER" → "ESPOSENDE -SANTANDER") */
+  contaPagamento(s) { const v = String((s && s.contaPagamento) || '').replace(/\s+/g, ' ').trim(); return v.replace(/^\d{1,4}\s*-\s*(?=\S)/, '').trim(); },
+  /** { n, cents, pago: { n, cents } } dos títulos de um mês */
+  resumoMes(lista, mes) {
+    const r = { n: 0, cents: 0, pago: { n: 0, cents: 0 } };
+    for (const s of lista || []) { if (this.mesDe(s) !== mes) continue; const c = this.cents(s.valor); r.n++; r.cents += c; if (s.tipo === 'pago') { r.pago.n++; r.pago.cents += c; } }
+    return r;
+  },
+  meses(lista) { return [...new Set((lista || []).map(s => this.mesDe(s)).filter(m => /^\d{4}-\d{2}$/.test(m)))].sort(); },
+  somaCents: l => (l || []).reduce((s, x) => s + Saidas152.cents(x.valor), 0),
+
+  /** de qual ERP veio o título? origemModelo (v15.2.1) ou, nas cargas anteriores, a marca de layout erp17 (B = ERP Legado, A = ERP Sállamos); lançamento manual = '' */
+  ORIGENS: { erp_legado: 'ERP Legado', erp_sallamos: 'ERP Sállamos' },
+  origemDoLayout: l => (l === 'B' ? 'erp_legado' : l === 'A' ? 'erp_sallamos' : ''),
+  origemDe(x) { return (x && (x.origemModelo || this.origemDoLayout(x.erp17))) || ''; },
+  fmtMes: m => { const p = String(m).split('-'); return p.length === 2 ? p[1] + '/' + p[0] : String(m); },
+
+  /**
+   * v15.2.1 · ISOLAMENTO POR MÊS E POR ORIGEM. Competência = mês (AAAA-MM) da coluna `date` (a data do pagamento nos dois modelos).
+   *   · mês que NÃO está no arquivo nunca é alterado (subir o Sállamos de mai–nov não toca em jan–abr do ERP Legado);
+   *   · mês do arquivo com lançamentos do MESMO modelo (reimportação/atualização): só os títulos daquele mês e daquele modelo são trocados; lançamentos manuais ficam;
+   *   · mês do arquivo que já tem lançamentos do OUTRO modelo = CONFLITO: por padrão (`conflito: 'bloquear'`) esse mês NÃO é gravado nem mexe em nada — os demais meses seguem;
+   *     com `conflito: 'substituir'` (só depois de o usuário confirmar) os lançamentos do outro modelo nesse mês saem e entram os do arquivo (manuais continuam).
+   * Vale em "Inteligente por mês" e em "Adicionar" (o Substituir-tudo já pede confirmação própria). Sem origem conhecida (arquivo de layout desconhecido) nada é trocado por mês.
+   */
+  planejarImportacao(existentes, novas, modo = 'smart', { layout = '', origem = '', conflito = 'bloquear' } = {}) {
+    const ex = Array.isArray(existentes) ? existentes : [], nv = Array.isArray(novas) ? novas : [], m = ['smart', 'append', 'replace'].includes(modo) ? modo : 'smart';
+    const org = origem || this.origemDoLayout(layout) || '', rotOrg = this.ORIGENS[org] || '', avisos = [], substituir = conflito === 'substituir';
+    const mesesNv = [...new Set(nv.map(x => this.mesDe(x)))].sort();
+    const conflitos = [];
+    if (m !== 'replace' && org) for (const mes of mesesNv) {
+      const outros = ex.filter(x => this.mesDe(x) === mes && this.origemDe(x) && this.origemDe(x) !== org);
+      if (outros.length) conflitos.push({ mes, outraOrigem: this.origemDe(outros[0]), rotuloOutra: this.ORIGENS[this.origemDe(outros[0])] || 'outro ERP', n: outros.length, cents: this.somaCents(outros), pago: this.resumoMes(outros, mes).pago, noArquivo: this.resumoMes(nv, mes) });
+    }
+    const mesesConf = new Set(conflitos.map(c => c.mes)), bloqueados = substituir ? new Set() : mesesConf;
+    const nvOk = nv.filter(x => !bloqueados.has(this.mesDe(x))), nvBloq = nv.filter(x => bloqueados.has(this.mesDe(x))), idsOk = new Set(nvOk.map(x => x.id));
+    const outroERP = x => !!org && !!this.origemDe(x) && this.origemDe(x) !== org && substituir && mesesConf.has(this.mesDe(x)); // só com a substituição confirmada
+    let resultado, removidos = [];
+    if (m === 'replace') { resultado = nv.map(x => ({ ...x })); removidos = ex.slice(); }
+    else if (m === 'append') { removidos = ex.filter(x => idsOk.has(x.id) || outroERP(x)); const sai = new Set(removidos); resultado = ex.filter(x => !sai.has(x)).concat(nvOk.map(x => ({ ...x }))); }
+    else {
+      const meses = new Set(nvOk.map(x => this.mesDe(x)));
+      const mesmoModelo = x => !!org && this.origemDe(x) === org && meses.has(this.mesDe(x));
+      removidos = ex.filter(x => mesmoModelo(x) || idsOk.has(x.id) || outroERP(x));
+      const sai = new Set(removidos);
+      resultado = ex.filter(x => !sai.has(x)).concat(nvOk.map(x => ({ ...x })));
+      if (!org) avisos.push('Layout do ERP não identificado: nada foi substituído por mês (os títulos foram só acrescentados).');
+    }
+    for (const c of conflitos) {
+      const k = c.noArquivo.n;
+      avisos.push(substituir
+        ? `${this.fmtMes(c.mes)}: substituição CONFIRMADA — os ${c.n} lançamento(s) do ${c.rotuloOutra} neste mês saíram e entraram os ${k} do ${rotOrg}. Lançamentos manuais não foram tocados.`
+        : `${this.fmtMes(c.mes)}: este mês já possui ${c.n} lançamento(s) do ${c.rotuloOutra} e o arquivo é do ${rotOrg}. Para não sobrepor nem duplicar pagamentos, os ${k} título(s) deste mês NÃO foram gravados.`);
+    }
+    const mesesArq = this.meses(nv), idsAntigos = new Set(ex.map(x => x.id));
+    const porMes = mesesArq.map(mes => {
+      const noArquivo = this.resumoMes(nv, mes), antes = this.resumoMes(ex, mes), depois = this.resumoMes(resultado, mes), sub = this.resumoMes(removidos, mes);
+      return { mes, noArquivo, antes, substituidos: sub, depois, novos: nvOk.filter(x => this.mesDe(x) === mes && !idsAntigos.has(x.id)).length, bloqueado: bloqueados.has(mes), conflito: conflitos.find(c => c.mes === mes) || null };
+    });
+    const relatorio = { modo: m, rotuloModo: this.MODOS[m], layout, origem: org, rotuloOrigem: rotOrg, linhasArquivo: nv.length, totalArquivoCents: this.somaCents(nv), removidos: removidos.length, removidosCents: this.somaCents(removidos),
+      inseridos: nvOk.length, inseridosCents: this.somaCents(nvOk), bloqueados: nvBloq.length, bloqueadosCents: this.somaCents(nvBloq), conflitos, conflito: substituir ? 'substituir' : 'bloquear', mesesBloqueados: [...bloqueados].sort(),
+      mesesGravados: mesesArq.filter(x => !bloqueados.has(x)), antes: ex.length, depois: resultado.length, totalDepoisCents: this.somaCents(resultado), meses: porMes, avisos };
+    return { resultado, relatorio, efetivas: nvOk.map(x => ({ ...x })) };
+  },
+
+  /** Confere o que está GRAVADO no banco depois de salvar as Saídas.
+   *  completo (padrão): lê a chave de volta do banco (sem cache), descompacta e compara o conteúdo inteiro — usado na importação.
+   *  completo:false: só o documento-meta (poucos bytes): tamanho e impressão (hash) do JSON enviado precisam bater com o que o servidor guardou — usado nas edições comuns, sem baixar o conteúdo de novo.
+   *  Os totais por mês (registros e R$) saem da lista que o servidor confirmou. */
+  async conferirGravacao(chave, lista, mesesPedidos = [], { completo = true } = {}) {
+    const base = typeof Cloud !== 'undefined' ? Cloud.base : null, online = !!(base && (base.netlify || (typeof Cloud !== 'undefined' && Cloud.nuvem)));
+    const onde = base && base.netlify ? 'Postgres (Netlify Database)' : (online ? 'banco online do painel' : 'armazenamento local deste navegador (este ambiente não tem banco online)');
+    const esperado = typeof lista === 'string' ? lista : JSON.stringify(lista), lst = (() => { try { return JSON.parse(esperado); } catch { return null; } })();
+    if (!Array.isArray(lst)) return { ok: false, online, onde, erro: 'A lista de Saídas enviada não é válida.' };
+    const porMes = () => Object.fromEntries((mesesPedidos || []).map(mes => [mes, this.resumoMes(lst, mes)]));
+    const sai = (ok, extra = {}) => ({ ok, online, onde, n: lst.length, cents: this.somaCents(lst), esperadoN: lst.length, esperadoCents: this.somaCents(lst), porMes: porMes(), ...extra });
+    if (!completo) {
+      let meta; try { meta = await Cloud.adapter.get('fcx/' + FCX.chave(chave)); } catch (e) { return { ok: false, online, onde, erro: 'Não consegui confirmar a gravação no banco: ' + ((e && e.message) || e) }; }
+      if (!meta) return { ok: false, online, onde, erro: 'As Saídas não foram encontradas no banco depois de gravar.' };
+      const okTam = meta.tamanho === esperado.length, okHash = !meta.hash || meta.hash === Z152.hash(esperado);
+      return sai(okTam && okHash && (meta.partes || 0) > 0, { conferencia: 'meta', bytes: { original: esperado.length, guardado: meta.zTamanho || esperado.length, compactado: !!meta.z }, erro: okTam && okHash ? '' : 'O que o banco guardou (tamanho/impressão) difere do que foi enviado.' });
+    }
+    let lido; try { lido = await Z152.lerDoBanco(chave); } catch (e) { return { ok: false, online, onde, erro: 'Não consegui reler as Saídas do banco: ' + ((e && e.message) || e) }; }
+    if (!lido) return { ok: false, online, onde, erro: 'As Saídas não foram encontradas no banco depois de gravar.' };
+    let arr; try { arr = JSON.parse(lido.valor); } catch { return { ok: false, online, onde, erro: 'O conteúdo gravado das Saídas não pôde ser lido de volta.' }; }
+    if (!Array.isArray(arr)) return { ok: false, online, onde, erro: 'O conteúdo gravado das Saídas não é uma lista.' };
+    const igual = lido.valor === esperado;
+    return { ok: igual, online, onde, conferencia: 'completa', n: arr.length, cents: this.somaCents(arr), esperadoN: lst.length, esperadoCents: this.somaCents(lst), porMes: Object.fromEntries((mesesPedidos || []).map(mes => [mes, this.resumoMes(arr, mes)])),
+      bytes: { original: lido.valor.length, guardado: lido.meta && lido.meta.zTamanho ? lido.meta.zTamanho : lido.valor.length, compactado: !!(lido.meta && lido.meta.z) }, erro: igual ? '' : 'O que está no banco difere do que foi salvo (contagem ou conteúdo).' };
+  },
+};
+if (typeof window !== 'undefined') window.Saidas152 = Saidas152;
+
+/* =====================================================================
+   v15.2 · FRENTES 2, 3 e 4 · DFC: MOTOR BLINDADO DO DESDOBRAMENTO CNAB + LIMPEZA VISUAL — recurso gestao_v152 (depende de gestao_v151)
+   Fonte única: a DFC lê SÓ os títulos Pago gravados na base oficial FCX › Saídas (esp2:saidas; data = dataPagamento, conta de pagamento sem o prefixo numérico do ERP). O botão
+   "Importar Baixas do ERP (CNAB)" e o modal dele saem da DFC (a importação é do FCX › Saídas); ficam "Recalcular Desdobramento CNAB" e "Itens do ERP" (só se houver Item legado sem vínculo).
+   TRAVA DE INTEGRIDADE — o desdobramento só RECLASSIFICA parcelas de "Pagamento a fornecedores" para outras categorias; nunca muda o Total de Saídas do Banco, o Caixa Líquido das
+   Atividades Operacionais nem o Saldo Final:
+     (1) por lote: Σ(categorias) + resto = valor do lote, ao centavo (diferença de até R$ 0,01 é absorvida no resto que fica em Pagamento a fornecedores; maior que isso → o rateio DAQUELE
+         lote é abortado, o valor original do extrato é mantido e a tela mostra um alerta de conferência); lançamento duplicado no extrato e parcela negativa/inválida também abortam o lote;
+     (2) por mês: a DFC consolidada com os lotes desdobrados tem o mesmo total de saídas, entradas, variação líquida e caixa por atividade (operacional, investimento, financiamento…) do
+         extrato; se algum número divergir, os lotes do mês são abortados e o extrato fica como veio;
+     (3) por padrão só se realoca DENTRO das atividades operacionais: parcela de Obras / Investimentos (ou de outra atividade) ficaria fora do Caixa Operacional, então permanece em
+         Pagamento a fornecedores (o resumo mostra quanto). A configuração "Realocar também para Investimento / Financiamento" libera a realocação entre atividades (o total do banco e o Saldo
+         Final não mudam, mas o Caixa Operacional sim — por isso vem desligada).
+   Limpeza: a lista dos lotes do dia e os avisos amarelos "Excedente Contas a Pagar sem cobertura CNAB no dia…" saem; sobra UMA linha recolhida (lotes desdobrados, R$ realocados e a prova
+   "Total do extrato = Total da DFC"). Desligado, tudo volta ao que era na v15.1.
+   ===================================================================== */
+const CNAB152 = {
+  RECURSO: 'gestao_v152',
+  TOL_CENT: 1, // R$ 0,01
+  ativo() { return typeof g152 === 'function' && g152(); },
+  /** atividade (grupo) da categoria da DFC; '' se a categoria não existe */
+  grupoDe(id) { const c = typeof DFC !== 'undefined' ? DFC.cat(id) : null; return c ? (typeof DFC.grupoEfetivo === 'function' ? DFC.grupoEfetivo(c) : c.grupo) : ''; },
+  fmt: c => CNAB17.fmt(c),
+
+  /** Plano do desdobramento (mesmas entradas do CNAB17.planejar + `permiteOutrosGrupos`) já com as travas por lote. */
+  planejar(o = {}) {
+    const permite = o.permiteOutrosGrupos === true, valida0 = o.categoriaValida || (() => true);
+    const plano = CNAB17.planejar({ ...o, categoriaValida: id => valida0(id) && (permite || this.grupoDe(id) === 'OPERACIONAL') });
+    return this.blindar(plano, { ...o, permite, valida0 });
+  },
+
+  /** Aplica as travas por lote sobre um plano pronto (função pura; devolve o MESMO objeto, ajustado). */
+  blindar(plano, o = {}) {
+    const raw = Array.isArray(o.transacoes) ? o.transacoes : [], cls = o.classificar || null, permite = o.permite === true, L = plano.lotes;
+    const vezes = new Map(); L.forEach(l => vezes.set(l.chave, (vezes.get(l.chave) || 0) + 1));
+    for (const l of L) {
+      if (vezes.get(l.chave) > 1) { this.abortar(l, 'lançamento repetido no extrato (mesma conta e mesmo identificador)', 0); continue; } // todos os lotes da mesma chave: o extrato é mantido e a linha mostra a conferência
+      if (!(l.aloc > 0)) continue;
+      const soma = l.cats.reduce((s, g) => s + g.cents, 0) + l.resto, dif = soma - l.cap; let motivo = '';
+      if (!Number.isFinite(l.cap) || l.cap <= 0) motivo = 'valor do lote inválido';
+      else if (l.cats.some(g => !Number.isFinite(g.cents) || g.cents < 0) || !Number.isFinite(l.resto) || l.resto < 0) motivo = 'parcela negativa ou inválida';
+      else if (Math.abs(dif) > this.TOL_CENT) motivo = `a soma das categorias (R$ ${this.fmt(soma)}) difere do lote (R$ ${this.fmt(l.cap)}) em R$ ${this.fmt(Math.abs(dif))}`;
+      else if (!permite) { const c0 = cls ? cls(l.t) : null, g0 = c0 && c0.categoria ? this.grupoDe(c0.categoria) : 'OPERACIONAL', fora = g0 ? l.cats.find(g => this.grupoDe(g.cat) !== g0) : null; if (fora) motivo = `a categoria ${fora.cat} está em outra atividade da DFC (fora de ${g0})`; }
+      if (motivo) { this.abortar(l, motivo, dif); continue; }
+      if (dif !== 0) { l.resto = l.cap - l.cats.reduce((s, g) => s + g.cents, 0); l.ajusteCent = dif; } // até R$ 0,01: absorvido no que fica em Pagamento a fornecedores
+    }
+    /* parcelas que NÃO foram realocadas só porque a atividade da categoria é outra (Obras, Investimentos…) — para o resumo */
+    plano.naoRealocado = { cents: 0, n: 0, porGrupo: {} };
+    if (!permite) {
+      const catDe = o.categoriaDe || (() => ''), catItem = o.categoriaDeItem || (() => ''), valida0 = o.valida0 || (() => true), catPorId = new Map();
+      for (const s of o.saidas || []) if (s && s.id != null) catPorId.set(String(s.id), catItem(s) || catDe(s.conta) || '');
+      for (const l of L) for (const it of l.forn.titulos) { const cat = catPorId.get(String(it.id)); if (cat && cat !== CNAB17.CAT_LOTE && valida0(cat)) { const g = this.grupoDe(cat); if (g && g !== 'OPERACIONAL') { plano.naoRealocado.cents += it.cents; plano.naoRealocado.n++; plano.naoRealocado.porGrupo[g] = (plano.naoRealocado.porGrupo[g] || 0) + it.cents; } } }
+    }
+    plano.v152 = true; plano.permiteOutros = permite; this.recompor(plano, raw); return plano;
+  },
+  /** o lote volta a ser o lançamento inteiro do extrato (nada realocado) e fica marcado para o alerta de conferência */
+  abortar(l, motivo, difCents = 0) {
+    l.abortado = { motivo, difCents }; l.aloc = 0; l.alocs = []; l.cats = []; l.realocado = 0; l.resto = l.cap; l.forn = { cents: 0, n: 0, titulos: [] }; l.titulosN = 0; l.semTitulos = false; l.excedente = { cents: 0, n: 0, titulos: [] };
+  },
+  /** recalcula o que depende dos lotes (aplicáveis, resumo, alertas e a prova extrato = DFC); os avisos de excedente / sem títulos deixam de existir com o recurso ligado */
+  recompor(plano, raw) {
+    const L = plano.lotes, R = plano.resumo;
+    plano.aplicaveis = L.filter(l => l.aloc > 0);
+    R.nDesdobrados = plano.aplicaveis.length; R.titulosDesdobrados = plano.aplicaveis.reduce((s, l) => s + l.titulosN, 0);
+    R.valorRealocado = L.reduce((s, l) => s + (l.realocado || 0), 0) / 100; R.valorExplicado = L.reduce((s, l) => s + l.aloc, 0) / 100;
+    L.forEach(l => { l.excedente = { cents: 0, n: 0, titulos: [] }; }); // v15.2: o aviso de excedente não existe mais
+    R.excedente = 0; R.nExcedente = 0; R.semTitulos = L.filter(l => l.semTitulos).length; R.abortados = L.filter(l => l.abortado).length;
+    plano.alertas = L.filter(l => l.abortado).map(l => ({ tipo: 'conferencia', chave: l.chave, contaId: l.t.contaId, data: String(l.t.data).slice(0, 10), id: l.t.id, lote: l.cap / 100, valor: l.cap / 100, n: 0, titulos: [],
+      msg: 'Conferência do desdobramento CNAB: o lote foi mantido pelo valor do extrato', motivo: l.abortado.motivo }));
+    plano.integridade = CNAB17.verificar(raw, CNAB17.expandir(raw, plano));
+    return plano;
+  },
+
+  /** Prova por mês, em centavos, com a DFC REAL (`consolidar` injetada): total de saídas e de entradas do banco, variação líquida, caixa de cada atividade e Σ(categorias) = Σ(extrato).
+      Meses que divergem têm os lotes abortados. Devolve { ok, meses: [{ mes, difs[] }] , provas: Map(mes → { extratoCents, categoriasCents, ... }) }. */
+  guardarMeses(plano, raw, consolidar) {
+    const c100 = x => Math.round((Number(x) + Number.EPSILON) * 100), por = L => { const m = new Map(); for (const t of L) { const k = String(t.data).slice(0, 7); (m.get(k) || m.set(k, []).get(k)).push(t); } return m; };
+    const exp = CNAB17.expandir(raw, plano), A = por(raw), B = por(exp), maus = [], provas = new Map();
+    const bruto = L => { let ent = 0, sai = 0; for (const t of L) { const c = c100(t.valor); if (c >= 0) ent += c; else sai += -c; } return { ent, sai, liq: ent - sai }; };
+    for (const mes of new Set(plano.aplicaveis.map(l => String(l.t.data).slice(0, 7)))) {
+      const ra = A.get(mes) || [], rb = B.get(mes) || [], a = consolidar(ra), b = consolidar(rb), ba = bruto(ra), bb = bruto(rb), difs = [];
+      const cmp = (rot, x, y) => { if (c100(x) !== c100(y)) difs.push({ rot, antes: c100(x) / 100, depois: c100(y) / 100 }); };
+      cmp('Total de saídas do banco', ba.sai / 100, bb.sai / 100); cmp('Total de entradas do banco', ba.ent / 100, bb.ent / 100); cmp('Saldo (variação) do banco', ba.liq / 100, bb.liq / 100);
+      cmp('Saídas da DFC', a.saidas, b.saidas); cmp('Entradas da DFC', a.entradas, b.entradas); cmp('Variação líquida da DFC', a.liquido, b.liquido);
+      if (plano.permiteOutros) { const soma = c => Object.keys(a.porGrupo).reduce((s, g) => s + c100((c.porGrupo[g] || { liquido: 0 }).liquido), 0); cmp('Caixa líquido · soma das atividades', soma(a) / 100, soma(b) / 100); } // realocar entre atividades muda o caixa de cada uma de propósito; a soma não pode mudar
+      else for (const g of Object.keys(a.porGrupo)) cmp('Caixa líquido · ' + g, a.porGrupo[g].liquido, b.porGrupo[g].liquido);
+      const somaCat = c => Object.values(c.porCategoria).reduce((s, x) => s + c100(x.valor), 0), sCat = somaCat(b);
+      if (sCat !== ba.liq) difs.push({ rot: 'Soma das categorias da DFC × Soma dos lançamentos do extrato', antes: ba.liq / 100, depois: sCat / 100 });
+      provas.set(mes, { extratoCents: ba.liq, categoriasCents: sCat, saidasBancoCents: ba.sai, operacionalCents: c100(b.porGrupo.OPERACIONAL ? b.porGrupo.OPERACIONAL.liquido : 0) });
+      if (difs.length) maus.push({ mes, difs });
+    }
+    if (maus.length) {
+      const ruins = new Set(maus.map(m => m.mes));
+      for (const l of plano.lotes) if (l.aloc > 0 && ruins.has(String(l.t.data).slice(0, 7))) this.abortar(l, `a prova do mês ${String(l.t.data).slice(0, 7)} não fechou (${maus.find(m => m.mes === String(l.t.data).slice(0, 7)).difs.map(d => d.rot).join('; ')})`, 0);
+      this.recompor(plano, raw);
+    }
+    plano.provasMes = provas; plano.mesesReprovados = maus;
+    return { ok: !maus.length, meses: maus, provas };
+  },
+};
+if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
+
+/* ---------------- ligações na DFC (todas atrás de g152(); desligado, cada método é o da v15.1) ---------------- */
+(function () {
+  const ativo = () => typeof g152 === 'function' && g152();
+  const env = (obj, nome, fn) => { const o = obj[nome]; if (typeof o !== 'function' || o._v152) return; const f = function () { return ativo() ? fn.call(this, o, ...arguments) : o.apply(this, arguments); }; f._v152 = true; f._orig = o; obj[nome] = f; };
+  const f2 = v => Fmt.brl(v);
+
+  /* configuração: + "realocar também para outras atividades" (padrão: não) */
+  env(FluxoDFC, 'cfg17', function (o) { const b = o.call(this), d = Repo.get('config', this.K17) || {}; return { ...b, permiteOutrosGrupos: d.permiteOutrosGrupos === true }; });
+  env(FluxoDFC, 'salvarCfg17', async function (o, k, v) {
+    if (k !== 'grupos') return o.call(this, k, v);
+    if (!this.podeCfg17()) return UI.toast('Seu perfil não pode alterar a configuração do desdobramento CNAB.');
+    const atual = this.cfg17(), novo = { tolDias: atual.tolDias, modoTeto: atual.modoTeto, permiteOutrosGrupos: v === '1' };
+    await Repo.salvar('config', this.K17, novo, { modulo: 'fcx', rotulo: 'Desdobramento CNAB · configuração', detalhe: `realocar para outras atividades: ${novo.permiteOutrosGrupos ? 'sim (altera o Caixa Operacional)' : 'não (só dentro das atividades operacionais)'}` });
+    await this.atualizarBaseDFC(this.mesesCnab17()); App.render();
+  });
+
+  /* a base oficial das Saídas: a chave esp2:saidas do FCX (a que o Postgres guarda), relida quando o FCX grava. Erro de leitura → NÃO cai para os dados de demonstração do iframe: a DFC fica sem desdobramento e mostra o erro. */
+  FluxoDFC.lerSaidasBase152 = async function (forcar = false) {
+    const c = this._c17; let r = null;
+    try { r = await FCX.storage.get('esp2:saidas'); } catch (e) { throw new Error('Não consegui ler as Saídas gravadas no banco (' + ((e && e.message) || e) + ').'); }
+    if (r && typeof r.value === 'string') {
+      if (!forcar && c.base152 && c.base152.valor === r.value) return c.base152.lista; // nada mudou: mesma lista, sem reprocessar
+      let arr; try { arr = JSON.parse(r.value); } catch { throw new Error('O conteúdo das Saídas gravado no banco não pôde ser lido.'); }
+      if (!Array.isArray(arr)) throw new Error('O conteúdo das Saídas gravado no banco não é uma lista.');
+      c.base152 = { valor: r.value, lista: arr }; return arr;
+    }
+    const api = await this.esperarApi09(); return api ? api.saidas().slice() : null; // chave ainda não gravada: vale o que o FCX mostra (e vai gravar)
+  };
+  env(FluxoDFC, 'garantirCnab17', async function (o, forcar = false) {
+    if (!g17()) return null; const c = this._c17;
+    if (Array.isArray(c.saidas) && !forcar && c.vFcx === FCX.versao) return c.saidas;
+    if (c.carregando && !forcar) { await c.carregando; return c.saidas; }
+    if (!c.carregando) {
+      c.carregando = (async () => {
+        const v = FCX.versao; let mudou = false;
+        try { const s = await this.lerSaidasBase152(forcar); if (Array.isArray(s)) { if (s !== c.saidas || forcar) { c.saidas = s; c.em = Date.now(); mudou = true; } if (c.erro) mudou = true; c.erro = ''; } else if (!Array.isArray(c.saidas)) { c.erro = 'As Saídas do FCX (Contas a Pagar) não estão disponíveis agora.'; mudou = true; } }
+        catch (e) { const m = (e && e.message) || String(e); if (c.erro !== m) mudou = true; c.erro = m; c.em = Date.now(); } // erro: o plano anterior (se houver) deixa de valer
+        finally { c.vFcx = v; c.carregando = null; c.tentou = true; c.memo = null; }
+        if (mudou || forcar) { try { App.render(); } catch { /* sem tela */ } }
+      })();
+    }
+    await c.carregando; return c.saidas;
+  });
+
+  env(FluxoDFC, 'planoCnab17', function (o) {
+    if (!g17()) return null; const c = this._c17;
+    if (Array.isArray(c.saidas) && c.vFcx !== FCX.versao && !c.carregando) this.garantirCnab17(); // o FCX gravou: relê a base em segundo plano (enquanto isso vale o plano anterior)
+    if (c.erro) return null; // leitura da base falhou: sem desdobramento (a tela mostra o motivo); o extrato segue como o banco mandou
+    if (!Array.isArray(c.saidas)) { if (!c.tentou && !c.carregando) this.garantirCnab17(); return null; }
+    const cfg = this.cfg17(), chave = ['extratos', 'config', 'contasBancarias', 'parceiros'].map(x => Repo.versao(x)).join('.') + '|' + c.em + '|' + cfg.tolDias + '|' + cfg.modoTeto + '|' + (cfg.permiteOutrosGrupos ? 1 : 0) + '|v152';
+    if (c.memo?.v === chave) return c.memo.p;
+    const regras = DFC.regras(), contas = new Map(this.contas().map(k => [k.id, this.norm(k.apelido || '')])), nomes = new Map(this.contas().map(k => [k.id, [k.apelido].filter(Boolean).map(x => String(x))]));
+    const tabItens = typeof PAGTO17 !== 'undefined' ? PAGTO17.tabelaItens(typeof Pagto17 !== 'undefined' ? Pagto17.over() : {}) : null, raw = this.transacoes();
+    const p = CNAB152.planejar({ transacoes: raw, saidas: c.saidas, tolDias: cfg.tolDias, modoTeto: cfg.modoTeto, permiteOutrosGrupos: cfg.permiteOutrosGrupos, util: iso => DiasUteis.util(iso),
+      categoriaDe: conta => PrevistoFCX.categoriaDaConta(conta), categoriaDeItem: tabItens ? s => PAGTO17.categoriaDaSaida(s, tabItens) : null, nomesConta: id => nomes.get(id) || [], todasContas: [...nomes.values()].flat(),
+      categoriaValida: id => { const k = DFC.cat(id); return !!k && DFC.compativel('S', k) && !DFC.neutra(k); }, classificar: t => DFC.classificar(t, regras),
+      dica: (s, t) => { const ap = contas.get(t.contaId); return !!ap && ap.length >= 3 && this.norm([s.obs, s.formaPagamento, s.item].filter(Boolean).join(' ')).includes(ap); } });
+    try { CNAB152.guardarMeses(p, raw, trs => DFC.consolidar(trs, regras)); } catch (e) { console.warn('[v15.2] prova do mês', e); }
+    c.memo = { v: chave, p }; return p;
+  });
+
+  /* ---------------- tela ---------------- */
+  /** Itens do ERP antigo sem vínculo (conta) nas Saídas: o botão "Itens do ERP" só aparece se houver */
+  FluxoDFC.itensPendentes152 = function () {
+    const lista = Array.isArray(this._c17.saidas) ? this._c17.saidas : [], tab = typeof Pagto17 !== 'undefined' ? Pagto17.tabela() : new Map(), cods = new Set();
+    for (const s of lista) { if (!s || s.erp17 !== 'B' || !s.item) continue; const it = tab.get(PAGTO17.codItem(s.item)); if (!it || !it.conta) cods.add(PAGTO17.codItem(s.item)); }
+    return [...cods];
+  };
+  env(FluxoDFC, 'botoesPagto17', function () {
+    if (!g17()) return '';
+    const pend = this.itensPendentes152(), pode = Auth.can('fcx.dfc.regras') || Auth.can('fcx.dfc.importar');
+    return pend.length && pode ? `<div class="field" style="max-width:300px"><span class="lbl">&nbsp;</span><button class="btn ghost" data-a="fd-pagto-itens" title="Há ${pend.length} Item(ns) do ERP antigo sem Conta Contábil (${esc(pend.slice(0, 8).join(', '))}${pend.length > 8 ? '…' : ''}): vincule cada um à Conta Contábil e à Categoria DFC">Itens do ERP (${pend.length} pendente${pend.length === 1 ? '' : 's'})</button></div>` : '';
+  });
+  /* a importação de baixas é do FCX › Saídas (fonte única): o botão não existe mais; se algo ainda chamar a tela antiga, só orienta */
+  const orienta = function () { UI.toast('A importação de baixas do ERP agora é feita em FCX › Saídas (fonte única de pagamentos). A DFC lê os títulos Pago de lá.'); };
+  env(FluxoDFC, 'abrirImportarPagto17', orienta);
+  env(FluxoDFC, 'lerPagto17', orienta);
+  env(FluxoDFC, 'podeImportarPagto17', function () { return false; });
+
+  /* extrato: o aviso amarelo de excedente sai; lote abortado mostra o alerta de conferência no lugar de "sem títulos" */
+  env(FluxoDFC, 'linhaCnab17', function (o, t) {
+    let h = o.call(this, t); if (!h) return h;
+    h = h.replace(/<div class="cell-sub c17-alerta">[^<]*Excedente[^<]*<\/div>/g, '');
+    const p = this.planoCnab17(), l = p && p.porTx.get(CNAB17.chave(t));
+    if (l && l.abortado) h = h.replace(/<span class="pill warn">Lote CNAB · sem títulos Pago no Contas a Pagar neste dia<\/span>/, `<span class="pill bad" title="${esc(l.abortado.motivo)}">Conferência: lote mantido pelo valor do extrato</span>`);
+    return h;
+  });
+
+  /* o resumo: UMA linha recolhida + (dentro) configuração e alertas de conferência */
+  env(FluxoDFC, 'painelCnab17', function () {
+    if (!g17()) return ''; this.estilo17(); const u = this.ui, c = this._c17, p = this.planoCnab17();
+    if (!p) return c.erro ? `<div class="note warn c17-panel c17 c152">Desdobramento de lotes CNAB: ${esc(c.erro)} A DFC segue com os lotes inteiros em Pagamento a fornecedores. Use “Recalcular Desdobramento CNAB” para tentar de novo.</div>` : (c.carregando || !c.tentou ? `<div class="note c17-panel c17 c152">Desdobramento de lotes CNAB: lendo as Saídas do FCX…</div>` : '');
+    const mes = u.mes, L = p.lotes.filter(l => String(l.t.data).startsWith(mes)), ab = L.filter(l => l.abortado), integ = p.integridade, des = L.filter(l => l.aloc > 0), cfg = this.cfg17(), pode = this.podeCfg17();
+    if (!L.length && integ.ok) return '';
+    const real = des.reduce((s, l) => s + (l.realocado || 0), 0), nr = p.naoRealocado && p.naoRealocado.cents ? p.naoRealocado : null;
+    const prova = integ.ok ? `<span class="c152-prova" title="Conferência: a soma dos lançamentos do extrato é igual à soma da DFC">Total do extrato ${f2(integ.totalExtrato)} = Total da DFC ${f2(integ.totalDfc)} ✓</span>` : '<span class="pill bad">integridade</span>';
+    const linha = `<b>Desdobramento de lotes CNAB</b> · <span class="c152-lotes">${des.length} lote${des.length === 1 ? '' : 's'} desdobrado${des.length === 1 ? '' : 's'}</span> · <span class="c152-valor">${f2(real / 100)} realocados de Pagamento a fornecedores</span> · ${prova}${ab.length ? ` <span class="pill bad c152-conferir">${ab.length} lote${ab.length === 1 ? '' : 's'} em conferência</span>` : ''}`;
+    const sel = pode ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin:8px 0"><div class="field"><label class="lbl" for="c17tol">Tolerância de data</label><select id="c17tol" data-a="fd-cnab-cfg" data-k="tol">${[0, 1, 2, 3].map(n => `<option value="${n}" ${n === cfg.tolDias ? 'selected' : ''}>${n === 0 ? 'só o mesmo dia' : '± ' + n + ' dia' + (n > 1 ? 's' : '') + ' útil' + (n > 1 ? 'eis' : '')}</option>`).join('')}</select></div>
+        <div class="field"><label class="lbl" for="c17modo">Se os títulos passarem do lote</label><select id="c17modo" data-a="fd-cnab-cfg" data-k="modo"><option value="prioridade" ${cfg.modoTeto === 'prioridade' ? 'selected' : ''}>Abater por prioridade (data exata, maior valor)</option><option value="proporcional" ${cfg.modoTeto === 'proporcional' ? 'selected' : ''}>Abater proporcionalmente</option></select></div>
+        <div class="field"><label class="lbl" for="c152grp">Atividades da DFC</label><select id="c152grp" data-a="fd-cnab-cfg" data-k="grupos"><option value="0" ${cfg.permiteOutrosGrupos ? '' : 'selected'}>Só dentro das operacionais (preserva o Caixa Operacional)</option><option value="1" ${cfg.permiteOutrosGrupos ? 'selected' : ''}>Também para Investimento / Financiamento (altera o Caixa Operacional)</option></select></div></div>`
+      : `<p class="hint" style="margin:8px 0">Tolerância: ± ${cfg.tolDias} dia(s) útil(eis) · teto ${cfg.modoTeto === 'proporcional' ? 'proporcional' : 'por prioridade'} · ${cfg.permiteOutrosGrupos ? 'realoca também para Investimento / Financiamento' : 'realoca só dentro das atividades operacionais'}.</p>`;
+    const confer = ab.length ? `<div class="note warn c152-alertas" style="margin:8px 0"><b>Conferência:</b> ${ab.length} lote${ab.length === 1 ? ' foi mantido' : 's foram mantidos'} pelo valor do extrato (sem desdobramento) porque a soma das categorias não fechou com o lote: ${ab.slice(0, 5).map(l => `${esc(Fmt.data(l.t.data))} · R$ ${CNAB17.fmt(l.cap)} — ${esc(l.abortado.motivo)}`).join('; ')}${ab.length > 5 ? '…' : ''}.</div>` : '';
+    const reprov = p.mesesReprovados && p.mesesReprovados.length ? `<div class="note warn" style="margin:8px 0">A prova do mês não fechou em ${p.mesesReprovados.map(m => esc(this.mesLabel(m.mes))).join(', ')}: os lotes desses meses ficam como no extrato.</div>` : '';
+    const aviso = nr ? `<p class="hint" style="margin:6px 0">R$ ${CNAB17.fmt(nr.cents)} de títulos de ${Object.keys(nr.porGrupo).map(g => esc((DFC_GRUPOS[g] || g).split(' (')[0].toLowerCase())).join(' e ')} ficaram em Pagamento a fornecedores para o Caixa Operacional não mudar (altere em “Atividades da DFC”${pode ? '' : ' — peça a um perfil com acesso'}).</p>` : '';
+    const semCad = p.contasSemCadastro && p.contasSemCadastro.length ? `<p class="hint c17-alerta" style="margin:6px 0 0">Títulos pagos por conta que não está no cadastro de Contas Bancárias ficam fora dos lotes: ${p.contasSemCadastro.slice(0, 5).map(x => `${esc(x.nome)} (${x.n} título${x.n === 1 ? '' : 's'}, ${f2(x.cents / 100)})`).join('; ')}${p.contasSemCadastro.length > 5 ? '…' : ''}.</p>` : '';
+    return `<div class="panel c17-panel c17 c152" id="c152-resumo"><details ${ab.length || !integ.ok || (p.mesesReprovados && p.mesesReprovados.length) ? 'open' : ''}><summary>${linha}</summary>
+      <p class="hint" style="margin:8px 0">O banco debita um lançamento por arquivo de pagamento (CNAB). A DFC o distribui pelas categorias dos títulos <b>Pago</b> de FCX › Saídas (mesma conta bancária, data do pagamento ±${cfg.tolDias} dia(s) útil(eis)). O extrato, o total de saídas e o saldo do banco não mudam: a soma das categorias é exatamente o valor do lote.</p>
+      ${integ.ok ? '' : `<div class="note bad">O desdobramento foi desligado porque a conferência com o extrato falhou (diferença ${f2(integ.dif)}). A DFC usa o extrato como está.</div>`}${confer}${reprov}${aviso}${sel}${semCad}</details></div>`;
+  });
+})();
+
+/* ---------------- ponte FCX › Saídas → DFC: depois que o FCX grava as Saídas, a DFC relê a base oficial e regrava a base mensal dos meses com lote CNAB ---------------- */
+FluxoDFC.aposSaidas152 = async function () {
+  if (typeof g152 !== 'function' || !g152() || !g17()) return null;
+  try { await this.garantirCnab17(true); } catch (e) { console.warn('[v15.2] releitura das Saídas', e); }
+  if (Auth.can('fcx.dfc.importar')) { try { await this.atualizarBaseDFC(this.mesesCnab17()); } catch (e) { console.warn('[v15.2] base mensal da DFC', e); } }
+  try { App.render(); } catch { /* sem tela */ }
+  return this.planoCnab17();
+};
+Saidas152.aposGravar = () => FluxoDFC.aposSaidas152(); // chamado pelo FCX (iframe) depois de gravar as Saídas
+
+/* =====================================================================
+   v15.2 · FRENTE 1 (c) · PONTE DO FCX (window.storage) — compactação e cache local, SEM tocar o trecho protegido do painel (ADQ_CFG → PARTE_EXTRATO):
+   os métodos de FCX / FCX.storage são ENVOLVIDOS aqui. Com gestao_v152 desligado cada método é o da v15.1; a única exceção, de propósito, é a leitura: um documento compactado
+   (meta.z) é sempre descompactado, para a volta à v15.1 não deixar o FCX sem as Saídas. Ligado:
+     · precarregar → Z152.carregar (só os documentos-meta + as chaves que mudaram; o resto vem do IndexedDB por versão/hash);
+     · storage.get → chave compactada que não pôde ser lida VIRA ERRO (nunca "ausente": o FCX não regrava por cima);
+     · storage.set → esp2:saidas é compactada (gzip → base64 z1:) antes de ir ao Postgres e o cache local ganha a versão nova.
+   ===================================================================== */
+(function () {
+  if (typeof FCX === 'undefined' || FCX._v152) return; FCX._v152 = true;
+  const ativo = () => typeof g152 === 'function' && g152() && typeof Z152 !== 'undefined', S = FCX.storage;
+  const oPre = FCX.precarregar, oLer = FCX._lerDireto, oGet = S.get, oSet = S.set, comprimido = c => !!(c && c.meta && c.meta.z && typeof c.valor === 'string' && c.valor.startsWith(Z152.MARCA));
+
+  /* As flags vêm de config/recursos. Ao dar F5 já na tela do FCX o precarregar roda ANTES de a coleção config chegar: decidir nesse instante cairia no caminho completo (sem cache) e a página
+     ficaria assim até o próximo F5. Por isso, com a flag ainda desconhecida, espera (no máximo 6 s) a coleção config antes de escolher o caminho. */
+  const flagsProntos = () => { try { if (typeof Ambiente !== 'undefined' && Ambiente.homolog) return true; return typeof Repo === 'undefined' || !Repo.prontas || Repo.prontas.has('config'); } catch { return true; } };
+  const aguardarFlags = async () => { for (let t = 0; t < 6000 && !flagsProntos(); t += 40) await new Promise(r => setTimeout(r, 40)); };
+
+  FCX.precarregar = async function () {
+    if (this._cache) return this._cache;
+    if (!ativo()) { await aguardarFlags(); if (this._cache) return this._cache; if (!ativo()) return oPre.call(this); }
+    if (this._cacheProm) return this._cacheProm;
+    const p = (async () => {
+      try { return await Z152.carregar(this); }
+      catch (e) { console.warn('[v15.2] cache compactado do FCX: voltando à leitura completa', e); if (this._cacheProm === p) this._cacheProm = null; return oPre.call(this); }
+    })();
+    this._cacheProm = p; p.catch(() => { if (this._cacheProm === p) this._cacheProm = null; });
+    return p;
+  };
+  FCX._lerDireto = async function (k) {
+    const r = await oLer.call(this, k);
+    if (comprimido(r)) r.valor = await Z152.descomprimir(r.valor);
+    return r;
+  };
+  S.get = async function (key) {
+    const r = await oGet.call(this, key), c = FCX._cache && FCX._cache.get(FCX.chave(key));
+    if (c && c.erro) throw new Error(c.erro); // v15.2: chave compactada ilegível ≠ chave ausente
+    if (r && comprimido(c)) { c.valor = await Z152.descomprimir(c.valor); return { key, value: c.valor, shared: true }; } // dado compactado lido com o recurso desligado
+    return r;
+  };
+  S.set = async function (key, value) {
+    if (!ativo()) return oSet.call(this, key, value);
+    if (!Auth.can('fcx.editar')) { FCX.avisoLeitura(); throw new Error('FCX em modo somente leitura para o seu acesso.'); }
+    const k = FCX.chave(key), v = String(value), cache = await FCX.precarregar(), atual = cache.get(k);
+    if (atual && atual.erro) throw new Error(atual.erro); // nunca grava por cima de uma chave que não foi lida
+    if (atual && atual.valor === v) return { key, value, shared: true };
+    let base = atual; // outro usuário gravou esta chave depois da nossa leitura? então grava a chave inteira
+    if (atual) { const meta = await Cloud.adapter.get('fcx/' + k); if (!meta || meta.atualizadoEm !== atual.meta.atualizadoEm || meta.partes !== atual.meta.partes) base = null; }
+    const prep = await Z152.preparar(key, v), partes = FCX.fatiar(prep ? prep.guardado : v), n = partes.length;
+    Sync.ocupado(true);
+    try {
+      await Promise.all(partes.map((p, i) => base && base.partes[i] === p ? null : Cloud.adapter.set('fcx/' + k + '~' + i, { v: p })));
+      const meta = { chave: key, partes: n, tamanho: v.length, atualizadoEm: new Date().toISOString(), atualizadoPor: Auth.id, ...(prep ? prep.meta : {}) };
+      await Cloud.adapter.set('fcx/' + k, meta);
+      const sobras = []; for (let i = n; i < (atual?.meta?.partes || 0); i++) sobras.push(Cloud.adapter.remove('fcx/' + k + '~' + i));
+      await Promise.all(sobras);
+      cache.set(k, { chave: key, meta, partes, valor: v });
+      Z152.aposGravar(k, meta, v);
+    } finally { Sync.ocupado(false); }
+    FCX.versao++; FCX.aoMudar();
+    const agora = Date.now(); // auditoria (agrupa salvamentos automáticos da mesma chave a cada 60 s)
+    if (!FCX._logAt[key] || agora - FCX._logAt[key] > 60000) {
+      FCX._logAt[key] = agora;
+      Audit.registrar({ modulo: 'fcx', acao: atual ? 'alterou' : 'criou', entidade: 'fcx', entidadeId: key, rotulo: 'FCX · ' + key.replace('esp2:', ''), mudancas: [{ campo: 'tamanho', de: String(atual?.meta?.tamanho ?? '—'), para: String(v.length) }] });
+    }
+    return { key, value, shared: true };
+  };
+})();
+
+/* =====================================================================
+   v15.2.1 · AJUSTE PONTUAL · LEITOR UNIFICADO DE BAIXAS PARA FCX › SAÍDAS — dois modelos de ERP, uma regra só (sem DOM, sem Repo, sem Auth)
+   Só é usado quando o FCX pede (`interpretar(sheets, { v1521: true })`, chamado por fcxImportSaidas152); sem esse pedido o PAGTO17 é exatamente o da v15.1 (a DFC e o modo antigo não mudam).
+   v15.2.2: o pedido do FCX NÃO depende mais de flag (nem gestao_v152 nem gestao_v1417): vale em Homologação, Produção e Falco. O crediário (4-CR) agora é importado (marcado crediario:true, fora do desdobramento CNAB); Status Pago com Valor Pago zerado é "ignorado", não "inválido".
+   Por que existe: o leitor da v15.2 só reconhecia o layout se a planilha tivesse TAMBÉM as colunas Fornecedor (e Centro de Custo, no modelo Sállamos). Sem elas o arquivo caía no importador genérico
+   (Data, Conta, Valor, primeira aba) e todas as linhas viravam "data ausente". Aqui o reconhecimento exige só as colunas que de fato definem cada modelo:
+     Modelo 1 · ERP LEGADO ("Relação dos Títulos Pagos", ex.: 01-JANEIRO.26.xlsx) → cabeçalho com Pagamento + Vlr Líquido + Item + Conta, procurado em qualquer linha (linha 5 em PGTO.JANEIRO26).
+        Aba: a que começa com PGTO (obrigatória quando existe); AgendaPagto só se não houver PGTO*.
+        Fora: linhas de total/subtotal/rodapé e cabeçalhos repetidos, "Baixa Estornada" (qualquer caixa), contas internas sem banco (152-RECEITAS NÃO OPERACIONAIS, conciliações…), crediário (4-CR), valor ≤ 0.
+        Saída: date = Pagamento (serial Excel, Date ou DD/MM/AAAA → AAAA-MM-DD); valor = Vlr Líquido; conta = Item → Conta Contábil do Plano (tabela de Itens; o texto original do Item fica em itemErp e o código em item);
+               centro = Nome Loja (ou Gestão); contaPagamento = Conta sem o prefixo numérico e com espaços padronizados ("070-ESPOSENDE -SANTANDER" → "ESPOSENDE - SANTANDER"); tipo 'pago'; origemModelo 'erp_legado'.
+     Modelo 2 · ERP ATUAL SÁLLAMOS (CTGP_Sállamos.xlsx) → cabeçalho com Status + Valor Pago + Data de Pagamento + Conta Contábil. SÓ entra Status = Pago com Valor Pago > 0 (Vencido, Renegociado, Previsto,
+        Cancelado, Vinculado… ficam de fora e são contados no relatório). date = Data de Pagamento; conta = Conta Contábil; centro = Centro de Custo; contaPagamento = Conta Bancária (ou Banco de Pagamento) padronizada;
+        tipo 'pago'; origemModelo 'erp_sallamos'.
+   O mês (competência AAAA-MM) de cada linha é o do pagamento. rel.competencias lista os meses do arquivo: é o que a importação por mês usa para nunca mexer em mês que não está no arquivo.
+   ===================================================================== */
+const Leitor1521 = {
+  RECURSO: 'gestao_v152',
+  ORIGEM: { B: 'erp_legado', A: 'erp_sallamos' },
+  ROTULO: { erp_legado: 'ERP Legado', erp_sallamos: 'ERP Sállamos' },
+  ROTULO_LAYOUT: { B: 'ERP Legado · Relação dos Títulos Pagos', A: 'ERP Sállamos · Contas a Pagar' },
+  /** colunas que DEFINEM o modelo (cada item = nomes aceitos, comparados sem acento, sem pontuação e em caixa alta) */
+  EXIG_B: [['VLR LIQUIDO', 'VALOR LIQUIDO'], ['PAGAMENTO'], ['ITEM'], ['CONTA']],
+  EXIG_A: [['STATUS'], ['VALOR PAGO', 'VALOR'], ['DATA DE PAGAMENTO', 'DATA PAGAMENTO'], ['CONTA CONTABIL']],
+  BONITO: { 'VLR LIQUIDO': 'Vlr Líquido', PAGAMENTO: 'Pagamento', ITEM: 'Item', CONTA: 'Conta', STATUS: 'Status', 'VALOR PAGO': 'Valor Pago', 'DATA DE PAGAMENTO': 'Data de Pagamento', 'CONTA CONTABIL': 'Conta Contábil' },
+
+  /** "070-ESPOSENDE -SANTANDER" → "ESPOSENDE - SANTANDER"; "091-MAR ABERTO - SANTANDER" → "MAR ABERTO - SANTANDER"; "080-CAIXA ECONÔMICA FEDERAL" → "CAIXA ECONÔMICA FEDERAL". Hífen colado numa palavra (CRED-SYSTEM) não muda. */
+  contaPag(v) { return PAGTO17.semPrefixo(v).replace(/\s+-\s*|\s*-\s+/g, ' - ').replace(/\s+/g, ' ').trim(); },
+  /** data: Date, serial do Excel (número ou texto "46027"), DD/MM/AAAA (com ou sem hora), AAAA-MM-DD → AAAA-MM-DD (ou null) */
+  data(v) { return PAGTO17.dataISO(v) || (typeof v === 'string' && /^\s*\d{5}(\.\d+)?\s*$/.test(v) ? PAGTO17.dataISO(Number(v)) : null); },
+  /** linha de total/subtotal ("Total", "Subtotal", "Total Geral"…): algum texto da linha começa assim */
+  pareceTotal(r) { return r.some(c => typeof c === 'string' && /^(SUB ?TOTAL|TOTAL)( |$)/.test(PAGTO17.norm(c))); },
+  /** Item sem número ("ALUGUEL LOJA DE RUA"): procura o código pelo nome na tabela, se for único */
+  codPorNome(raw, tabela) {
+    const n = PAGTO17.norm(String(raw || '').replace(/^\s*\d+\s*-?\s*/, '')); if (!n) return '';
+    const hit = [...tabela.values()].filter(x => PAGTO17.norm(x.nome) === n); return hit.length === 1 ? hit[0].cod : '';
+  },
+
+  /** qual modelo é o arquivo? Legado primeiro (PGTO* obrigatória; AgendaPagto só sem PGTO*), depois Sállamos (primeira aba reconhecida) */
+  detectar(sheets) {
+    const P = PAGTO17, S = (Array.isArray(sheets) ? sheets : []).filter(s => s && Array.isArray(s.rows));
+    const acha = ex => S.map(s => ({ nome: String(s.nome ?? ''), cab: P.cabecalho(s.rows, ex), s })).filter(x => x.cab);
+    const b = acha(this.EXIG_B);
+    if (b.length) {
+      const pgto = b.filter(x => /^\s*PGTO/i.test(x.nome)), agenda = b.filter(x => /AGENDA\s*PAGTO/i.test(x.nome));
+      const lidas = pgto.length ? pgto : agenda.length ? agenda : [b[0]];
+      return { layout: 'B', abas: lidas, puladas: b.filter(x => !lidas.includes(x)).map(x => x.nome) };
+    }
+    const a = acha(this.EXIG_A);
+    if (a.length) return { layout: 'A', abas: [a[0]], puladas: a.slice(1).map(x => x.nome) };
+    return { layout: null, abas: [], puladas: [] };
+  },
+  /** quando nada é reconhecido: para cada aba, a linha de cabeçalho mais próxima e o que faltou nela */
+  diagnosticar(sheets) {
+    const P = PAGTO17, out = [];
+    for (const s of Array.isArray(sheets) ? sheets : []) {
+      if (!s || !Array.isArray(s.rows)) continue; let melhor = null;
+      for (const [lay, ex] of [['B', this.EXIG_B], ['A', this.EXIG_A]]) {
+        for (let i = 0; i < Math.min(s.rows.length, P.MAX_CAB); i++) {
+          const set = new Set((Array.isArray(s.rows[i]) ? s.rows[i] : []).map(c => P.norm(c)).filter(Boolean)), falta = ex.filter(alts => !alts.some(a => set.has(a))), ach = ex.length - falta.length;
+          if (ach >= 2 && (!melhor || ach > melhor.ach)) melhor = { aba: String(s.nome ?? ''), linha: i + 1, layout: lay, ach, falta: falta.map(a => this.BONITO[a[0]] || a[0]) };
+        }
+      }
+      if (melhor) out.push(melhor);
+    }
+    return out;
+  },
+  /** v15.2.2: o arquivo tem cara de baixas do ERP (aba PGTO* / AgendaPagto ou cabeçalho parcial)? Então NUNCA cai no importador genérico (Data, Conta, Valor): mostra o diagnóstico. */
+  pareceERP(sheets, diag) { return (diag || []).length > 0 || (Array.isArray(sheets) ? sheets : []).some(s => /^\s*(PGTO|AGENDA\s*PAGTO)/i.test(String((s && s.nome) ?? ''))); },
+  mensagemNaoReconhecido(diag) {
+    const base = 'Layout do ERP não reconhecido. ERP Legado: cabeçalho com Pagamento, Vlr Líquido, Item e Conta (aba PGTO* ou AgendaPagto). ERP Sállamos: cabeçalho com Status, Valor Pago, Data de Pagamento e Conta Contábil.';
+    const d = (diag || []).slice(0, 4).map(x => `Aba "${x.aba}": o cabeçalho mais próximo está na linha ${x.linha} (${this.ROTULO[this.ORIGEM[x.layout]]}) e falta ${x.falta.join(', ')}.`).join(' ');
+    return base + (d ? ' ' + d : '');
+  },
+
+  interpretar(sheets, opts = {}) {
+    const P = PAGTO17, det = this.detectar(sheets), tabela = P.tabelaItens(opts.itens), cx = Array.isArray(opts.contasFcx) ? opts.contasFcx : null;
+    const rel = { layout: det.layout, v1521: true, origemModelo: this.ORIGEM[det.layout] || '', abas: det.abas.map(x => x.nome), puladas: det.puladas, linhas: [], ignoradas: [], avisos: [], tabela, statusIgnorados: {}, competencias: [], diagnostico: [],
+      contagem: { lidas: 0, importadas: 0, estornadas: 0, internas: 0, crediario: 0, semData: 0, semValor: 0, valorZero: 0, naoBaixa: 0, naoPago: 0, totais: 0, cabecalhoRepetido: 0, itemIgnorado: 0, semConta: 0, bancoNoLugarDaConta: 0 },
+      totalCents: 0, periodo: { ini: '', fim: '' }, porItem: [], itensSemVinculo: [], itensRevisar: [], contasPagamento: [] };
+    if (!det.layout) { rel.diagnostico = this.diagnosticar(sheets); rel.pareceERP = this.pareceERP(sheets, rel.diagnostico); rel.avisos.push(this.mensagemNaoReconhecido(rel.diagnostico)); return rel; }
+    if (det.puladas.length) rel.avisos.push(det.layout === 'B' ? `Aba(s) ${det.puladas.join(', ')} ignorada(s): os mesmos pagamentos já vêm da aba ${rel.abas.join(', ')}` : `Aba(s) ${det.puladas.join(', ')} não lida(s): só a primeira aba reconhecida (${rel.abas[0]}) entra`);
+    const ocorr = new Map(), porItem = new Map(), contas = new Map(), meses = new Set(), ignora = (aba, linha, tipo, motivo, item) => { if (rel.ignoradas.length < 5000) rel.ignoradas.push({ aba, linha, tipo, motivo, item: item || '' }); };
+    const contaFcx = c => { c = P.str(c); if (!c || !cx) return c; if (cx.includes(c)) return c; const cod = c.split('–')[0].trim(); const h = cod && cx.find(x => String(x).split('–')[0].trim() === cod); return h || c; };
+    const idDe = (lay, partes) => { const k = lay + '|' + partes.join('|'), n = (ocorr.get(k) || 0) + 1; ocorr.set(k, n); return `erp17-${lay}-${P.hash(k + '|' + n)}`; };
+    const fim = s => { const c = P.cents(s.valor); rel.contagem.importadas++; rel.totalCents += c; const d = s.dataPagamento || s.date; if (d) { meses.add(String(d).slice(0, 7)); if (!rel.periodo.ini || d < rel.periodo.ini) rel.periodo.ini = d; if (!rel.periodo.fim || d > rel.periodo.fim) rel.periodo.fim = d; }
+      const cp = s.contaPagamento || '(sem conta de pagamento)', g = contas.get(cp) || contas.set(cp, { nome: cp, n: 0, cents: 0 }).get(cp); g.n++; g.cents += c; rel.linhas.push(s); };
+    let total = 0;
+    for (const aba of det.abas) {
+      const rows = aba.s.rows, col = aba.cab.col, g = (r, ...ks) => { for (const k of ks) if (k in col) return r[col[k]]; return null; };
+      for (let i = aba.cab.i + 1; i < rows.length && total < P.MAX_LINHAS; i++) {
+        const r = Array.isArray(rows[i]) ? rows[i] : []; if (!r.some(c => c != null && String(c).trim() !== '')) continue; total++;
+        const linha = i + 1, total_ = this.pareceTotal(r);
+        if (det.layout === 'B') {
+          const exig = this.EXIG_B.map(a => a.find(k => k in col)).filter(Boolean);
+          if (exig.filter(k => P.norm(r[col[k]]) === k).length >= 2) { rel.contagem.cabecalhoRepetido++; continue; } // cabeçalho repetido a cada página do relatório
+          const forn = P.str(g(r, 'FORNECEDOR', 'NOME FORNECEDOR', 'NOME DO FORNECEDOR', 'FAVORECIDO', 'RAZAO SOCIAL')), pag = this.data(g(r, 'PAGAMENTO')), vlr = P.num(g(r, 'VLR LIQUIDO', 'VALOR LIQUIDO')), itemRaw = P.str(g(r, 'ITEM')), contaRaw = P.str(g(r, 'CONTA'));
+          const estornada = P.norm(g(r, 'INSTRUCOES', 'INSTRUCAO')).includes('BAIXA ESTORNADA');
+          if (!pag && !estornada && (total_ || (!forn && !contaRaw))) { rel.contagem.totais++; continue; } // total, subtotal ou rodapé: sem data de pagamento e sem fornecedor/conta
+          rel.contagem.lidas++;
+          const cod0 = P.codItem(itemRaw);
+          if (estornada) { rel.contagem.estornadas++; ignora(aba.nome, linha, 'ignorada', 'Baixa Estornada', cod0); continue; }
+          const forma = P.str(g(r, 'FORMA PAGTO', 'FORMA DE PAGAMENTO', 'FORMA PAGAMENTO'));
+          if (P.contaInterna(contaRaw)) { rel.contagem.internas++; ignora(aba.nome, linha, 'ignorada', `Conta interna do ERP (${contaRaw})`, cod0); continue; }
+          const cred = P.crediario(forma); // v15.2.2: o crediário (Forma Pagto 4-CR) É um título pago e entra em FCX › Saídas; vai marcado (crediario:true) e o desdobramento CNAB da DFC não o usa (não sai do banco num lote)
+          if (!pag) { rel.contagem.semData++; ignora(aba.nome, linha, 'invalida', 'Data de Pagamento ausente ou inválida', cod0); continue; }
+          if (vlr == null || !(vlr > 0)) { rel.contagem.semValor++; ignora(aba.nome, linha, 'invalida', vlr == null ? 'Vlr Líquido ausente ou inválido' : 'Vlr Líquido zerado ou negativo', cod0); continue; }
+          const cod = cod0 || this.codPorNome(itemRaw, tabela), it = cod ? tabela.get(cod) : null;
+          if (it && it.ignorar) { rel.contagem.itemIgnorado++; ignora(aba.nome, linha, 'ignorada', `Item ${cod} marcado para ignorar`, cod); continue; }
+          const cp = this.contaPag(contaRaw), obs = P.str(g(r, 'DESCRICAO DO TITULO', 'DESCRICAO TITULO', 'DESCRICAO', 'HISTORICO')), loja = P.str(g(r, 'NOME LOJA', 'LOJA')), gestao = P.str(g(r, 'GESTAO'));
+          if (!cp) rel.contagem.semConta++;
+          if (cred) rel.contagem.crediario++;
+          const pi = cod ? (porItem.get(cod) || porItem.set(cod, { cod, nome: it ? it.nome : '(sem vínculo)', cat: it ? it.cat : '', conta: it ? it.conta : '', mapeado: !!(it && it.conta), n: 0, cents: 0 }).get(cod)) : null; if (pi) { pi.n++; pi.cents += P.cents(vlr); }
+          fim({ id: idDe('B', [pag, P.cents(vlr), P.norm(forn), P.norm(cp), cod, P.norm(obs).slice(0, 60)]), date: pag, dataPagamento: pag, conta: contaFcx(it && it.conta) || '(sem conta)', centro: loja || gestao || 'Gestão', tipo: 'pago',
+            valor: Math.round((vlr + Number.EPSILON) * 100) / 100, fornecedor: forn, obs, formaPagamento: forma, contaPagamento: cp, item: cod, itemNome: it ? it.nome : '', itemErp: itemRaw, erp17: 'B', origemModelo: 'erp_legado', ...(cred ? { crediario: true } : {}) });
+        } else {
+          const status = P.str(g(r, 'STATUS')), forn = P.str(g(r, 'FORNECEDOR', 'NOME FORNECEDOR', 'FAVORECIDO')), vp = P.num(g(r, 'VALOR PAGO')), v = P.num(g(r, 'VALOR')), dp = this.data(g(r, 'DATA DE PAGAMENTO', 'DATA PAGAMENTO')), venc = this.data(g(r, 'VENCIMENTO', 'DATA DE VENCIMENTO'));
+          if (!status && (total_ || (!forn && !dp))) { rel.contagem.totais++; continue; } // total/rodapé: sem status
+          rel.contagem.lidas++;
+          if (P.norm(status) !== 'PAGO') { const k = status || '(sem status)'; rel.statusIgnorados[k] = (rel.statusIgnorados[k] || 0) + 1; rel.contagem.naoPago++; rel.contagem.naoBaixa++; continue; } // só Pago entra
+          const valor = vp != null ? vp : (!('VALOR PAGO' in col) ? v : null);
+          if (valor != null && !(valor > 0)) { rel.contagem.valorZero++; ignora(aba.nome, linha, 'ignorada', 'Status Pago com Valor Pago zerado ou negativo (sem pagamento a registrar)', ''); continue; } // v15.2.2: regra "Valor Pago > 0"; não é erro de leitura
+          if (valor == null) { rel.contagem.semValor++; ignora(aba.nome, linha, 'invalida', 'Valor Pago ausente ou inválido', ''); continue; }
+          if (!dp) { rel.contagem.semData++; ignora(aba.nome, linha, 'invalida', 'Data de Pagamento ausente ou inválida', ''); continue; }
+          const cb = P.str(g(r, 'CONTA BANCARIA')), bp = P.str(g(r, 'BANCO DE PAGAMENTO')), contaC = P.str(g(r, 'CONTA CONTABIL')), centro = P.str(g(r, 'CENTRO DE CUSTO'));
+          if (!cb && bp) rel.contagem.bancoNoLugarDaConta++;
+          const cp = this.contaPag(cb || bp), obs = P.str(g(r, 'DESCRICAO', 'DESCRICAO DO TITULO', 'HISTORICO', 'OBSERVACAO')), forma = P.str(g(r, 'FORMA DE PAGAMENTO', 'FORMA PAGAMENTO', 'FORMA PAGTO'));
+          if (!cp) rel.contagem.semConta++;
+          fim({ id: idDe('A', [dp, venc || '', P.cents(valor), P.norm(forn), P.norm(contaC), P.norm(cp), 'pago', P.norm(obs).slice(0, 60)]), date: dp, dataPagamento: dp, conta: contaFcx(contaC) || '(sem conta)', centro: centro || '(sem centro de custo)', tipo: 'pago',
+            valor: Math.round((valor + Number.EPSILON) * 100) / 100, fornecedor: forn, obs, formaPagamento: forma, contaPagamento: cp, erp17: 'A', origemModelo: 'erp_sallamos' });
+        }
+      }
+    }
+    rel.competencias = [...meses].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
+    rel.porItem = [...porItem.values()].sort((a, b) => b.cents - a.cents || (a.cod < b.cod ? -1 : 1));
+    rel.itensSemVinculo = rel.porItem.filter(x => !x.mapeado).map(x => x.cod);
+    rel.itensRevisar = rel.porItem.filter(x => { const it = tabela.get(x.cod); return it && (it.revisar || it.generico); }).map(x => ({ cod: x.cod, nome: x.nome, n: x.n, cents: x.cents, motivo: tabela.get(x.cod).revisar ? 'conferir contra o OFX / Transferências entre contas antes de confiar' : 'o ERP não deu o nome do Item: só o grupo é certo' }));
+    rel.contasPagamento = [...contas.values()].sort((a, b) => b.cents - a.cents);
+    const ign = Object.entries(rel.statusIgnorados).sort((a, b) => b[1] - a[1]);
+    if (ign.length) rel.avisos.push(`${rel.contagem.naoPago} linha(s) do ${this.ROTULO.erp_sallamos} ficaram de fora porque o Status não é Pago (${ign.map(([k, n]) => `${k}: ${n}`).join(' · ')}). Só entram títulos Pago com Valor Pago maior que zero.`);
+    if (rel.itensSemVinculo.length) rel.avisos.push(`Item(ns) sem vínculo na tabela (conta "(sem conta)" e sem categoria DFC): ${rel.itensSemVinculo.join(', ')}. Revise em “Itens do ERP”.`);
+    if (!rel.linhas.length && !rel.avisos.length) rel.avisos.push('Nenhuma linha válida encontrada depois dos filtros.');
+    if (total >= P.MAX_LINHAS) rel.avisos.push(`Arquivo muito grande: só as primeiras ${P.MAX_LINHAS} linhas foram lidas.`);
+    return rel;
+  },
+};
+(function () { /* o PAGTO17 da v15.1 segue intacto para quem não pede o leitor novo (DFC, modo antigo, recurso desligado) */
+  const original = PAGTO17.interpretar;
+  PAGTO17.interpretar = function (sheets, opts) { return opts && opts.v1521 ? Leitor1521.interpretar(sheets, opts) : original.call(this, sheets, opts); };
+})();
+if (typeof window !== 'undefined') window.Leitor1521 = Leitor1521;
+
+
+/* ---- fim v15.2 ---- */
 
 
 
