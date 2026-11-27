@@ -67,7 +67,7 @@ for (let i = 1; i <= TENTATIVAS; i++) {
 resultados.push(v);
 console.log(`   · v15.1 (${v.versao}): primeira pintura ${v.tPintura} ms, terminou em ${v.tFim} ms, pílulas vistas: ${JSON.stringify(v.pilulas)}\n     OFX: ${JSON.stringify(v.ofx)}\n     armazenamento: ${JSON.stringify(v.armaz)}\n     detalhe: ${JSON.stringify(v.detalhe)}`);
 
-chk('a v15.1 está ligada neste teste (recurso gestao_v151 ativo e OFX por conta ativo) e o selo mostra o código instalado (v15.2.2 em diante: o selo é do código, não do recurso liberado)', v.recurso.g151 === true && v.recurso.ofxInc === true && /v15\.(1|2)/.test(v.versao || ''), v);
+chk('a v15.1 está ligada neste teste (recurso gestao_v151 ativo e OFX por conta ativo) e o selo mostra o código instalado (v15.2.2, v15.3 e v15.4: o selo é do código, não do recurso liberado)', v.recurso.g151 === true && v.recurso.ofxInc === true && /v15\.(1|2|3|4)/.test(v.versao || ''), v);
 chk('massa do stress-test: o OFX lido pela tela tem mais de 50.000 lançamentos de 6 contas, sem nenhum erro de leitura', v.ofx.nTx >= 50000 && v.ofx.erros.length === 0, v.ofx);
 chk('a Conciliação pintou e terminou o cálculo (sem "Calculando…", sem "OFX: lendo…" e sem "não foi possível ler" na tela no fim)', v.pintou && v.fim && !v.textoFinal.calculando && !v.textoFinal.lendo && !v.textoFinal.naoLeu, { pintou: v.pintou, fim: v.fim, texto: v.textoFinal });
 chk('a primeira pintura saiu em menos de 2 s (a tela não espera o OFX nem o cruzamento)', v.tPintura < 2000, v.tPintura);

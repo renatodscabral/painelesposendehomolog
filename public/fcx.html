@@ -338,6 +338,31 @@ tfoot td{border-top:1.5px solid var(--line);background:#FAFAFD;position:sticky;b
   .scroll-table{ max-height:none; overflow:visible; border:none; }
   a[href]:after{ content:""; }
 }
+
+/* v15.4 · Gerador Inteligente de Orçamento 2027 — grade editável */
+.o154-scroll{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;}
+.o154-tb{border-collapse:separate;border-spacing:0;font-size:12px;min-width:1900px;width:100%;}
+.o154-tb th,.o154-tb td{padding:4px 5px;border-bottom:1px solid var(--line-soft);white-space:nowrap;background:#fff;}
+.o154-tb thead th{position:sticky;top:0;z-index:3;background:#F5F6FB;font-size:11px;text-align:center;}
+.o154-tb tfoot td{position:sticky;bottom:0;z-index:3;background:#F5F6FB;font-weight:600;}
+.o154-tb .o154-s1,.o154-tb .o154-s2{position:sticky;z-index:2;text-align:left;overflow:hidden;text-overflow:ellipsis;}
+.o154-tb .o154-s1{left:0;min-width:270px;max-width:270px;} .o154-tb .o154-s2{left:270px;min-width:190px;max-width:190px;box-shadow:2px 0 0 var(--line);}
+.o154-tb thead .o154-s1,.o154-tb thead .o154-s2,.o154-tb tfoot .o154-s1,.o154-tb tfoot .o154-s2{z-index:4;}
+.o154-c{position:relative;min-width:92px;padding:3px 4px 11px !important;}
+.o154-c input{width:84px;padding:3px 5px;font-size:12px;text-align:right;border:1px solid var(--line);border-radius:6px;background:transparent;}
+.o154-c .o154-t{position:absolute;left:6px;bottom:0;font-size:8.5px;font-style:normal;letter-spacing:.2px;opacity:.85;pointer-events:none;}
+.o154-base2026 .o154-t{color:var(--ink-faint);} .o154-contrato{background:var(--blue-soft) !important;} .o154-contrato .o154-t{color:var(--brand-light);}
+.o154-fcx{background:var(--green-soft) !important;} .o154-fcx .o154-t{color:var(--green);} .o154-manual{background:var(--gold-soft) !important;} .o154-manual .o154-t{color:var(--gold-2);}
+.o154-regra .o154-t{color:var(--ink-faint);} .o154-regra input{border-style:dashed;}
+.o154-mh .o154-pc{display:flex;gap:2px;justify-content:center;margin-top:3px;} .o154-mh input{width:34px;font-size:10px;padding:1px 3px;} .o154-mh button{font-size:9px;padding:1px 4px;border:1px solid var(--line);background:#fff;border-radius:4px;cursor:pointer;}
+.o154-ac{min-width:250px;} .o154-pct{width:44px;padding:3px 5px;font-size:12px;border:1px solid var(--line);border-radius:6px;}
+.o154-nm{overflow:hidden;text-overflow:ellipsis;} .o154-bd{margin-top:2px;line-height:1.3;} .o154-nota{cursor:help;color:var(--brand-light);font-weight:700;margin-left:2px;} .o154-sc{margin-right:4px;font-size:10px;padding:1px 6px;border-radius:9px;background:var(--red-soft);color:var(--red);font-weight:600;}
+.o154-cl{margin-right:4px;font-size:10px;font-style:normal;padding:1px 6px;border-radius:9px;background:var(--bg-2);color:var(--ink-soft);}
+.o154-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;} .o154-leg{margin-top:10px;font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.o154-chip{display:inline-flex;gap:8px;align-items:center;padding:4px 10px;border-radius:999px;font-size:11.5px;border:1px solid var(--line);background:#fff;} .o154-chip span{color:var(--ink-soft);}
+.o154-chip.o154-contrato{background:var(--blue-soft) !important;} .o154-chip.o154-fcx{background:var(--green-soft) !important;} .o154-chip.o154-manual{background:var(--gold-soft) !important;}
+.o154-pend{margin:8px 0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--gold-soft);border:1px solid var(--gold);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.o154-av{margin:6px 0;font-size:12.5px;color:var(--ink-soft);} .o154-av ul{margin:6px 0 0 18px;padding:0;}
 </style>
 <style id="fw94">
 /* v13.94 · layout 100% da largura (html.fw94 = recurso gestao_v1394: o painel liga a classe neste quadro). Só CSS: nenhuma função do FCX muda.
@@ -510,7 +535,8 @@ const state = {
   prestacaoModalidadePct:{}, // {'YYYY-MM-DD': {dinheiro,pix,debito}}                  — Parâmetro 3
   monthParams:{},          // {'YYYY-MM': {methods:{id:{participacao,taxa,prazo,geraCaixa}}}} — Meios de Pagamento
   saidas:[],               // [{id,date,conta,centro,tipo,valor,fornecedor,obs}]
-  orcamento:{},            // {'YYYY-MM': {'conta|||centro': {importado:number, manual:number}}}
+  orcamento:{},            // {'YYYY-MM': {'conta|||centro': {importado:number, manual:number}}}  — v15.4: células do Gerador de Orçamento 2027 trazem {p154:{v,b?,o?,f?,t?}} (ver ORC154)
+  orc154:null,             // v15.4: meta do Gerador de Orçamento 2027 (esp2:orc154) — parâmetros, dicionário de nomes, notas das linhas, avisos; null = nunca gerado (nada muda)
   loaded:false,
   dashView:'dia', dashDetail:'resumo', dashAnchor: toISO(new Date()), dashCentro:'', dashTipoSaida:'', dashSaidaGroupBy:'conta', dashConsiderarVencidos:true, dashChartMode:'completo',
   orcView:'mensal', orcAnchor: toISO(new Date()), orcCentro:'', orcGroupBy:'conta',
@@ -530,8 +556,403 @@ function ensureOrcEntry(mk, conta, centro){
 // valor efetivo do orçamento: sempre o MAIOR entre o importado e o manual
 function orcamentoEfetivo(entry){
   if(!entry) return 0;
+  if(entry.p154) return Number(entry.p154.v)||0; // v15.4: célula do Gerador de Orçamento 2027 (valor já resolvido: base, contrato, compromisso do FCX ou edição manual)
   return Math.max(Number(entry.importado)||0, Number(entry.manual)||0);
 }
+
+/* ORC154:INI */
+/* =========================================================================
+   v15.4 · GERADOR INTELIGENTE DE ORÇAMENTO DE CAIXA 2027 — MOTOR PURO
+   (sem DOM, sem storage, sem rede: tudo o que entra e sai são objetos simples; o teste tests/teste-orcamento-2027-154.mjs fatia este bloco).
+
+   MODELO. O orçamento oficial do FCX continua sendo state.orcamento = { 'AAAA-MM': { 'conta|||centro': entrada } }. Uma entrada gerada por este motor
+   carrega o campo p154 (compacto, para 12 meses × ~1.700 linhas caber no banco):
+        p154 = { v: valor atual, b?: valor-base do motor (some quando igual a v), o?: 'c'|'r' (origem da base: contrato / regra; ausente = base 2026),
+                 f?: compromisso futuro do FCX no mês (soma de Previsto + Efetivo com vencimento no mês), t?: 1 (editado manualmente = travado) }
+   Origem exibida (derivada, nunca gravada):  t → [Editado Manualmente] · f>0 → [Compromisso Futuro FCX] · o='c' → [Contrato + Reajuste] · o='r' → [Regra] · senão [Base 2026].
+   orcamentoEfetivo(entrada) devolve p154.v quando existe p154 (as demais entradas seguem "o maior entre importado e manual", como sempre).
+
+   REGRAS.  1) Base 2026: soma do Realizado (tipo 'pago') por Conta × Centro × Mês; cada mês de 2027 replica o mesmo mês de 2026 × (1 + índice geral).
+               Mês de 2026 SEM movimento no arquivo (e mês INCOMPLETO, com volume < 40 % da mediana) usa a média mensal de 2026 da própria célula.
+            2) A) Obras → histórico ignorado, R$ 0,00 (campo livre). B) Acordos de Aluguel → histórico ignorado; só entram lançamentos de 2027 do FCX.
+               C) Aluguéis → Contratos de Locação ativos (valor_atual) + reajuste na data-base de 2027; sem contrato → último aluguel pago em 2026, marcado "sem contrato ativo".
+            3) Compromissos futuros (Previsto/Efetivo de 2027 em FCX › Saídas) SUBSTITUEM a célula correspondente (ou viram piso, se meta.piso), exceto célula travada.
+   Chaves de conta e de centro são unificadas entre os dois ERPs (o Legado grava "001 CD"; o Sállamos, "2.05.002 – 001 CD"): a loja é reconhecida pelo código.
+   ========================================================================= */
+const ORC154 = (function(){
+  const ANO_BASE = 2026, ANO_ALVO = 2027;
+  const MES3 = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const ROTULO = { base2026:'[Base 2026]', contrato:'[Contrato + Reajuste]', fcx:'[Compromisso Futuro FCX]', manual:'[Editado Manualmente]', regra:'[Regra automática]' };
+  const RENT = new Set(['4.10.02','4.10.06','4.10.07','4.10.07.01','4.10.15','7.20.06']);
+  const RENT_PRINCIPAL = new Set(['4.10.02','4.10.06','4.10.07','4.10.07.01']);
+  const CONTA_ALUGUEL = { rua:'4.10.06 – (-) Aluguel de Loja de Rua', shopping:'4.10.07.01 – Aluguel Mensal Shopping', adm:'4.10.02 – (-) Aluguel CD/ADM' };
+  const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const p2 = n => String(n).padStart(2, '0');
+  const mk = (ano, m) => ano + '-' + p2(m);
+  const norm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const soma = a => a.reduce((x, y) => x + y, 0);
+
+  /* ---------- chaves unificadas ---------- */
+  function codConta(conta){ const m = String(conta == null ? '' : conta).match(/^\s*(\d+(?:\.\d+)*)/); return m ? m[1] : ''; }
+  function semHierarquia(centro){ return String(centro == null ? '' : centro).replace(/^\s*\d+(?:\.\d+)+\s*[–-]\s*/, '').trim(); }
+  function numLoja(s){ const m = String(s == null ? '' : s).match(/\d+/); return m ? String(parseInt(m[0], 10)) : ''; }
+  /** código da loja (sem zeros à esquerda) no começo do nome do centro, depois do código hierárquico: "2.05.014 – 014 - SHOPPING X" → "14"; "001 CD" → "1"; "1.03 – CEO" → "" */
+  function codLoja(centro){ const m = semHierarquia(centro).match(/^(\d{2,3})(?![\d.])/); return m ? numLoja(m[1]) : ''; }
+  function chaveCentro(centro){ const c = codLoja(centro); return c ? 'L:' + c : 'T:' + norm(semHierarquia(centro) || centro); }
+  function chaveConta(conta){ const c = codConta(conta); return c ? 'C:' + c : 'T:' + norm(conta); }
+  function dividir(rk){ const i = String(rk).indexOf(ORC_SEP); return i < 0 ? { conta: String(rk), centro: '' } : { conta: rk.slice(0, i), centro: rk.slice(i + ORC_SEP.length) }; }
+
+  /** Nome oficial de cada conta e centro = o da data mais recente (empate: o mais longo). `ini` é o dicionário já gravado (nunca é reescrito: só ganha chaves novas). */
+  function construirCanon(saidas, ini){
+    const C = { centro: Object.assign({}, ini && ini.centro), conta: Object.assign({}, ini && ini.conta) }, mC = {}, mK = {};
+    const melhor = (tab, m, k, str, date) => {
+      if(!str || tab[k]) return;
+      const b = m[k];
+      if(!b || date > b.date || (date === b.date && (str.length > b.str.length || (str.length === b.str.length && str > b.str)))) m[k] = { date, str };
+    };
+    for(const s of saidas || []){
+      if(!s || s.tipo !== 'pago') continue;
+      const d = String(s.date || ''), y = d.slice(0, 4);
+      if(y !== String(ANO_BASE) && y !== String(ANO_ALVO)) continue;
+      melhor(C.conta, mK, chaveConta(s.conta), String(s.conta || ''), d);
+      melhor(C.centro, mC, chaveCentro(s.centro), String(s.centro || ''), d);
+    }
+    Object.keys(mK).forEach(k => { C.conta[k] = mK[k].str; });
+    Object.keys(mC).forEach(k => { C.centro[k] = mC[k].str; });
+    return {
+      dados: C,
+      conta(s){ const str = String(s == null ? '' : s), k = chaveConta(str); if(!(k in C.conta)) C.conta[k] = str; return C.conta[k]; },
+      centro(s){ const str = String(s == null ? '' : s), k = chaveCentro(str); if(!(k in C.centro)) C.centro[k] = str; return C.centro[k]; },
+      chave(conta, centro){ return orcKey(this.conta(conta), this.centro(centro)); },
+    };
+  }
+
+  /* ---------- classificação ---------- */
+  /** 'acordos' | 'aluguel' | 'obras' | 'normal' — pelo Item Contábil do ERP Legado (419 · 468/469/337 · 475/483), pelo código da conta e, por último, pelo nome. */
+  function classificar(conta, opt){
+    opt = opt || {};
+    const cod = codConta(conta), nome = norm(conta), it = String(opt.item == null ? '' : opt.item).replace(/\D/g, '').replace(/^0+/, ''), nIt = norm(opt.itemNome);
+    if(it === '419' || cod === '4.10.16' || /ACORDOS? DE ALUGUEL/.test(nome)) return 'acordos';
+    if(it === '468' || it === '469' || it === '337' || RENT.has(cod)) return 'aluguel';
+    const ignora = (opt.obrasComoHistorico || []).indexOf(cod) >= 0;
+    if(!ignora && (it === '475' || it === '483' || cod === '7.20.05' || /\bOBRAS?\b/.test(nome) || /\bOBRAS?\b/.test(nIt))) return 'obras';
+    return 'normal';
+  }
+
+  /* ---------- Realizado do ano-base ---------- */
+  function agregar(saidas, ano, canon, opt){
+    const excl = new Set(((opt && opt.contasExcluir) || []).map(chaveConta));
+    const cel = {}, tot = Array(13).fill(0), diaMax = Array(13).fill(0), nMes = Array(13).fill(0);
+    for(const s of saidas || []){
+      if(!s || s.tipo !== 'pago') continue;
+      const d = String(s.date || ''); if(d.slice(0, 4) !== String(ano)) continue;
+      const v = Number(s.valor) || 0; if(!v) continue;
+      if(excl.has(chaveConta(s.conta))) continue;
+      const mes = +d.slice(5, 7), dia = +d.slice(8, 10); if(!(mes >= 1 && mes <= 12)) continue;
+      const conta = canon.conta(s.conta), centro = canon.centro(s.centro), k = orcKey(conta, centro);
+      const c = cel[k] || (cel[k] = { conta, centro, item: s.item, itemNome: s.itemNome, meses: Array(12).fill(0), n: 0 });
+      c.meses[mes - 1] += v; c.n++; tot[mes] += v; nMes[mes]++; if(dia > diaMax[mes]) diaMax[mes] = dia;
+    }
+    return { cel, tot, diaMax, nMes };
+  }
+  /** meses com movimento, meses incompletos (volume < 40 % da mediana) e meses que entram na média. */
+  function statusMeses(agg, modoParciais){
+    const carregados = []; for(let m = 1; m <= 12; m++) if(agg.tot[m] > 0) carregados.push(m);
+    const vols = carregados.map(m => agg.tot[m]).sort((a, b) => a - b), n = vols.length;
+    const mediana = n ? (n % 2 ? vols[(n - 1) / 2] : (vols[n / 2 - 1] + vols[n / 2]) / 2) : 0;
+    const parciais = n >= 3 ? carregados.filter(m => agg.tot[m] < 0.4 * mediana) : [];
+    const replicar = modoParciais === 'replicar';
+    const usaveis = replicar ? carregados.slice() : carregados.filter(m => parciais.indexOf(m) < 0);
+    const vazios = []; for(let m = 1; m <= 12; m++) if(!(agg.tot[m] > 0)) vazios.push(m);
+    return { carregados, parciais, usaveis, vazios, mediana, replicar };
+  }
+  /** 12 valores: mês com movimento replica o mesmo mês de 2026; mês sem movimento (ou incompleto) usa a média mensal da célula nos meses utilizáveis. */
+  function projetarNormal(c, st, fator){
+    const media = st.usaveis.length ? soma(st.usaveis.map(m => c.meses[m - 1])) / st.usaveis.length : 0;
+    return c.meses.map((v, i) => r2(Math.max(0, st.usaveis.indexOf(i + 1) >= 0 ? v : media) * fator));
+  }
+
+  /* ---------- Contratos de Locação ---------- */
+  function canonIndice(t){
+    const s = norm(t).replace(/[^A-Z0-9%]/g, '');
+    if(/^IGPM(FGV)?$/.test(s)) return 'IGP-M'; if(/^IPCA(IBGE)?$/.test(s)) return 'IPCA'; if(/^INPC(IBGE)?$/.test(s)) return 'INPC'; if(/^IVAR(FGV)?$/.test(s)) return 'IVAR';
+    if(/^FIXO/.test(s)) return 'Fixo'; if(/MANUAL/.test(s)) return 'Manual';
+    return String(t == null ? '' : t).trim();
+  }
+  const fmtData = iso => /^\d{4}-\d{2}-\d{2}/.test(iso || '') ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '—';
+  const fmtPct = n => (Math.round(n * 100) / 100).toLocaleString('pt-BR') + '%';
+  /** aluguel mensal de 2027 de UM contrato: nada antes do início; valor_atual até a data-base; reajustado (índice geral, % manual do contrato ou 0 se fixo) do mês da data-base em diante.
+      Ciclo de 2026 ainda não aplicado ao valor_atual NÃO é aplicado aqui (o painel de contratos continua sendo quem aplica): fica só o aviso. */
+  function serieContrato(c, ctx){
+    const ym = m => mk(ANO_ALVO, m), ini = String(c.inicio || '').slice(0, 7), fim = String(c.fim || '').slice(0, 7), canon = canonIndice(c.indice), db = String(c.dataBase || '');
+    let pct = null, motivo = '';
+    if(canon === 'Fixo'){ pct = 0; motivo = 'índice fixo: sem reajuste'; }
+    else if(canon === 'Manual'){ const x = c.reajusteManualPct == null || c.reajusteManualPct === '' ? NaN : Number(String(c.reajusteManualPct).replace(',', '.')); if(Number.isFinite(x)) pct = x; else { pct = ctx.ipca; motivo = '% manual não informado no contrato: usado o índice geral'; } }
+    else pct = ctx.ipca;
+    const evAno = /^\d{4}-\d{2}/.test(db) ? +db.slice(0, 4) : 0, evMes = evAno ? +db.slice(5, 7) : 0;
+    const aplica = !!evAno && evAno <= ANO_ALVO && pct !== 0 && pct != null;
+    const f = 1 + (pct || 0) / 100, valor = Number(c.valor) || 0;
+    const meses = Array.from({ length: 12 }, (_, i) => { const m = i + 1; if(ini && ini > ym(m)) return 0; return r2(valor * (aplica && m >= evMes ? f : 1)); });
+    const partes = [(c.locador ? c.locador + ' · ' : '') + (canon || 'sem índice') + ' · R$ ' + valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })];
+    partes.push(!evAno ? 'sem data-base' : evAno > ANO_ALVO ? 'data-base ' + fmtData(db) + ' (fora de ' + ANO_ALVO + ')' : aplica ? 'data-base ' + fmtData(db) + ' → ' + (pct >= 0 ? '+' : '') + fmtPct(pct) + ' a partir de ' + MES3[evMes - 1] + '/' + ANO_ALVO : 'data-base ' + fmtData(db) + ' → sem reajuste em ' + ANO_ALVO + (canon === 'Fixo' ? '' : ' (índice geral em 0%)'));
+    if(evAno && evAno < ANO_ALVO) partes.push('ciclo de ' + fmtData(db) + ' ainda não aplicado ao valor atual (aplique em Contratos)');
+    if(motivo) partes.push(motivo);
+    if(ini && ini > ym(1)) partes.push('início em ' + MES3[+ini.slice(5, 7) - 1] + '/' + ini.slice(0, 4));
+    if(fim && fim < ym(12)) partes.push('vence em ' + fim.slice(5, 7) + '/' + fim.slice(0, 4) + ' (valor mantido: renovação presumida)');
+    return { meses, nota: partes.join(' · ') };
+  }
+  const tipoLoja = centro => /SHOPPING|SHOP\b|MALL/.test(norm(centro)) ? 'shopping' : /\bCD\b|ADMINISTR|\bADM\b/.test(norm(centro)) ? 'adm' : 'rua';
+
+  /* ---------- compromissos futuros do FCX ---------- */
+  /** Previsto e Efetivo com vencimento no ano-alvo → { 'conta|||centro': { conta, centro, v:[12 valores], n:[12 contagens] } }. Linhas do Motor de Aluguel (mtr-alg-) são projeção do sistema, não compromisso. */
+  function compromissos(saidas, canon, ano, opt){
+    const excl = new Set(((opt && opt.contasExcluir) || []).map(chaveConta)), out = {};
+    for(const s of saidas || []){
+      if(!s || (s.tipo !== 'previsto' && s.tipo !== 'efetivo')) continue;
+      if(String(s.id || '').indexOf('mtr-alg-') === 0) continue;
+      const d = String(s.date || ''); if(d.slice(0, 4) !== String(ano)) continue;
+      const v = Number(s.valor) || 0; if(!(v > 0)) continue;
+      if(excl.has(chaveConta(s.conta))) continue;
+      const mes = +d.slice(5, 7); if(!(mes >= 1 && mes <= 12)) continue;
+      const conta = canon.conta(s.conta), centro = canon.centro(s.centro), k = orcKey(conta, centro);
+      const o = out[k] || (out[k] = { conta, centro, v: Array(12).fill(0), n: Array(12).fill(0), item: s.item, itemNome: s.itemNome });
+      o.v[mes - 1] += v; o.n[mes - 1]++;
+    }
+    Object.keys(out).forEach(k => { out[k].v = out[k].v.map(r2); });
+    return out;
+  }
+
+  /* ---------- célula p154 ---------- */
+  const baseP = p => p.b !== undefined ? (Number(p.b) || 0) : (Number(p.v) || 0);
+  function origemP(p){ return p.t ? 'manual' : (Number(p.f) > 0 ? 'fcx' : (p.o === 'c' ? 'contrato' : p.o === 'r' ? 'regra' : 'base2026')); }
+  function normalizarP(p){
+    p.v = r2(p.v); if(p.b !== undefined){ p.b = r2(p.b); if(p.b === p.v) delete p.b; }
+    if(!p.t) delete p.t; else p.t = 1;
+    if(!(Number(p.f) > 0)) delete p.f; else p.f = r2(p.f);
+    if(!p.o || p.o === 'b') delete p.o;
+    return p;
+  }
+  /** valor = travado → fica; compromisso do FCX → substitui (ou vira piso); senão a base do motor. */
+  function recalcular(p, piso){
+    const base = baseP(p); p.b = base;
+    if(!p.t){ const f = Number(p.f) || 0; p.v = f > 0 ? (piso ? Math.max(base, f) : f) : base; }
+    return normalizarP(p);
+  }
+  function aplicarComp(orc, comp, piso, ano){
+    let alteradas = 0, criadas = 0;
+    for(let m = 1; m <= 12; m++){
+      const mes = orc[mk(ano, m)]; if(!mes) continue;
+      for(const rk of Object.keys(mes)){
+        const p = mes[rk] && mes[rk].p154; if(!p) continue;
+        const c = comp[rk], f = c ? c.v[m - 1] : 0, antes = JSON.stringify(p);
+        if(f > 0) p.f = f; else delete p.f;
+        recalcular(p, piso);
+        if(JSON.stringify(p) !== antes) alteradas++;
+      }
+    }
+    Object.keys(comp).forEach(rk => {
+      const c = comp[rk];
+      for(let m = 1; m <= 12; m++){
+        if(!(c.v[m - 1] > 0)) continue;
+        const mes = orc[mk(ano, m)] || (orc[mk(ano, m)] = {});
+        if(!mes[rk]){ mes[rk] = { p154: normalizarP({ v: c.v[m - 1], b: 0, f: c.v[m - 1] }) }; criadas++; }
+      }
+    });
+    return { alteradas, criadas };
+  }
+
+  /* ---------- geração ---------- */
+  function gerar(inp){
+    inp = inp || {};
+    const saidas = inp.saidas || [], ipca = Number(inp.ipca) || 0, fator = 1 + ipca / 100;
+    const obrasComoHistorico = inp.obrasComoHistorico || [], contasExcluir = inp.contasExcluir || [];
+    const canon = construirCanon(saidas, inp.canon);
+    const agg = agregar(saidas, ANO_BASE, canon, { contasExcluir });
+    const st = statusMeses(agg, inp.mesesParciais);
+    const linhas = {}, notas = {}, avisos = [], resumo = { linhas: { normal: 0, obras: 0, acordos: 0, aluguel: 0 }, contratos: { usados: 0, semLoja: 0, lojasComContrato: 0, lojasSemContrato: 0 } };
+    Object.keys(agg.cel).forEach(k => { const c = agg.cel[k]; c.classe = classificar(c.conta, { item: c.item, itemNome: c.itemNome, obrasComoHistorico }); });
+    const zeros = () => Array(12).fill(0);
+    const poe = (k, c, classe, meses, o) => { linhas[k] = { conta: c.conta, centro: c.centro, classe, meses, o: o || 'b' }; resumo.linhas[classe]++; };
+    /* normal, obras, acordos */
+    Object.keys(agg.cel).forEach(k => {
+      const c = agg.cel[k];
+      if(c.classe === 'normal'){ const meses = projetarNormal(c, st, fator); if(meses.some(v => v > 0)) poe(k, c, 'normal', meses, 'b'); }
+      else if(c.classe === 'obras') poe(k, c, 'obras', zeros(), 'r');
+      else if(c.classe === 'acordos') poe(k, c, 'acordos', zeros(), 'r');
+    });
+    /* aluguéis: contrato ativo da loja × último aluguel pago */
+    const contratos = (inp.contratos || []).filter(c => c && c.status !== 'Inativo' && Number(c.valor) > 0), porLoja = {}, semLoja = [];
+    const lojaDe = x => numLoja(x.lojaCodigo) || codLoja(x.centro);
+    contratos.forEach(c => { const l = lojaDe(c); if(!l){ semLoja.push(c); return; } (porLoja[l] || (porLoja[l] = { contratos: [], celulas: [] })).contratos.push(c); });
+    const rent = Object.keys(agg.cel).filter(k => agg.cel[k].classe === 'aluguel');
+    const semCodigo = [];
+    rent.forEach(k => { const l = codLoja(agg.cel[k].centro); if(l) (porLoja[l] || (porLoja[l] = { contratos: [], celulas: [] })).celulas.push(k); else semCodigo.push(k); });
+    const ultimoPago = c => { for(let i = 11; i >= 0; i--) if(c.meses[i] > 0) return r2(c.meses[i]); return 0; };
+    const fallback = (k, nota) => { const c = agg.cel[k], v = ultimoPago(c); poe(k, c, 'aluguel', Array(12).fill(v), 'b'); notas[k] = { sc: 1, n: nota || ('Sem contrato ativo: repete o último aluguel pago em ' + ANO_BASE + ' (R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + ')') }; };
+    Object.keys(porLoja).forEach(l => {
+      const g = porLoja[l], total = k => soma(agg.cel[k].meses);
+      if(!g.contratos.length){ g.celulas.forEach(k => fallback(k)); resumo.contratos.lojasSemContrato++; return; }
+      resumo.contratos.lojasComContrato++; resumo.contratos.usados += g.contratos.length;
+      const series = g.contratos.map(c => serieContrato(c, { ipca })), meses = Array.from({ length: 12 }, (_, i) => r2(soma(series.map(s => s.meses[i])))), nota = series.map(s => s.nota).join(' | ');
+      const princ = g.celulas.filter(k => RENT_PRINCIPAL.has(codConta(agg.cel[k].conta))), pool = princ.length ? princ : g.celulas;
+      let dom = pool.slice().sort((a, b) => total(b) - total(a) || (a < b ? -1 : 1))[0];
+      let alvo;
+      if(dom){ alvo = agg.cel[dom]; }
+      else {
+        const tipo = tipoLoja(g.contratos[0].centro), contaPlano = (inp.contasPlano || []).find(x => codConta(x) === codConta(CONTA_ALUGUEL[tipo])) || CONTA_ALUGUEL[tipo];
+        const centroPlano = (inp.centrosFCX || []).find(x => codLoja(x) === l) || g.contratos[0].centro || '';
+        const conta = canon.conta(contaPlano), centro = canon.centro(centroPlano);
+        dom = orcKey(conta, centro); alvo = { conta, centro };
+        avisos.push('Loja ' + l + ' (' + centro + '): contrato ativo sem aluguel pago em ' + ANO_BASE + ' — linha criada em ' + conta + '.');
+      }
+      poe(dom, alvo, 'aluguel', meses, 'c'); notas[dom] = { n: nota };
+      g.celulas.filter(k => k !== dom).forEach(k => { poe(k, agg.cel[k], 'aluguel', zeros(), 'r'); notas[k] = { n: 'O aluguel desta loja já está projetado em ' + alvo.conta + ' (contrato ativo).' }; });
+    });
+    semCodigo.forEach(k => fallback(k, 'Sem loja identificável e sem contrato: repete o último aluguel pago em ' + ANO_BASE + '.'));
+    resumo.contratos.semLoja = semLoja.length;
+    if(semLoja.length) avisos.push(semLoja.length + ' contrato(s) ativo(s) sem loja vinculada foram ignorados: ' + semLoja.slice(0, 5).map(c => c.locador || c.id || '?').join(', ') + (semLoja.length > 5 ? '…' : '') + '.');
+    if(inp.contratosErro) avisos.push('Contratos de Locação não puderam ser lidos (' + inp.contratosErro + '): todos os aluguéis usaram o último valor pago em ' + ANO_BASE + '.');
+    else if(!contratos.length) avisos.push('Nenhum Contrato de Locação ativo encontrado: todos os aluguéis usaram o último valor pago em ' + ANO_BASE + '.');
+    /* avisos de meses */
+    const lista = ms => ms.map(m => MES3[m - 1]).join(', ');
+    if(!st.carregados.length) avisos.push('Não há Saídas pagas em ' + ANO_BASE + ': a base de projeção está vazia (Obras, Acordos e Contratos continuam valendo).');
+    if(st.vazios.length && st.carregados.length) avisos.push('Meses de ' + ANO_BASE + ' sem movimento (' + lista(st.vazios) + ') usam a média mensal de ' + ANO_BASE + ' de cada linha.');
+    if(st.parciais.length) avisos.push('Meses de ' + ANO_BASE + ' com volume muito abaixo do normal (' + st.parciais.map(m => MES3[m - 1] + ' R$ ' + Math.round(agg.tot[m]).toLocaleString('pt-BR')).join(', ') + '; mediana R$ ' + Math.round(st.mediana).toLocaleString('pt-BR') + ') parecem carga incompleta: ' + (st.replicar ? 'foram replicados como estão.' : 'tratados como sem movimento (média mensal).'));
+    const meta = { v: 1, anoBase: ANO_BASE, anoAlvo: ANO_ALVO, ipca, piso: !!inp.piso, mesesParciais: st.replicar ? 'replicar' : 'media', obrasComoHistorico, geradoEm: inp.agora || new Date().toISOString(), canon: canon.dados, linhas: notas, avisos,
+      resumo: Object.assign(resumo, { mesesCarregados: st.carregados, mesesIncompletos: st.parciais, mesesMedia: st.vazios.concat(st.replicar ? [] : st.parciais).sort((a, b) => a - b), realizadoPorMes: agg.tot.slice(1).map(r2), realizadoTotal: r2(soma(agg.tot)) }) };
+    return { meta, linhas, canon, avisos };
+  }
+
+  /** grava o resultado de gerar() em orcamento (mutável) e aplica os compromissos do FCX. Edição manual (t) e valor já existente (importado/manual) NUNCA são sobrescritos. */
+  function aplicar(orc, res, saidas, opt){
+    const meta = res.meta, piso = !!meta.piso, ano = meta.anoAlvo || ANO_ALVO;
+    let criadas = 0, atualizadas = 0, preservadas = 0;
+    Object.keys(res.linhas).forEach(rk => {
+      const L = res.linhas[rk];
+      for(let m = 1; m <= 12; m++){
+        const mes = orc[mk(ano, m)] || (orc[mk(ano, m)] = {}), base = r2(L.meses[m - 1]), e = mes[rk];
+        if(!e){ mes[rk] = { p154: normalizarP({ v: base, b: base, o: L.o }) }; criadas++; continue; }
+        if(!e.p154){
+          const pre = Math.max(Number(e.importado) || 0, Number(e.manual) || 0);
+          if(pre > 0){ e.p154 = normalizarP({ v: pre, b: base, o: L.o, t: 1 }); preservadas++; } else { e.p154 = normalizarP({ v: base, b: base, o: L.o }); atualizadas++; }
+          continue;
+        }
+        const p = e.p154; p.b = base; p.o = L.o; recalcular(p, piso); atualizadas++;
+      }
+    });
+    /* linhas que o motor não gera mais (ex.: mudou o tratamento de Obras e Reformas): base zerada, valor travado preservado */
+    for(let m = 1; m <= 12; m++){
+      const mes = orc[mk(ano, m)]; if(!mes) continue;
+      Object.keys(mes).forEach(rk => { const p = mes[rk] && mes[rk].p154; if(p && !res.linhas[rk] && !p.t){ p.b = 0; p.o = 'r'; recalcular(p, piso); } });
+    }
+    const canon = construirCanon(saidas, meta.canon), comp = compromissos(saidas, canon, ano, { contasExcluir: opt && opt.contasExcluir });
+    const c = aplicarComp(orc, comp, piso, ano); meta.canon = canon.dados;
+    return { criadas: criadas + c.criadas, atualizadas, preservadas, compromissos: Object.keys(comp).length };
+  }
+
+  /** após qualquer mudança em FCX › Saídas: reaplica os compromissos de 2027 às células (sem mexer nas travadas) e cria as que não existiam. */
+  function sincronizar(orc, saidas, meta, opt){
+    if(!meta || !meta.geradoEm) return { alteradas: 0, criadas: 0, canonMudou: false, inativo: true };
+    const ano = meta.anoAlvo || ANO_ALVO, antes = JSON.stringify(meta.canon || {}), canon = construirCanon(saidas, meta.canon);
+    const comp = compromissos(saidas, canon, ano, { contasExcluir: opt && opt.contasExcluir });
+    const r = aplicarComp(orc, comp, !!meta.piso, ano); meta.canon = canon.dados;
+    return { alteradas: r.alteradas, criadas: r.criadas, canonMudou: JSON.stringify(meta.canon) !== antes, inativo: false };
+  }
+
+  /* ---------- edição ---------- */
+  function celula(orc, ano, m, rk, criar){
+    const mes = orc[mk(ano, m)] || (criar ? (orc[mk(ano, m)] = {}) : null); if(!mes) return null;
+    let e = mes[rk]; if(!e){ if(!criar) return null; e = mes[rk] = {}; }
+    if(!e.p154){ if(!criar) return null; e.p154 = { v: Math.max(Number(e.importado) || 0, Number(e.manual) || 0), b: 0, o: 'r' }; }
+    return e.p154;
+  }
+  /** digitar um valor numa célula: vale esse valor e a célula fica travada (nenhuma atualização automática a sobrescreve; só "Resetar linha"). */
+  function editar(orc, ano, m, rk, valor){
+    const p = celula(orc, ano, m, rk, true), v = Number(valor); if(!Number.isFinite(v) || v < 0) return null;
+    p.b = baseP(p); p.v = v; p.t = 1; return normalizarP(p);
+  }
+  /** ajuste rápido em % numa célula (a célula passa a ser manual) */
+  function ajustarPct(orc, ano, m, rk, pct){
+    const p = celula(orc, ano, m, rk, false); if(!p || !(Number(p.v) > 0)) return false; // % sobre R$ 0 não muda nada: não conta e não trava a célula (compromissos futuros seguem entrando)
+    p.b = baseP(p); p.v = Math.max(0, r2((Number(p.v) || 0) * (1 + (Number(pct) || 0) / 100))); p.t = 1; normalizarP(p); return true;
+  }
+  function ajustarLinhaPct(orc, ano, rk, pct){ let n = 0; for(let m = 1; m <= 12; m++) if(ajustarPct(orc, ano, m, rk, pct)) n++; return n; }
+  function ajustarColunaPct(orc, ano, m, rks, pct){ let n = 0; rks.forEach(rk => { if(ajustarPct(orc, ano, m, rk, pct)) n++; }); return n; }
+  /** "Resetar linha": destrava os 12 meses e volta ao que o motor sugere (base ou compromisso do FCX). */
+  function resetarLinha(orc, ano, rk, piso){
+    let n = 0;
+    for(let m = 1; m <= 12; m++){ const p = celula(orc, ano, m, rk, false); if(!p) continue; delete p.t; recalcular(p, piso); n++; }
+    return n;
+  }
+
+  /* ---------- leitura ---------- */
+  function temP154(orcMes){ if(!orcMes) return false; for(const k in orcMes) if(orcMes[k] && orcMes[k].p154) return true; return false; }
+  const cel12 = p => ({ v: Number(p.v) || 0, origem: origemP(p), f: Number(p.f) || 0, t: p.t ? 1 : 0, base: baseP(p) });
+  function fecharLinha(r, meta){
+    const d = dividir(r.rk); r.conta = d.conta; r.centro = d.centro; r.classe = classificar(d.conta, { obrasComoHistorico: (meta && meta.obrasComoHistorico) || [] });
+    r.total = r2(soma(r.meses.map(c => c ? c.v : 0))); r.nota = meta && meta.linhas && meta.linhas[r.rk] ? meta.linhas[r.rk] : null; return r;
+  }
+  /** uma linha da grade (para atualizar a tela sem redesenhar tudo) */
+  function linha(orc, ano, rk, meta){
+    const r = { rk, meses: Array(12).fill(null) };
+    for(let m = 1; m <= 12; m++){ const e = orc[mk(ano, m)] && orc[mk(ano, m)][rk]; if(e && e.p154) r.meses[m - 1] = cel12(e.p154); }
+    return fecharLinha(r, meta);
+  }
+  /** linhas da grade: [{ rk, conta, centro, classe, meses:[12 × {v, origem, f, t, base} | null], total, nota }] já filtradas por centro/conta/origem. */
+  function linhasGrade(orc, ano, filtro, meta){
+    filtro = filtro || {}; const rows = {};
+    for(let m = 1; m <= 12; m++){
+      const mes = orc[mk(ano, m)]; if(!mes) continue;
+      for(const rk of Object.keys(mes)){
+        const p = mes[rk] && mes[rk].p154; if(!p) continue;
+        const r = rows[rk] || (rows[rk] = { rk, meses: Array(12).fill(null) });
+        r.meses[m - 1] = cel12(p);
+      }
+    }
+    const out = [];
+    Object.keys(rows).forEach(rk => {
+      const r = fecharLinha(rows[rk], meta);
+      if(filtro.centro && r.centro !== filtro.centro) return;
+      if(filtro.conta && r.conta !== filtro.conta) return;
+      if(filtro.origem && !r.meses.some(c => c && c.origem === filtro.origem)) return;
+      out.push(r);
+    });
+    out.sort((a, b) => a.conta < b.conta ? -1 : a.conta > b.conta ? 1 : a.centro < b.centro ? -1 : a.centro > b.centro ? 1 : 0);
+    return out;
+  }
+  /** linha nova digitada pelo usuário (Conta × Centro): 12 células zeradas, livres para digitar. false se a linha já existe. */
+  function criarLinha(orc, ano, conta, centro){
+    const rk = orcKey(conta, centro || ''); let ja = false;
+    for(let m = 1; m <= 12; m++){ const mes = orc[mk(ano, m)] || (orc[mk(ano, m)] = {}); if(mes[rk] && mes[rk].p154) ja = true; else if(!mes[rk]) mes[rk] = { p154: normalizarP({ v: 0, b: 0, o: 'r' }) }; else mes[rk].p154 = normalizarP({ v: Math.max(Number(mes[rk].importado) || 0, Number(mes[rk].manual) || 0), b: 0, o: 'r', t: 1 }); }
+    return { rk, existia: ja };
+  }
+  /** totais por origem (células e R$) e por classe, para o resumo da tela */
+  function resumoGrade(orc, ano){
+    const o = { base2026: { n: 0, v: 0 }, contrato: { n: 0, v: 0 }, fcx: { n: 0, v: 0 }, manual: { n: 0, v: 0 }, regra: { n: 0, v: 0 } }, linhas = new Set(); let total = 0;
+    for(let m = 1; m <= 12; m++){
+      const mes = orc[mk(ano, m)]; if(!mes) continue;
+      for(const rk of Object.keys(mes)){ const p = mes[rk] && mes[rk].p154; if(!p) continue; linhas.add(rk); const x = o[origemP(p)]; x.n++; x.v += Number(p.v) || 0; total += Number(p.v) || 0; }
+    }
+    Object.keys(o).forEach(k => { o[k].v = r2(o[k].v); });
+    return { porOrigem: o, linhas: linhas.size, total: r2(total) };
+  }
+  /** orçado do mês por conta contábil (alimenta o "previsto" da DFC); null se o mês não tem projeção. */
+  function porContaMes(orc, mesKey, opt){
+    const mes = orc && orc[mesKey]; if(!temP154(mes)) return null;
+    const excl = new Set(((opt && opt.excluir) || []).map(chaveConta)), porConta = {}; let total = 0, n = 0;
+    Object.keys(mes).forEach(rk => {
+      const e = mes[rk]; if(!e || !e.p154) return;
+      const conta = dividir(rk).conta, v = Number(e.p154.v) || 0;
+      if(excl.has(chaveConta(conta)) || !(v > 0)) return;
+      porConta[conta] = r2((porConta[conta] || 0) + v); total += v; n++;
+    });
+    return { porConta, total: r2(total), n };
+  }
+
+  return { ANO_BASE, ANO_ALVO, MES3, ROTULO, CONTA_ALUGUEL, codConta, codLoja, chaveCentro, chaveConta, dividir, construirCanon, classificar, agregar, statusMeses, projetarNormal, canonIndice, serieContrato,
+    compromissos, origemP, baseP, recalcular, aplicarComp, gerar, aplicar, sincronizar, editar, ajustarPct, ajustarLinhaPct, ajustarColunaPct, resetarLinha, celula, temP154, linha, linhasGrade, criarLinha, resumoGrade, porContaMes };
+})();
+/* ORC154:FIM */
 
 // Zera todos os dados operacionais (projeções, parâmetros, saídas e
 // orçamento) para começar do zero a partir de um mês em diante — mantém o
@@ -548,6 +969,7 @@ async function resetarDadosOperacionais(){
   state.monthParams = {};
   state.saidas = [];
   state.orcamento = {};
+  state.orc154 = null;
   state.salesHistory = [];
   state.showResetModal = false;
   goto('landing');
@@ -564,6 +986,7 @@ async function resetarDadosOperacionais(){
       window.storage.set('esp2:monthParams', JSON.stringify(state.monthParams), true),
       window.storage.set('esp2:saidas', JSON.stringify(state.saidas), true),
       window.storage.set('esp2:orcamento', JSON.stringify(state.orcamento), true),
+      window.storage.set('esp2:orc154', JSON.stringify(null), true),
       window.storage.set('esp2:salesHistory', JSON.stringify(state.salesHistory), true),
     ]);
   }catch(e){ /* a próxima edição do usuário aciona o autosave normalmente */ }
@@ -642,6 +1065,7 @@ async function loadAll(){
   state.monthParams = await loadKey('esp2:monthParams', ()=>({}));
   state.saidas = await loadKey('esp2:saidas', ()=>[]);
   state.orcamento = await loadKey('esp2:orcamento', ()=>({}));
+  state.orc154 = await loadKey('esp2:orc154', ()=>null); // v15.4
   try{ state._erroLeitura = new Set(Object.keys(status).filter(k=>status[k]==='error')); }catch(e){} // v15.2: chave que não pôde ser lida nunca é regravada com dados de demonstração
   seedIfEmpty();
   state.loaded = true;
@@ -662,7 +1086,7 @@ async function saveMonthMeta(){ await window.storage.set('esp2:monthMeta', JSON.
 async function saveWeights(){ await window.storage.set('esp2:weightsByMonth', JSON.stringify(state.weightsByMonth), true); await window.storage.set('esp2:weeksByMonth', JSON.stringify(state.weeksByMonth||{}), true); showToast(fcxV1377() ? 'Pesos e semanas dos dias salvos' : 'Pesos dos dias salvos'); }
 async function savePrestacaoModalidade(){ await window.storage.set('esp2:prestacaoModalidadePct', JSON.stringify(state.prestacaoModalidadePct), true); showToast('Percentuais de prestação salvos'); }
 async function saveMonthParams(){ await window.storage.set('esp2:monthParams', JSON.stringify(state.monthParams), true); showToast('Parâmetros salvos'); }
-async function saveSaidas(){ if(fcxV152()) return saveSaidas152(); await window.storage.set('esp2:saidas', JSON.stringify(state.saidas), true); showToast('Saídas atualizadas'); }
+async function saveSaidas(){ if(fcxV152()) return saveSaidas152(); await window.storage.set('esp2:saidas', JSON.stringify(state.saidas), true); orc154AposSaidas(); showToast('Saídas atualizadas'); }
 async function saveOrcamento(){ await window.storage.set('esp2:orcamento', JSON.stringify(state.orcamento), true); showToast('Orçamento salvo'); }
 
 // ---- gravação automática (debounced) ----
@@ -685,6 +1109,7 @@ async function persistAll(){
     await fcxSet152('esp2:monthParams', JSON.stringify(state.monthParams), true);
     await fcxSet152('esp2:saidas', JSON.stringify(state.saidas), true);
     await fcxSet152('esp2:orcamento', JSON.stringify(state.orcamento), true);
+    if(state.orc154) await fcxSet152('esp2:orc154', JSON.stringify(state.orc154), true); // v15.4
     setSaveDot(false);
   }catch(e){ setSaveDot(true, true); /* tenta novamente na próxima alteração */ }
 }
@@ -837,6 +1262,8 @@ function realizadoPagoDoMes(mk){
 // intervalo em relação ao mês inteiro.
 function buildOrcamentoRows(mk, startDay, endDay, groupBy, centroFiltro){
   const orcMonth = state.orcamento[mk] || {};
+  // v15.4: mês com projeção do Gerador — o Realizado casa com as linhas pelo nome oficial de conta/centro (o mesmo centro vem como "001 CD" no ERP Legado e "2.05.002 – 001 CD" no Sállamos)
+  const cn154 = state.orc154 && ORC154.temP154(orcMonth) ? ORC154.construirCanon(state.saidas, state.orc154.canon) : null;
 
   // O orçado é sempre o valor cheio do mês (nunca fatiado por semana) — só o
   // realizado é filtrado pelo intervalo de dias pedido (útil na visão semanal).
@@ -846,7 +1273,7 @@ function buildOrcamentoRows(mk, startDay, endDay, groupBy, centroFiltro){
     if(monthKey(s.date)!==mk) return;
     const dia = fromISO(s.date).getDate();
     if(dia<startDay || dia>endDay) return;
-    const k = orcKey(s.conta, s.centro);
+    const k = cn154 ? cn154.chave(s.conta, s.centro) : orcKey(s.conta, s.centro);
     realizado[k] = (realizado[k]||0) + (Number(s.valor)||0);
   });
 
@@ -871,7 +1298,9 @@ function buildOrcamentoRows(mk, startDay, endDay, groupBy, centroFiltro){
     });
     agrupado = Object.values(g);
   }else{
-    agrupado = linhas.map(r=>({label:r.conta, orcado:r.orcado, realizado:r.realizado}));
+    const g = {}; // v15.4: "Por Conta Contábil" soma os centros de custo (antes repetia a conta, uma linha por centro)
+    linhas.forEach(r=>{ if(!g[r.conta]) g[r.conta]={label:r.conta, orcado:0, realizado:0}; g[r.conta].orcado += r.orcado; g[r.conta].realizado += r.realizado; });
+    agrupado = Object.values(g);
   }
   agrupado.sort((a,b)=>b.orcado-a.orcado);
   const totalOrcado = agrupado.reduce((a,r)=>a+r.orcado,0);
@@ -1238,6 +1667,7 @@ function renderOrcamentoScreen(){
       <button class="btn small secondary" onclick="${state.orcView==='semanal'?'shiftOrcWeek(1)':'shiftOrcAnchor(1)'}">próximo período →</button>
     </div>
   </div>
+  ${renderOrc154Atalho()}
   <div class="panel">
     <h2 style="margin-bottom:14px;">${state.orcGroupBy==='conta'?'Por Conta Contábil':'Por Centro de Custo'}</h2>
     ${rows.length? `<div class="scroll-table"><table><thead><tr>
@@ -2655,6 +3085,7 @@ async function saveSaidas152(info){
   const P = window.parent, texto = JSON.stringify(state.saidas), meses = info.meses || [ (state._saidaFilter && state._saidaFilter.month) || toISO(new Date()).slice(0,7) ];
   try{ await window.storage.set('esp2:saidas', texto, true); }
   catch(e){ state._saidasGravacao = { ok:false, erro:'A gravação das Saídas no banco falhou: '+((e&&e.message)||e), em:quando, rotulo }; render(); throw e; }
+  orc154AposSaidas(); // v15.4: lançamentos futuros de 2027 atualizam o Orçamento de Caixa 2027 (células travadas ficam como estão)
   let conf; try{ conf = await P.Saidas152.conferirGravacao('esp2:saidas', texto, meses, { completo: info.completo===true || texto.length < 200000 }); }
   catch(e){ conf = { ok:false, erro:'Não consegui conferir a gravação: '+((e&&e.message)||e) }; }
   state._saidasGravacao = Object.assign({ em:quando, meses, rotulo }, conf);
@@ -2699,6 +3130,7 @@ async function aplicarImportacaoSaidas152(pd){
     conf = (await Promise.all(grava))[0];
   }catch(err){
     state.saidas = antesSaidas; state.config.accounts = antesContas; state.config.costCenters = antesCentros; // não deixa na tela o que o banco não recebeu
+    orc154AposSaidas(); // v15.4: o orçamento 2027 volta junto com as Saídas
     render(); showToast('Importação NÃO gravada: '+((err&&err.message)||err)+' — a tela voltou ao que estava no banco.');
     return true;
   }
@@ -2975,6 +3407,8 @@ function setOrcEditMonth(v){ state._orcMonth=v; render(); } window.setOrcEditMon
 if(!state._orcForm) state._orcForm = {conta:'', centro:''};
 function updateOrcForm(field,val){ state._orcForm[field]=val; } window.updateOrcForm=updateOrcForm;
 function updateOrcManual(mk, conta, centro, val){
+  const ex = state.orcamento[mk] && state.orcamento[mk][orcKey(conta,centro)];
+  if(ex && ex.p154){ ORC154.editar(state.orcamento, Number(mk.slice(0,4)), Number(mk.slice(5,7)), orcKey(conta,centro), Number(val)||0); scheduleAutosave(); return; } // v15.4: célula do Gerador → vira edição manual travada
   const entry = ensureOrcEntry(mk, conta, centro);
   entry.manual = Number(val)||0;
   scheduleAutosave();
@@ -2993,27 +3427,242 @@ async function removeOrcLinha(mk, key){
 }
 window.removeOrcLinha = removeOrcLinha;
 
+/* ORC154UI:INI */
+/* =========================================================================
+   v15.4 · GERADOR INTELIGENTE DE ORÇAMENTO DE CAIXA 2027 — integração com o FCX (tela, gravação e sincronização).
+   O cálculo mora no motor puro ORC154 (acima). Aqui: formulário e botão "Gerar / Atualizar Projeção 2027", grade editável (Conta × Centro × Jan–Dez + Total) com filtros por
+   Centro de Custo, Conta Contábil e Origem, ajuste rápido em % por linha e por coluna, "Resetar linha", e a sincronização automática com FCX › Saídas
+   (orc154AposSaidas: chamada depois de toda gravação de Saídas — importação, lançamento manual, remoção, sincronização do Painel).
+   Tudo fica em state.orcamento (esp2:orcamento) + state.orc154 (esp2:orc154, só parâmetros e notas). Sem Gerar, nada disso faz nada.
+   ========================================================================= */
+const ORC154_PAG = 40;
+const ORC154_ABREV = { base2026:'Base', contrato:'Contrato', fcx:'FCX', manual:'Manual', regra:'Regra' };
+const ORC154_ROT_CLASSE = { obras:'Obras', acordos:'Acordo', aluguel:'Aluguel', normal:'' };
+function orc154Ano(){ return (state.orc154 && state.orc154.anoAlvo) || ORC154.ANO_ALVO; }
+function orc154Ativo(){ return !!(state.orc154 && state.orc154.geradoEm); }
+function orc154Excluir(){ return [CONTA_REPASSE]; }
+if(!state._orc154f) state._orc154f = { ipca:'0', piso:'0', parciais:'media', obrasRef:false, init:false };
+if(!state._orc154g) state._orc154g = { centro:'', conta:'', origem:'', pag:0, novaConta:'', novoCentro:'' };
+function orc154FormInit(){
+  const f = state._orc154f; if(f.init) return f; f.init = true; const m = state.orc154;
+  if(m){ f.ipca = String(m.ipca || 0).replace('.', ','); f.piso = m.piso ? '1' : '0'; f.parciais = m.mesesParciais || 'media'; f.obrasRef = (m.obrasComoHistorico || []).indexOf('4.26.08') >= 0; }
+  return f;
+}
+function orc154Form(campo, v){ const f = orc154FormInit(); f[campo] = campo === 'obrasRef' ? !!v : v; if(campo !== 'ipca') render(); }
+window.orc154Form = orc154Form;
+
+/** grava orçamento + meta (nunca por cima de uma chave que não pôde ser lida nesta sessão) */
+async function orc154Gravar(){
+  await fcxSet152('esp2:orcamento', JSON.stringify(state.orcamento), true);
+  if(state.orc154) await fcxSet152('esp2:orc154', JSON.stringify(state.orc154), true);
+}
+/** Contratos de Locação ativos, pela ponte do Painel (somente perfis com acesso aos contratos); sem ponte/sem acesso → { ok:false, erro } e o gerador avisa e usa o último aluguel pago. */
+async function orc154Contratos(){
+  try{
+    const P = window.parent, fn = P && P.PainelFCX && P.PainelFCX.contratosLocacao154;
+    if(typeof fn !== 'function') return { ok:false, erro:'a ligação com o módulo de Contratos não está disponível nesta tela' };
+    const r = await fn.call(P.PainelFCX);
+    return r && r.ok ? r : { ok:false, erro:(r && r.erro) || 'sem acesso aos Contratos de Locação' };
+  }catch(e){ return { ok:false, erro:(e && e.message) || String(e) }; }
+}
+/** botão "Gerar / Atualizar Projeção 2027" */
+async function orc154Gerar(){
+  if(state._orc154Ocupado) return;
+  if(state._erroLeitura && ['esp2:orcamento','esp2:saidas','esp2:orc154'].some(k=>state._erroLeitura.has(k))){ showToast('O orçamento ou as Saídas não puderam ser lidos do banco nesta sessão: recarregue o painel antes de gerar (nada foi alterado).'); return; }
+  const f = orc154FormInit(), ipca = Number(String(f.ipca).replace(',', '.'));
+  if(!String(f.ipca).trim() || !Number.isFinite(ipca) || ipca < -50 || ipca > 100){ showToast('Índice geral inválido: informe um percentual entre -50 e 100 (ex.: 4,5).'); return; }
+  state._orc154Ocupado = true; state._orc154Msg = 'Gerando a projeção 2027…'; render();
+  const snapshot = JSON.stringify(state.orcamento), metaAntes = state.orc154;
+  try{
+    const ct = await orc154Contratos();
+    const res = ORC154.gerar({ saidas:state.saidas, ipca, piso:f.piso === '1', mesesParciais:f.parciais, obrasComoHistorico:f.obrasRef ? ['4.26.08'] : [], contasExcluir:orc154Excluir(),
+      contratos:ct.ok ? ct.contratos : [], contratosErro:ct.ok ? '' : ct.erro, contasPlano:state.config.accounts, centrosFCX:state.config.costCenters, canon:metaAntes && metaAntes.canon });
+    const r = ORC154.aplicar(state.orcamento, res, state.saidas, { contasExcluir:orc154Excluir() });
+    state.orc154 = res.meta; state.orc154.ultima = { criadas:r.criadas, atualizadas:r.atualizadas, preservadas:r.preservadas, compromissos:r.compromissos };
+    state._orc154g.pag = 0;
+    let gravou = true; try{ await orc154Gravar(); }catch(e){ gravou = false; scheduleAutosave(); state._orc154Msg = 'A projeção foi gerada na tela, mas a gravação no banco falhou ('+((e && e.message) || e)+'). O salvamento automático tenta de novo.'; }
+    const rs = ORC154.resumoGrade(state.orcamento, orc154Ano());
+    if(gravou) state._orc154Msg = 'Projeção '+orc154Ano()+' gerada e gravada: '+rs.linhas.toLocaleString('pt-BR')+' linhas · orçado '+BRL(rs.total)+(r.preservadas ? ' · '+r.preservadas+' célula(s) com valor já existente foram preservadas (travadas)' : '')+'.';
+    showToast(gravou ? 'Projeção '+orc154Ano()+' gerada' : 'Projeção gerada — gravação pendente');
+  }catch(e){
+    state.orcamento = JSON.parse(snapshot); state.orc154 = metaAntes;
+    state._orc154Msg = 'Não consegui gerar a projeção: '+((e && e.message) || e)+' (nada foi alterado).'; showToast(state._orc154Msg); console.warn('[orçamento 2027]', e);
+  }finally{ state._orc154Ocupado = false; render(); }
+}
+window.orc154Gerar = orc154Gerar;
+/** chamada depois de toda gravação de Saídas: compromissos de 2027 (Previsto/Efetivo) atualizam as células, sem tocar nas travadas */
+function orc154AposSaidas(){
+  if(!orc154Ativo()) return null;
+  let r; try{ r = ORC154.sincronizar(state.orcamento, state.saidas, state.orc154, { contasExcluir:orc154Excluir() }); }catch(e){ console.warn('[orçamento 2027] sincronização', e); return null; }
+  if(r.alteradas || r.criadas || r.canonMudou){
+    state._orc154Sync = { em:new Date().toISOString(), alteradas:r.alteradas, criadas:r.criadas };
+    orc154Gravar().catch(()=>scheduleAutosave());
+    if(r.alteradas || r.criadas) showToast('Orçamento '+orc154Ano()+' atualizado com os lançamentos futuros do FCX: '+(r.alteradas + r.criadas)+' célula(s)');
+    if(state.loaded && (state.screen === 'orcamento' || (state.screen === 'manage' && state.tab === 'orcamento'))) render();
+  }
+  return r;
+}
+window.orc154AposSaidas = orc154AposSaidas;
+function orc154Abrir(){ goto('manage', 'orcamento'); setTimeout(()=>{ const el = document.getElementById('orc154Panel'); if(el && el.scrollIntoView) el.scrollIntoView({ behavior:'smooth', block:'start' }); }, 60); }
+window.orc154Abrir = orc154Abrir;
+
+/* ---------- grade ---------- */
+function orc154Filtro(campo, v){ const g = state._orc154g; g[campo] = v; g.pag = 0; state._orc154Pend = null; render(); }
+function orc154Pag(d){ state._orc154g.pag = Math.max(0, state._orc154g.pag + d); render(); }
+window.orc154Filtro = orc154Filtro; window.orc154Pag = orc154Pag;
+function orc154Tip(c){
+  if(!c) return 'sem valor';
+  let t = ORC154.ROTULO[c.origem];
+  if(c.t && c.f > 0 && Math.abs(c.f - c.v) > 0.004) t += ' · atenção: compromisso do FCX de '+BRL2(c.f)+' não aplicado (célula editada; "Resetar linha" libera)';
+  else if(c.origem === 'fcx') t += ' · sobrepõe a projeção de '+BRL2(c.base);
+  else if(c.t) t += ' · valor sugerido pelo motor: '+BRL2(c.base);
+  return t;
+}
+function orc154CelHtml(c, m){
+  const o = c ? c.origem : 'regra', v = c ? c.v : 0;
+  return `<td class="o154-c o154-${o}"><input type="number" step="0.01" min="0" inputmode="decimal" value="${v ? String(v) : ''}" placeholder="0" title="${fcxEsc152(orc154Tip(c))}" onchange="orc154Edit(this,${m})"><i class="o154-t">${ORC154_ABREV[o]}</i></td>`;
+}
+function orc154LinhaHtml(r){
+  const cl = ORC154_ROT_CLASSE[r.classe], nota = r.nota && r.nota.n ? `<span class="o154-nota" title="${fcxEsc152(r.nota.n)}">ⓘ</span>` : '', sc = r.nota && r.nota.sc ? '<span class="o154-sc">sem contrato ativo</span>' : '';
+  return `<tr data-rk="${fcxEsc152(r.rk)}"><td class="o154-s1" title="${fcxEsc152(r.conta)}"><div class="o154-nm">${fcxEsc152(r.conta)} ${nota}</div>${sc || cl ? '<div class="o154-bd">'+sc+(cl ? '<em class="o154-cl">'+cl+'</em>' : '')+'</div>' : ''}</td><td class="o154-s2" title="${fcxEsc152(r.centro)}">${fcxEsc152(r.centro || '—')}</td>${r.meses.map((c, i)=>orc154CelHtml(c, i + 1)).join('')}<td class="num o154-tot"><strong>${BRL(r.total)}</strong></td><td class="o154-ac"><input class="o154-pct" type="text" inputmode="decimal" placeholder="±%" size="4"> <button class="btn small secondary" onclick="orc154PctLinha(this)">Aplicar</button> <button class="btn small secondary" onclick="orc154Resetar(this)">Resetar linha</button></td></tr>`;
+}
+function orc154PatchLinha(tr, rk, skip){
+  const r = ORC154.linha(state.orcamento, orc154Ano(), rk, state.orc154), tds = tr.querySelectorAll('td.o154-c');
+  r.meses.forEach((c, i)=>{
+    const td = tds[i]; if(!td) return; const o = c ? c.origem : 'regra', inp = td.querySelector('input'), t = td.querySelector('.o154-t');
+    td.className = 'o154-c o154-'+o; if(t) t.textContent = ORC154_ABREV[o];
+    if(inp){ if(inp !== skip) inp.value = c && c.v ? String(c.v) : ''; inp.title = orc154Tip(c); }
+  });
+  const tot = tr.querySelector('.o154-tot'); if(tot) tot.innerHTML = '<strong>'+BRL(r.total)+'</strong>';
+  orc154PatchTotais();
+}
+function orc154PatchTotais(){
+  const g = state._orc154g, ano = orc154Ano(), rows = ORC154.linhasGrade(state.orcamento, ano, { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154), tot = Array(12).fill(0);
+  rows.forEach(r=>r.meses.forEach((c, i)=>{ tot[i] += c ? c.v : 0; }));
+  tot.forEach((v, i)=>{ const el = document.getElementById('o154f'+(i + 1)); if(el) el.textContent = BRL(v); });
+  const ft = document.getElementById('o154ft'); if(ft) ft.textContent = BRL(tot.reduce((a, b)=>a + b, 0));
+  const rs = ORC154.resumoGrade(state.orcamento, ano), set = (id, txt)=>{ const el = document.getElementById(id); if(el) el.textContent = txt; };
+  set('o154sTotal', BRL(rs.total));
+  Object.keys(rs.porOrigem).forEach(k=>set('o154sO_'+k, rs.porOrigem[k].n.toLocaleString('pt-BR')+' · '+BRL(rs.porOrigem[k].v)));
+}
+function orc154Edit(inp, m){
+  const tr = inp.closest('tr'), rk = tr && tr.dataset.rk; if(!rk) return;
+  const txt = String(inp.value).trim().replace(',', '.'), v = txt === '' ? 0 : Number(txt);
+  if(!ORC154.editar(state.orcamento, orc154Ano(), m, rk, v)){ showToast('Valor inválido: use um número maior ou igual a zero.'); render(); return; }
+  scheduleAutosave(); orc154PatchLinha(tr, rk, inp);
+}
+function orc154Pct(txt){ const x = Number(String(txt).trim().replace(',', '.')); return String(txt).trim() !== '' && Number.isFinite(x) && x > -100 && x <= 1000 ? x : null; }
+function orc154PctLinha(btn){
+  const tr = btn.closest('tr'), rk = tr && tr.dataset.rk, pct = orc154Pct(tr.querySelector('.o154-pct').value);
+  if(pct === null){ showToast('Informe o percentual (ex.: 5 ou -3,5).'); return; }
+  const n = ORC154.ajustarLinhaPct(state.orcamento, orc154Ano(), rk, pct); scheduleAutosave(); orc154PatchLinha(tr, rk); showToast((pct >= 0 ? '+' : '')+String(pct).replace('.', ',')+'% aplicado em '+n+' mês(es) da linha');
+}
+function orc154Resetar(btn){
+  const tr = btn.closest('tr'), rk = tr && tr.dataset.rk; if(!rk) return;
+  const n = ORC154.resetarLinha(state.orcamento, orc154Ano(), rk, !!(state.orc154 && state.orc154.piso)); scheduleAutosave(); orc154PatchLinha(tr, rk); showToast('Linha resetada: '+n+' célula(s) voltaram ao valor sugerido');
+}
+function orc154PctColuna(m){
+  const el = document.getElementById('o154pc'+m), pct = el ? orc154Pct(el.value) : null;
+  if(pct === null){ showToast('Informe o percentual da coluna (ex.: 5 ou -3,5).'); return; }
+  const g = state._orc154g, n = ORC154.linhasGrade(state.orcamento, orc154Ano(), { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154).length;
+  state._orc154Pend = { m, pct, n }; render();
+}
+function orc154ConfirmarColuna(){
+  const p = state._orc154Pend; if(!p) return; const g = state._orc154g;
+  const rks = ORC154.linhasGrade(state.orcamento, orc154Ano(), { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154).map(r=>r.rk);
+  const n = ORC154.ajustarColunaPct(state.orcamento, orc154Ano(), p.m, rks, p.pct); state._orc154Pend = null; scheduleAutosave(); render(); showToast((p.pct >= 0 ? '+' : '')+String(p.pct).replace('.', ',')+'% aplicado em '+n+' célula(s) de '+ORC154.MES3[p.m - 1]+'/'+orc154Ano());
+}
+function orc154CancelarColuna(){ state._orc154Pend = null; render(); }
+function orc154AddLinha(){
+  const g = state._orc154g; if(!g.novaConta){ showToast('Escolha a conta contábil da nova linha.'); return; }
+  const r = ORC154.criarLinha(state.orcamento, orc154Ano(), g.novaConta, g.novoCentro || ''); scheduleAutosave();
+  g.conta = g.novaConta; g.centro = g.novoCentro || ''; g.origem = ''; g.pag = 0; render(); showToast(r.existia ? 'Essa linha já existia: filtrei a grade nela.' : 'Linha criada com 12 meses em branco — digite os valores.');
+}
+Object.assign(window, { orc154Edit, orc154PctLinha, orc154Resetar, orc154PctColuna, orc154ConfirmarColuna, orc154CancelarColuna, orc154AddLinha });
+function orc154NovaForm(campo, v){ state._orc154g[campo] = v; } window.orc154NovaForm = orc154NovaForm;
+
+/** painel "Gerador" + grade, no topo de Gerenciar dados › Orçamento de Caixa */
+function renderOrc154Panel(){
+  const f = orc154FormInit(), g = state._orc154g, ano = orc154Ano(), ativo = orc154Ativo(), meta = state.orc154 || {}, R = ORC154.ROTULO;
+  const opt = (v, rot, cur)=>`<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${rot}</option>`;
+  const form = `<div class="panel" id="orc154Panel">
+    <div class="row-flex" style="margin-bottom:8px;"><div><h2 style="margin-bottom:2px;">Gerador Inteligente de Orçamento de Caixa ${orc154Ano()}</h2>
+      <div class="desc" style="margin:0;max-width:880px;">Projeta ${ano} a partir do <strong>Realizado (pago) de ${ORC154.ANO_BASE}</strong>, linha a linha (Conta Contábil × Centro de Custo × mês), repetindo a sazonalidade de cada mês. Três regras especiais: <strong>Obras</strong> (histórico ignorado, R$ 0,00 — campo livre), <strong>Acordos de Aluguel</strong> (histórico ignorado; só entram os lançamentos de ${ano} do FCX › Saídas) e <strong>Aluguéis</strong> (Contratos de Locação ativos + reajuste na data-base; sem contrato, repete o último aluguel pago). Lançamentos futuros (Previsto/Efetivo de ${ano}) atualizam o orçamento sozinhos; o que você digitar fica travado.</div></div></div>
+    <div class="grid-3" style="margin-bottom:10px;">
+      <div class="field"><label>% IPCA / reajuste padrão</label><input type="text" inputmode="decimal" value="${fcxEsc152(f.ipca)}" oninput="orc154Form('ipca',this.value)" placeholder="0"><div class="hint">Aplicado à base de ${ORC154.ANO_BASE} e aos contratos de índice (IPCA, IGP-M, INPC…). Padrão 0%.</div></div>
+      <div class="field"><label>Meses incompletos de ${ORC154.ANO_BASE}</label><select onchange="orc154Form('parciais',this.value)">${opt('media', 'Tratar como sem movimento (média mensal)', f.parciais)}${opt('replicar', 'Replicar como estão', f.parciais)}</select><div class="hint">Mês com volume abaixo de 40% da mediana (carga parcial do ERP).</div></div>
+      <div class="field"><label>Compromisso futuro do FCX</label><select onchange="orc154Form('piso',this.value)">${opt('0', 'Substitui a projeção da célula', f.piso)}${opt('1', 'Vale o maior (projeção × compromisso)', f.piso)}</select><div class="hint">Vale para células não travadas.</div></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:12px;text-transform:none;letter-spacing:normal;font-weight:500;"><input type="checkbox" ${f.obrasRef ? 'checked' : ''} onchange="orc154Form('obrasRef',this.checked)"> Tratar “Obras e Reformas” (4.26.08) como gasto recorrente: usar o histórico de ${ORC154.ANO_BASE} (por padrão entra na regra de Obras, R$ 0,00)</label>
+    <div class="row-flex" style="gap:10px;"><button class="btn" ${state._orc154Ocupado ? 'disabled' : ''} onclick="orc154Gerar()">${ativo ? 'Gerar / Atualizar Projeção '+ano : 'Gerar / Atualizar Projeção '+ano}</button>${ativo ? '<span class="hint">Atualizar mantém tudo o que você editou (células travadas) e reaplica os lançamentos futuros do FCX.</span>' : '<span class="hint">Nada muda no orçamento até você gerar.</span>'}</div>
+    ${state._orc154Msg ? `<div class="hint" style="margin-top:10px;font-weight:600;color:var(--brand);">${fcxEsc152(state._orc154Msg)}</div>` : ''}
+  </div>`;
+  if(!ativo) return form;
+  const todas = ORC154.linhasGrade(state.orcamento, ano, {}, meta), rs = ORC154.resumoGrade(state.orcamento, ano);
+  const rows = ORC154.linhasGrade(state.orcamento, ano, { centro:g.centro, conta:g.conta, origem:g.origem }, meta);
+  const centros = [...new Set(todas.map(r=>r.centro))].sort(), contas = [...new Set(todas.map(r=>r.conta))].sort();
+  const paginas = Math.max(1, Math.ceil(rows.length / ORC154_PAG)); if(g.pag > paginas - 1) g.pag = paginas - 1;
+  const vis = rows.slice(g.pag * ORC154_PAG, (g.pag + 1) * ORC154_PAG), tot = Array(12).fill(0);
+  rows.forEach(r=>r.meses.forEach((c, i)=>{ tot[i] += c ? c.v : 0; }));
+  const sel = (id, rot, lista, cur, fn)=>`<div class="field" style="margin:0;min-width:200px;flex:1;"><label>${rot}</label><select onchange="${fn}(this.value)">${['<option value="">Todos</option>'].concat(lista.map(x=>`<option value="${fcxEsc152(x[0])}" ${cur === x[0] ? 'selected' : ''}>${fcxEsc152(x[1])}</option>`)).join('')}</select></div>`;
+  const origens = [['base2026', R.base2026], ['contrato', R.contrato], ['fcx', R.fcx], ['manual', R.manual], ['regra', R.regra]];
+  const chips = origens.map(([k, rot])=>`<div class="o154-chip o154-${k}"><b>${rot}</b><span id="o154sO_${k}">${rs.porOrigem[k].n.toLocaleString('pt-BR')} · ${BRL(rs.porOrigem[k].v)}</span></div>`).join('');
+  const avisos = (meta.avisos || []).map(a=>`<li>${fcxEsc152(a)}</li>`).join('');
+  const pend = state._orc154Pend ? `<div class="o154-pend no-print">Aplicar <strong>${state._orc154Pend.pct >= 0 ? '+' : ''}${String(state._orc154Pend.pct).replace('.', ',')}%</strong> em <strong>${ORC154.MES3[state._orc154Pend.m - 1]}/${ano}</strong> nas <strong>${state._orc154Pend.n.toLocaleString('pt-BR')}</strong> linha(s) do filtro atual? As células ajustadas ficam travadas. <button class="btn small" onclick="orc154ConfirmarColuna()">Confirmar</button> <button class="btn small secondary" onclick="orc154CancelarColuna()">Cancelar</button></div>` : '';
+  const addConta = state.config.accounts.map(a=>`<option value="${fcxEsc152(a)}" ${g.novaConta === a ? 'selected' : ''}>${fcxEsc152(a)}</option>`).join(''), addCentro = ['<option value="">(sem centro específico)</option>'].concat(state.config.costCenters.map(c=>`<option value="${fcxEsc152(c)}" ${g.novoCentro === c ? 'selected' : ''}>${fcxEsc152(c)}</option>`)).join('');
+  const head = ORC154.MES3.map((m, i)=>`<th class="o154-mh">${m}/${String(ano).slice(2)}<div class="o154-pc"><input id="o154pc${i + 1}" type="text" inputmode="decimal" placeholder="±%" size="3"><button title="Aplicar % na coluna (linhas do filtro)" onclick="orc154PctColuna(${i + 1})">OK</button></div></th>`).join('');
+  const grade = `<div class="panel" id="orc154Grade">
+    <div class="row-flex" style="margin-bottom:10px;"><div><h2 style="margin-bottom:2px;">Grade editável ${ano}</h2><div class="desc" style="margin:0;">Digite direto na célula (R$) ou use o ajuste rápido em % por linha/coluna. Célula editada fica <strong>travada</strong>: importações e lançamentos futuros não a sobrescrevem; “Resetar linha” devolve a linha ao valor sugerido.</div></div></div>
+    <div class="grid-3" style="margin-bottom:10px;"><div class="stat"><div class="lbl">Orçado ${ano} (total anual)</div><div class="val" id="o154sTotal">${BRL(rs.total)}</div></div><div class="stat"><div class="lbl">Linhas (Conta × Centro)</div><div class="val">${rs.linhas.toLocaleString('pt-BR')}</div></div><div class="stat"><div class="lbl">Gerado em</div><div class="val" style="font-size:15px;">${meta.geradoEm ? fmtDate(meta.geradoEm.slice(0, 10))+' '+meta.geradoEm.slice(11, 16)+' UTC' : '—'}</div></div></div>
+    <div class="o154-chips">${chips}</div>
+    ${avisos ? `<details class="o154-av" ${(meta.avisos || []).length <= 3 ? 'open' : ''}><summary>${(meta.avisos || []).length} aviso(s) da geração</summary><ul>${avisos}</ul></details>` : ''}
+    <div class="row-flex no-print" style="gap:10px;margin:12px 0;align-items:flex-end;">
+      ${sel('fc', 'Centro de Custo', centros.map(x=>[x, x || '(sem centro)']), g.centro, 'orc154FiltroCentro')}
+      ${sel('fa', 'Conta Contábil', contas.map(x=>[x, x]), g.conta, 'orc154FiltroConta')}
+      ${sel('fo', 'Origem', origens.map(([k, rot])=>[k, rot]), g.origem, 'orc154FiltroOrigem')}
+    </div>
+    ${pend}
+    <div class="o154-scroll"><table class="o154-tb"><thead><tr><th class="o154-s1">Conta Contábil</th><th class="o154-s2">Centro de Custo</th>${head}<th style="text-align:right;">Total ${ano}</th><th>Linha</th></tr></thead>
+    <tbody>${vis.map(orc154LinhaHtml).join('') || '<tr><td colspan="16" class="empty">Nenhuma linha neste filtro.</td></tr>'}</tbody>
+    <tfoot><tr><td class="o154-s1"><strong>Total do filtro (${rows.length.toLocaleString('pt-BR')} linhas)</strong></td><td class="o154-s2"></td>${tot.map((v, i)=>`<td class="num" id="o154f${i + 1}">${BRL(v)}</td>`).join('')}<td class="num" id="o154ft"><strong>${BRL(tot.reduce((a, b)=>a + b, 0))}</strong></td><td></td></tr></tfoot></table></div>
+    <div class="row-flex no-print" style="margin-top:10px;"><span class="hint">Página ${g.pag + 1} de ${paginas} · ${ORC154_PAG} linhas por página</span><div style="display:flex;gap:8px;"><button class="btn small secondary" ${g.pag <= 0 ? 'disabled' : ''} onclick="orc154Pag(-1)">← anterior</button><button class="btn small secondary" ${g.pag >= paginas - 1 ? 'disabled' : ''} onclick="orc154Pag(1)">próxima →</button></div></div>
+    <div class="o154-leg no-print"><b>Legenda:</b> ${origens.map(([k, rot])=>`<span class="o154-chip o154-${k}">${rot}</span>`).join(' ')}</div>
+    <div class="grid-3 no-print" style="margin-top:14px;align-items:end;"><div class="field"><label>Nova linha · conta contábil</label><select onchange="orc154NovaForm('novaConta',this.value)"><option value="">Selecione…</option>${addConta}</select></div><div class="field"><label>Nova linha · centro de custo</label><select onchange="orc154NovaForm('novoCentro',this.value)">${addCentro}</select></div><div class="field"><button class="btn secondary" onclick="orc154AddLinha()">+ adicionar linha na grade</button></div></div>
+  </div>`;
+  return form + grade;
+}
+Object.assign(window, { orc154FiltroCentro:v=>orc154Filtro('centro', v), orc154FiltroConta:v=>orc154Filtro('conta', v), orc154FiltroOrigem:v=>orc154Filtro('origem', v) });
+/** atalho na tela Consulta › Orçamento de Caixa */
+function renderOrc154Atalho(){
+  const ativo = orc154Ativo(), ano = orc154Ano();
+  let linha = 'Projete o orçamento de '+ORC154.ANO_ALVO+' a partir do Realizado de '+ORC154.ANO_BASE+', com as regras de Obras, Acordos de Aluguel e Contratos de Locação.';
+  if(ativo){ const rs = ORC154.resumoGrade(state.orcamento, ano); linha = 'Projeção '+ano+' ativa: '+rs.linhas.toLocaleString('pt-BR')+' linhas · orçado '+BRL(rs.total)+(state.orc154.geradoEm ? ' · gerada em '+fmtDate(state.orc154.geradoEm.slice(0, 10)) : '')+'. Lançamentos futuros do FCX atualizam sozinhos.'; }
+  return `<div class="panel no-print" id="orc154Atalho"><div class="row-flex"><div><h2 style="margin-bottom:2px;">Orçamento ${ORC154.ANO_ALVO} · Gerador inteligente</h2><div class="desc" style="margin:0;">${fcxEsc152(linha)}</div></div><button class="btn" onclick="orc154Abrir()">Gerar / Atualizar Projeção ${ORC154.ANO_ALVO}</button></div></div>`;
+}
+/* ORC154UI:FIM */
+
 function renderTabOrcamento(){
   const mk = state._orcMonth;
   const orcMonth = ensureOrcMonth(mk);
-  const keys = Object.keys(orcMonth);
+  const keysAll = Object.keys(orcMonth), tem154 = ORC154.temP154(orcMonth), keys = tem154 && keysAll.length>300 ? keysAll.slice().sort().slice(0,300) : keysAll; // v15.4: mês com projeção tem ~1.700 linhas: aqui só as 300 primeiras (a grade do Gerador mostra tudo, com filtros)
   const acctOptions = state.config.accounts.map(a=>`<option value="${a}" ${state._orcForm.conta===a?'selected':''}>${a}</option>`).join('');
   const centroOptions = ['<option value="">(sem centro específico)</option>'].concat(state.config.costCenters.map(c=>`<option value="${c}" ${state._orcForm.centro===c?'selected':''}>${c}</option>`)).join('');
 
   const rows = keys.sort().map(k=>{
-    const e = orcMonth[k];
+    const e = orcMonth[k], kd = ORC154.dividir(k), conta = e.conta!=null ? e.conta : kd.conta, centro = e.centro!=null ? e.centro : kd.centro, p154 = e.p154;
     const efetivo = orcamentoEfetivo(e);
     return `<tr>
-      <td>${e.conta}</td>
-      <td style="color:var(--ink-soft);font-size:12.5px;">${e.centro||'—'}</td>
-      <td class="num">${BRL(e.importado)}</td>
-      <td><input type="number" step="0.01" value="${e.manual||''}" oninput="updateOrcManual('${mk}','${e.conta.replace(/'/g,"\\'")}','${(e.centro||'').replace(/'/g,"\\'")}',this.value)" style="max-width:130px;"></td>
+      <td>${conta}</td>
+      <td style="color:var(--ink-soft);font-size:12.5px;">${centro||'—'}</td>
+      <td class="num">${p154 ? `<span class="o154-chip o154-${ORC154.origemP(p154)}">${ORC154.ROTULO[ORC154.origemP(p154)]}</span>` : BRL(e.importado)}</td>
+      <td><input type="number" step="0.01" value="${p154 ? (p154.v||'') : (e.manual||'')}" oninput="updateOrcManual('${mk}','${conta.replace(/'/g,"\\'")}','${(centro||'').replace(/'/g,"\\'")}',this.value)" style="max-width:130px;"></td>
       <td class="num" style="font-weight:600;color:var(--brand)">${BRL(efetivo)}</td>
       <td><button class="btn danger" onclick="removeOrcLinha('${mk}','${k.replace(/'/g,"\\'")}')">Remover</button></td>
     </tr>`;
   }).join('');
 
   return `
+  ${renderOrc154Panel()}
   <div class="panel">
     <h2>Importar orçamento em massa</h2>
     <p class="desc">Suba uma planilha (.xlsx ou .csv) com as colunas: Mês, Conta Contábil, Centro de Custo (opcional) e Valor Orçado. Pode conter vários meses de uma vez.</p>
@@ -3033,6 +3682,7 @@ function renderTabOrcamento(){
       <div class="field" style="display:flex;align-items:flex-end;"><button class="btn" onclick="addOrcLinha()">+ nova linha de orçamento</button></div>
     </div>
 
+    ${tem154 && keysAll.length>keys.length ? `<div class="hint" style="margin-bottom:8px;">Este mês tem ${keysAll.length.toLocaleString('pt-BR')} linhas de projeção: mostrando as ${keys.length} primeiras. Use a <strong>Grade editável</strong> acima para filtrar e editar todas.</div>` : ''}
     ${keys.length? `<div class="scroll-table"><table><thead><tr>
       <th>Conta Contábil</th><th>Centro de Custo</th><th style="text-align:right;">Importado</th><th>Manual</th><th style="text-align:right;">Valor efetivo (maior)</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">Nenhum orçamento lançado para este mês ainda.</div>'}
@@ -3055,6 +3705,7 @@ function exportarBackup(){
     monthParams: state.monthParams,
     saidas: state.saidas,
     orcamento: state.orcamento,
+    orc154: state.orc154||null, // v15.4
   };
   const blob = new Blob([JSON.stringify(backup, null, 2)], {type:'application/json'});
   const url = URL.createObjectURL(blob);
@@ -3088,8 +3739,9 @@ function importarBackupFile(input){
       if(backup.monthParams) state.monthParams = backup.monthParams;
       if(backup.saidas) state.saidas = backup.saidas;
       if(backup.orcamento) state.orcamento = backup.orcamento;
+      if(backup.orc154) state.orc154 = backup.orc154; // v15.4
       if(fcxV1399()){
-        const BL99 = [['config','Configurações'],['salesHistory','Vendas diárias'],['monthMeta','Meses com meta'],['weightsByMonth','Meses com pesos'],['weeksByMonth','Meses com semanas'],['recebivelDiario','Dias de Recebível Diário'],['recebiveisCredsystem','Recebíveis Credsystem'],['prestacaoModalidadePct','Dias com prestação por modalidade'],['monthParams','Meses com parâmetros'],['saidas','Lançamentos de saída'],['orcamento','Meses com orçamento']];
+        const BL99 = [['config','Configurações'],['salesHistory','Vendas diárias'],['monthMeta','Meses com meta'],['weightsByMonth','Meses com pesos'],['weeksByMonth','Meses com semanas'],['recebivelDiario','Dias de Recebível Diário'],['recebiveisCredsystem','Recebíveis Credsystem'],['prestacaoModalidadePct','Dias com prestação por modalidade'],['monthParams','Meses com parâmetros'],['saidas','Lançamentos de saída'],['orcamento','Meses com orçamento'],['orc154','Projeção 2027 (parâmetros e notas)']];
         const nBl = v=>Array.isArray(v) ? v.length : (v && typeof v==='object') ? Object.keys(v).length : 0;
         const campos99 = BL99.filter(([k])=>backup[k]).map(([k,r])=>[r, k==='config' ? 'restaurado' : String(nBl(backup[k]))]), tot = BL99.reduce((a,[k])=>a+(backup[k] && k!=='config' ? nBl(backup[k]) : 0),0);
         const desc99 = Object.keys(backup).filter(k=>!BL99.some(([x])=>x===k) && !/^(geradoEm|versao|version|app|exportadoEm)$/i.test(k)).map(k=>({tipo:'ignorada', item:'Bloco "'+k+'"', motivo:'não faz parte do FCX desta versão: ignorado'}));
@@ -3253,6 +3905,8 @@ window.FCXAPI = {
   /* Módulo 2 · Motor de Aluguel */
   vendasPrevistas: mk => Number((state.monthMeta[mk] || {}).metaComercial) || 0,   // meta comercial (vendas brutas) do mês
   contas: () => state.config.accounts.slice(),
+  /** v15.4 · orçado do mês por conta contábil, vindo do Gerador de Orçamento 2027 (null se o mês não tem projeção) — alimenta o "previsto" da DFC */
+  orcamento154: mes => (orc154Ativo() ? ORC154.porContaMes(state.orcamento, mes, { excluir:[CONTA_REPASSE] }) : null),
   contasUsadas: () => fcxContasUsadas(), // v13.86: para a importação no Módulo Contábil
   centros: () => state.config.costCenters.slice(),
   /** Grava/atualiza/remove linhas de saída vindas do Painel (ids fixos) e salva; devolve quantas mudaram. */
@@ -3267,7 +3921,7 @@ window.FCXAPI = {
       const novo = {...state.saidas[i], ...s};
       if(JSON.stringify(novo) !== JSON.stringify(state.saidas[i])){ state.saidas[i] = novo; n++; }
     });
-    if(n){ scheduleAutosave(); if(state.loaded) render(); }
+    if(n){ orc154AposSaidas(); scheduleAutosave(); if(state.loaded) render(); } // v15.4: orçamento 2027 acompanha as Saídas
     return n;
   },
 };

@@ -1,6 +1,6 @@
 # Painel de Gestão Esposende · Netlify + Netlify Database (Postgres)
 
-Versão v14.9 (código interno v14.19.2 · recurso `gestao_v1419`); o selo atual do painel é **v15.2.2** (correção definitiva de FCX › Saídas: o leitor dos dois ERPs roda sem flag em todos os ambientes; a v15.2 trouxe economia de créditos do Netlify, fonte única de pagamentos em FCX › Saídas e desdobramento CNAB blindado, recurso `gestao_v152`; a v15.1 — hotfix de desempenho da Conciliação de Cartões, `gestao_v151` — vem logo depois na lista de versões abaixo). O painel roda no Netlify com um banco **Postgres gerenciado (Netlify Database)** e as rotas da API em
+Versão v14.9 (código interno v14.19.2 · recurso `gestao_v1419`); o selo atual do painel é **v15.4** (Gerador Inteligente de Orçamento de Caixa 2027 no FCX — sugestão a partir do Realizado 2026, regras de Obras, Acordos de Aluguel e Contratos de Locação, atualização automática pelos compromissos futuros e grade editável que alimenta o Orçado × Realizado e a DFC; só front-end e testes, `netlify/` inalterado; antes, a v15.3 — repasses da Credsystem — `388-CREDSYSTEM A PAGAR (REPASSE)` — e códigos legados do ERP corretamente abatidos e classificados na DFC, sem mexer em nenhum total do banco; a v15.2.2 corrigiu definitivamente FCX › Saídas: o leitor dos dois ERPs roda sem flag em todos os ambientes; a v15.2 trouxe economia de créditos do Netlify, fonte única de pagamentos em FCX › Saídas e desdobramento CNAB blindado, recurso `gestao_v152`; a v15.1 — hotfix de desempenho da Conciliação de Cartões, `gestao_v151` — vem logo depois na lista de versões abaixo). O painel roda no Netlify com um banco **Postgres gerenciado (Netlify Database)** e as rotas da API em
 **Netlify Functions**. Os dados ficam no servidor: valem em qualquer computador e são sincronizados entre quem está usando.
 
 ## Como funciona
@@ -1158,6 +1158,100 @@ Arquivos novos: `netlify/lib/arvore-rh.mjs` (árvore do organograma, salários l
 - Ajustados por causa desta versão: `tests/teste-economia-netlify-1410.mjs` (contagem de botões da v14.12 e hash do `mudancas.mjs`) e `tests/teste-lote1-1411.mjs` (o CSS do Lote 1 termina onde começa o do Lote 2).
 - Verificado também fora do ZIP, no Chromium com o servidor local e o Postgres (**26 verificações**): recurso desligado e ligado e de novo desligado; ficha, modal de férias (calendário, CLT em tempo real, prévia de R$ 1.866,67 e de R$ 4.700,00), pedido roteado ao Gerente Financeiro sem "Gestor direto", decisão pelo gestor de topo, salário por árvore (200 e 403 reais), ClickBus, resumo de WhatsApp e câmera da prestação. **A leitura por IA, a API do Banco Central e a rede foram simuladas ou ficaram de fora**, e a importação de um OFX real pela tela não foi exercitada no navegador (o cruzamento foi testado sobre o código real em Node).
 
+
+## v15.4 · Gerador Inteligente de Orçamento de Caixa 2027 dentro do FCX (Gerenciar dados › Orçamento de Caixa); selo **v15.4**
+
+**O que entrega.** Um motor de sugestão que lê o **Realizado (Pago) de 2026** de FCX › Saídas (`esp2:saidas`, só `tipo = pago`) e monta o orçamento de 2027 **linha a linha (Conta Contábil × Centro de Custo × mês)**, mais uma grade livre para editar tudo. Nada muda no orçamento até alguém apertar **"Gerar / Atualizar Projeção 2027"**; quem nunca gerar continua com o Orçamento de Caixa exatamente como na v15.3.
+
+**Sem recurso novo e sem mexer em servidor.** O `netlify/` fica idêntico ao da v15.3 (nenhuma migração, nenhuma variável de ambiente). Mudam `public/fcx.html` (motor `ORC154` + tela) e `public/index.html` (selo, ponte de Contratos de Locação, alimentação da DFC e a chave `esp2:orcamento` na lista de compactação da v15.2). A DFC e o Orçamento de Caixa (Orçado × Realizado) leem a base oficial; a correção da DFC / Repasse Credsystem 388 da v15.3 segue **100% intacta** (teste dedicado na regressão).
+
+### As 5 regras do pedido
+
+1. **Motor de Sugestão 2027.** Botão **Gerar / Atualizar Projeção 2027** em Gerenciar dados › Orçamento de Caixa (e atalho na tela de consulta). **Índice geral editável** (padrão **0%**) aplicado à base e aos contratos de índice (IPCA, IGP-M, INPC…). Cada linha repete a **sazonalidade de 2026** do próprio mês; **mês sem movimento em 2026 usa a média mensal 2026 da linha**. Os dois ERPs entram numa chave única (Centro por número de loja, Conta por código), então "001" e "01" ou o mesmo item com nomes diferentes nos dois ERPs viram **uma** linha.
+2. **Regras especiais.** **Obras** (itens 475 e 483, conta `7.20.05` e qualquer conta/item "OBRA"): histórico **ignorado**, R$ 0,00 por mês, campo livre para digitar. **Acordos de Aluguel** (item 419, conta `4.10.16`): histórico **ignorado**; só entram os lançamentos de 2027 que existirem em FCX › Saídas. **Aluguéis** (itens 468, 469 e 337 e as contas de aluguel): valor vem dos **Contratos de Locação ativos** (`valor_atual` + motor de reajuste por índice/aniversário, início e vencimento do contrato), alocado na conta de aluguel principal da loja; loja **sem contrato ativo** repete o **último aluguel pago em 2026** e a linha leva o selo **"sem contrato ativo"**.
+3. **Atualização automática.** Toda gravação de Saídas (importação, "Lançar saída manual", remoção, sincronização do Painel) reaplica os **compromissos futuros (Previsto/Efetivo com vencimento em 2027)** nas células certas, **sem tocar nas células editadas à mão (travadas)**. Cada célula mostra a origem: `[Base 2026]`, `[Contrato + Reajuste]`, `[Compromisso Futuro FCX]`, `[Editado Manualmente]` (e `[Regra automática]` para Obras/Acordos). Por padrão o compromisso **substitui** a projeção da célula; há a opção **"Vale o maior"**. Se a gravação das Saídas falhar e voltar atrás, o orçamento volta junto.
+4. **Grade livre.** Conta × Centro × Jan–Dez/2027 + **Total Anual**, com filtros por **Centro**, **Conta** e **Origem**, edição direta da célula, **ajuste rápido em %** por linha e por coluna (só linhas do filtro; pede confirmação; só mexe em célula com valor), **"Resetar linha"** (volta ao valor sugerido e destrava) e **"Adicionar linha"**. Fica na **base oficial do FCX** (`esp2:orcamento` = células `{p154:{v,b,o,f,t}}`; `esp2:orc154` = parâmetros, nomes e notas) e alimenta o **Orçamento de Caixa (Orçado × Realizado)** e a **DFC (Realizado × Previsto)**: nos meses com orçamento, as saídas `conta:` do FCX são substituídas pelo orçado por categoria (as `prestacao_repasse:` ficam) e o orçado é distribuído pelos dias úteis, rotulado "(orçado)".
+5. **Validação e entrega única.** Teste `tests/teste-orcamento-2027-154.mjs` (cenários a–e do pedido e mais), dois testes de navegador do FCX/Painel e um teste com os **arquivos reais** (veja "Prova" abaixo), regressão completa, selo `v15.4`, Artifact republicado no **mesmo link**, pacote `painel_netlify_v154_completo.zip` e `painel_v154.html`.
+
+### Como usar
+
+Gerenciar dados › **Orçamento de Caixa** → ajuste o índice (ou deixe 0%) → **Gerar / Atualizar Projeção 2027**. A grade aparece abaixo; digite direto numa célula, ou use o **±%** da linha/coluna. **Atualizar** mantém tudo o que foi editado (células travadas) e reaplica Contratos e compromissos futuros. Os avisos da geração (meses sem movimento ou incompletos, lojas sem contrato, contratos sem loja) ficam num quadro dobrável acima da grade.
+
+### Prova com os arquivos reais (`01-JANEIRO.26.xlsx` + `CTGP_Sállamos.xlsx`, **18.615 títulos pagos**)
+
+Rodado no navegador real (Chromium) com o painel, o servidor local e o Postgres, importando os dois arquivos em FCX › Saídas e apertando o botão:
+
+| Conferência | Resultado |
+|---|---|
+| Títulos pagos gravados no Postgres | **18.615** (2.874 do ERP Legado + 15.741 do ERP Sállamos) |
+| Geração | **0,6 a 0,9 s**; **1.533 linhas** Conta × Centro × 12 meses = 18.396 células |
+| Realizado 2026 por mês lido pelo motor × gabarito somado direto do Postgres | **iguais, ao centavo**; meses com movimento: jan e mai–nov; **mai e nov tratados como incompletos** (menos de 40% da mediana) |
+| Classes | **35** linhas de Obras e **19** de Acordos de Aluguel em R$ 0,00; **106** de aluguel sem contrato com o último valor pago; 1.373 normais |
+| Tamanho gravado do orçamento | JSON de 1.581 KB → **230 KB em 3 fatias** (compactado, igual às Saídas); editar **uma** célula regrava as 3 fatias (sem a compactação seriam 21 fatias, 1,6 MB, a cada edição) |
+| Lançamento futuro sobre a base real (Previsto 09/10/2027, R$ 4.242,42) | entra na célula certa, no banco, sem mexer na edição manual de jan (R$ 123.456,78 travada) |
+| Navegador novo lendo tudo do Postgres | grade volta ativa em ~0,7 s com a edição travada |
+
+### Premissas assumidas (decisões a confirmar)
+
+1. **"Item Contábil" = Conta Contábil.** A linha do orçamento é Conta Contábil × Centro; os códigos de Item do ERP (475, 483, 419, 468, 469, 337) só servem para **classificar** a regra (Obras / Acordos / Aluguel), em conjunto com as contas `7.20.05`, `4.10.16` e as de aluguel (`4.10.02`, `4.10.06`, `4.10.07`, `4.10.07.01`, `4.10.15`, `7.20.06`). A caixa **"Tratar Obras e Reformas (4.26.08) como gasto recorrente"** existe porque essa conta tem nome de obra mas pode ser recorrente; por padrão ela segue a regra de Obras.
+2. **Mês incompleto.** Mês de 2026 com volume abaixo de **40% da mediana** (com ao menos 3 meses carregados) é carga parcial do ERP: por padrão é tratado como **sem movimento** (usa a média mensal 2026 da linha); há a opção "Replicar como estão". Nos arquivos reais: jan e mai–nov com movimento (mai e nov incompletos); fev–abr e dez sem movimento.
+3. **Contrato × linha.** O valor do contrato vai para a **conta de aluguel principal da loja** (a de maior valor pago em 2026 entre as contas de aluguel principais; sem histórico, a conta padrão do tipo da loja, com aviso). As demais contas de aluguel da mesma loja ficam em R$ 0,00 com nota. Contrato com vencimento antes do fim de 2027 **mantém o valor** (renovação presumida); reajuste de ciclo de 2026 ainda pendente fica a cargo do painel de Contratos.
+4. **Repasse à Credsystem (388 / `7.01.05`) fica fora** da base de projeção (não é despesa operacional; segue em Repasses de Terceiros na DFC).
+5. **Compromisso futuro substitui a projeção da célula** (opção "Vale o maior" disponível). Linhas do Motor de Aluguel (`mtr-alg-`) são projeção do sistema, **não** compromisso.
+6. **DFC 2027** usa o orçado do mês espalhado pelos dias úteis; sem orçamento no mês, a DFC se comporta como na v15.3.
+7. **A ponte com Contratos de Locação exige a permissão `lojas.contratos.ver`** e que a lista de contratos já tenha carregado; se não, o motor avisa e usa o último aluguel pago.
+8. **A importação genérica de Excel/CSV continua recusando planilhas com cabeçalho de ERP** (regra da v15.2.2, não alterada): lançamentos de 2027 entram por "Lançar saída manual" ou pela sincronização do Painel.
+9. **A compactação do orçamento (gzip, `z1:`) segue a mesma chave de recurso das Saídas (`gestao_v152`)**; com o recurso desligado o orçamento é gravado em texto, como antes (funciona, só regrava mais fatias por edição). A leitura descompacta sempre.
+10. Testes antigos foram ajustados **só onde a v15.4 muda de propósito**: impressão digital do `fcx.html` (prefixo md5 `5a483bab…`), selo "v15.3" → "v15.4", exceções autorizadas no `fcx.html`, contagem de gravações do `persistAll` (+1: `esp2:orc154`) e dois hashes de funções de importação do `teste-baixas-erp-layouts-1417`.
+
+### Testes
+
+- `tests/teste-orcamento-2027-154.mjs` (**novo**) — cenários **(a)** Obras R$ 0,00; **(b)** Acordos só com lançamentos de 2027; **(c)** aluguel por contrato + reajuste, e sem contrato com o selo; **(d)** compromissos futuros e travas manuais; **(e)** edição direta e persistência/idempotência; mais grade, filtros, resumo, Orçado × Realizado, alimentação da DFC, ponte de contratos e a seção com os arquivos reais (`ARQUIVOS_REAIS=<pasta>`; sem eles se declara pulada). Inclui a **Regra de Ouro** (md5 dos dois arquivos contábeis).
+- `tests/e2e-orcamento-2027-154.cjs` (**novo**, Chromium, `fcx.html` avulso), `tests/e2e-orcamento-painel-154.cjs` (**novo**, painel + servidor local + Postgres, com contrato de locação real e lançamentos pelo formulário) e `tests/e2e-orcamento-real-154.cjs` (**novo**, os dois arquivos reais de 2026 de ponta a ponta; precisa de `ARQUIVOS_REAIS`).
+- Regressão completa: as suítes `tests/teste-*.mjs` e os 4 testes de navegador antigos continuam com o mesmo resultado da v15.3 (incluindo `teste-dfc-repasse-credsystem-153`).
+- Pacote entregue como `painel_netlify_v154_completo.zip` e painel avulso `painel_v154.html`. A Regra de Ouro segue intacta: `contabilidade.html` (md5 `a41642fb…`) e `contabilidade_v1391.html` (md5 `ea73d20b…`) byte a byte; `netlify/` idêntico ao da v15.3.
+
+## v15.3 · Repasses da Credsystem (388) e códigos legados do ERP corretamente abatidos e classificados na DFC; selo **v15.3**
+
+**O problema.** Com `01-JANEIRO.26.xlsx` (aba `PGTO.JANEIRO26`), os **32 títulos pagos de `388-CREDSYSTEM A PAGAR (REPASSE)` somam R$ 7.522.061,06** (forma `5-BL Boletos`, conta `070-ESPOSENDE -SANTANDER`), mas a DFC só reclassificava para "Repasse à Credsystem" os que vinham dentro de um **lote CNAB**: o resto, pago como **boleto/pagamento avulso** no extrato (`PAGAMENTO DE BOLETO`, `LIQUIDACAO`…), continuava em **Pagamento a fornecedores** (regra `r-fornec`). Além disso, vários códigos legados do ERP ficavam "pendentes" no quadro de Itens do ERP.
+
+**Sem recurso novo e sem mexer em servidor.** A v15.3 só altera `public/index.html` (o `fcx.html` e `netlify/` ficam idênticos aos da v15.2.2) e **roda sobre a `gestao_v152`** (mesma flag; com ela desligada nada muda). Há uma chave de configuração, `dfc_cnab17.avulsos` (padrão **ligada**), para voltar ao comportamento da v15.2.2 se precisar.
+
+### As 4 correções
+
+1. **Dicionário nativo de itens do ERP (`PAGTO17.ITENS_PADRAO`, 89 entradas) cobre todos os códigos legados, com zero pendência.** `388 → Repasse à Credsystem`; `468, 469, 337, 419 → Aluguel/ocupação`; `187, 189, 209, 195, 191, 197, 205, 384, 192, 196, 188, 325, 446, 445, 460, 405, 509 → Pessoal`; `433, 318, 439, 436, 397, 125 → Impostos`; `210, 444, 474, 119, 290 → Energia/água/telecom`; `217, 248, 226, 227, 221, 215, 250, 224, 216, 485 → Marketing`; `475, 376, 375, 483, 377, 320 → Obras/Investimentos`; `012, 415 → Transferências/Partes Relacionadas`. Nenhuma entrada é "genérica". Um código **fora** do dicionário não fica mais pendente: ele é **inferido** pelo nome do item (palavras-chave: aluguel, salário, imposto, energia, publicidade, obra…), marcado `inferido` + `revisar` e, sem pista nenhuma, cai em Pagamento a fornecedores. Só fica pendente quem não tem **conta contábil** nenhuma.
+2. **Abatimento obrigatório do 388 (e das demais categorias operacionais) também nos boletos e pagamentos avulsos**, automático ao carregar o mês e ao apertar **Recalcular Desdobramento CNAB**. O débito do OFX que está em Pagamento a fornecedores / Outros pagamentos (sem categoria manual nem contraparte) é casado com os títulos pagos na **mesma conta bancária**, na mesma data (**±1 dia útil**, configurável) e com valor **±R$ 0,05**, de quatro formas, nesta ordem: (a) **por nome** (a contraparte do OFX já bate com o título); (b) **1 para 1** (um título do mesmo valor); (c) **grupo** (o débito é a soma de 2 a 6 títulos de uma só categoria); (d) **dia inteiro** (os débitos que sobraram na conta/dia somam exatamente os títulos de uma só categoria — o banco quebrou o lote). **Ambiguidade (mais de uma categoria fecha a conta) = nada é feito.** O débito casado é reclassificado **por inteiro** (a diferença de até R$ 0,05 é absorvida), então a categoria vale exatamente o que saiu do banco. Os lotes CNAB seguem como na v15.2.2 (só a parte do 388 muda de categoria). Na DFC aparece o bloco **"Repasses de Terceiros / Não Operacional"** com a nota e o fechamento "(loja + repasses)"; na tela de desdobramento há o contador de avulsos, a prova e a lista dos reclassificados.
+3. **Invariante matemático.** Σ(categorias da DFC, depois da reclassificação) **=** Σ(lançamentos do OFX) **ao centavo**; **Total de Saídas do Banco**, **Saldo Final** e **Caixa por atividade** não mudam. Repasses saem do grupo operacional só como **sub-bloco** (o grupo `OPERACIONAL` e as travas da v15.2 continuam iguais; o Resumo Executivo não muda).
+4. **Selo `v15.3`** (`Recursos.BUILD`), Artifact republicado no mesmo link, pacote `painel_netlify_v153_completo.zip` e `painel_v153.html`.
+
+### Prova com o arquivo real (`01-JANEIRO.26.xlsx`)
+
+| Conferência | Resultado |
+|---|---|
+| Títulos pagos do `388` (gabarito lido das linhas brutas do Excel) | **32 · R$ 7.522.061,06** |
+| Códigos de Item do arquivo | **85**, **0 sem vínculo** (pendentes = 0); `012` e `415` marcados "revisar" |
+| Repasse à Credsystem na DFC (extrato **sintético**) antes → depois | R$ 1.805.956,24 → **R$ 7.522.061,08** |
+| Pagamento a fornecedores antes → depois | R$ 8.698.011,24 → R$ 2.974.128,63 |
+| Débitos avulsos reclassificados | **23** (19 um-para-um · 1 grupo · 2 dia inteiro · 1 por nome) = R$ 5.736.228,28 (Repasse R$ 5.716.104,84 · Ocupação R$ 20.123,44) |
+| Σ categorias = Σ OFX; Total de Saídas e Saldo Final | idênticos antes e depois |
+
+### Premissas assumidas (decisões a confirmar)
+
+1. **O arquivo tem 85 códigos de Item (o enunciado dizia 82).** Os "39 pendentes" não aparecem no arquivo de janeiro (devem vir de outros meses ou de ajustes manuais); com o dicionário completo e a inferência, **nenhum código fica pendente**.
+2. **`405` e `460` mantêm a conta contábil 4.22**, mas a categoria da DFC passa a ser Pessoal (folha). **`012` e `415` mantêm as categorias que já tinham** (transferência e outros pagamentos): só o rótulo de grupo mudou; ficam marcados "revisar".
+3. Os nomes de categoria do enunciado são **rótulos de grupo**, mapeados para as categorias que já existem no plano da DFC (nenhuma categoria nova).
+4. **Repasse continua dentro do grupo operacional**, em sub-bloco com subtotal próprio, para não alterar o Caixa Operacional, as travas do desdobramento nem o Resumo Executivo.
+5. **Não há OFX real no pacote**: a prova usa um extrato **sintético** de jan/2026 montado com os títulos reais (3 lotes CNAB e boletos avulsos). Os "7 lançamentos / R$ 1.531.278,91" do enunciado vêm do OFX real e **não são reproduzíveis aqui**.
+6. **"Integralmente" = o débito inteiro do banco é reclassificado** nos casamentos 1:1, grupo, dia e nome; o Repasse fica igual ao que **saiu do banco**, que pode diferir dos títulos em **até R$ 0,05 por débito** (na prova sintética, três débitos têm ±R$ 0,03/0,03/0,04, daí R$ 7.522.061,08; com valores iguais o resultado é exatamente R$ 7.522.061,06 — verificado no teste). Dentro de lote CNAB só a parte do 388 muda.
+7. **Regras do casamento avulso:** só entram débitos hoje em Pagamento a fornecedores/Outros pagamentos **sem** categoria manual nem contraparte; mesma conta (nomes normalizados); tolerância de dias úteis da configuração; ambiguidade = não mexe. Débitos casados **por nome** (contraparte do OFX) passam a seguir a categoria do título em memória, sem precisar de "Cruzar". Vale para **todas** as categorias operacionais, não só o 388.
+8. A inferência de itens desconhecidos assume **Pagamento a fornecedores** quando nada indica o contrário e sempre sinaliza para revisão.
+9. Testes antigos foram ajustados **só onde a v15.3 muda de propósito**: selo "v15.2.2" → "v15.3", contagem de botões (+1 `<button>`, +2 `data-a`, +1 `btn`: o seletor "Boletos e pagamentos avulsos" e o botão da lista), dicionário sem itens genéricos (`999` inferido, `405/460` em folha, pendentes = 0).
+
+### Testes
+
+- `tests/teste-dfc-repasse-credsystem-153.mjs` (**novo, 39 verificações**) — usa os arquivos reais (`ARQUIVOS_REAIS=<pasta>`, sem eles se declara pulado): gabarito do 388 (32 · R$ 7.522.061,06); 85 códigos, pendentes = 0; cada grupo do dicionário; reclassificação por 1:1, grupo, dia e nome; decoys (outra conta, valor repetido em duas categorias, classificação manual) intocados; Σ categorias = Σ OFX; Total de Saídas e Saldo Final intactos; bloco "Repasses de Terceiros" na tela, no CSV/Excel e no PDF; `avulsos` desligado = v15.2.2; `gestao_v152` desligada = nada muda.
+- Regressão completa **verde**: as 42 suítes `tests/teste-*.mjs` (as de servidor, cada uma em banco novo com `preparar-banco.sh`; a de CNPJ com as APIs simuladas) e os 4 testes de navegador real (Chromium + servidor local + Postgres): `e2e-saidas-reais-1522` 26/26, `e2e-saidas-v152` 37/37, `e2e-estresse-v151` 14/14 e `e2e-ofx-conta-v151` 15/15.
+- Pacote entregue como `painel_netlify_v153_completo.zip` e painel avulso `painel_v153.html`. A Regra de Ouro segue intacta: `contabilidade.html` (md5 `a41642fb…`) e `contabilidade_v1391.html` (md5 `ea73d20b…`) byte a byte; `fcx.html` (md5 `145f7f37…`) e `netlify/` idênticos aos da v15.2.2.
 
 ## v15.2.2 · Correção definitiva de FCX › Saídas: o leitor unificado dos dois ERPs roda SEMPRE, sem flag, em todos os ambientes (Artifact, Homologação, Produção e Falco); selo **v15.2.2**
 

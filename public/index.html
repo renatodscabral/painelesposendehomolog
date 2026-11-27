@@ -4446,7 +4446,7 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.2.2',
+  BUILD: 'v15.4',
   codigo() { return this.maior(this.BUILD, this.atual()); },
   /** Versão efetiva de um banco: a Homologação roda tudo; Produção/Falco, a base + os recursos já liberados (config/recursos). */
   versaoDoc(doc, homolog = false) { return Object.entries(this.LISTA).filter(([k]) => homolog || doc?.[k]?.ativo).reduce((v, [, r]) => this.maior(v, r.versao), this.BASE); },
@@ -9913,7 +9913,7 @@ const DFC = {
     return { cat: { id, nome, sentido: d.sentido, grupo: d.grupo, impacto: d.impacto === 'neutra' ? 'neutra' : 'soma' } };
   },
   /** Estrutura do demonstrativo (tela, PDF, Excel e CSV) a partir de consolidar(): blocos por grupo + subtotal + variação líquida + neutras. */
-  demonstrativo(c, cfg) {
+  demonstrativo(c, cfg, opts) {
     const cats = this.categorias(cfg);
     const blocos = this.GRUPOS_CAT.map(g => {
       const doGrupo = cats.filter(x => x.grupo === g && !this.neutra(x));
@@ -9922,7 +9922,23 @@ const DFC = {
         visivel: g !== 'NAO_OPERACIONAL' || doGrupo.length > 0 || linhas.length > 0 };
     });
     const neutras = cats.filter(x => this.neutra(x) && c.porCategoria[x.id]).map(x => ({ id: x.id, nome: x.nome, valor: c.porCategoria[x.id].valor, n: c.porCategoria[x.id].n, personalizada: !!x.personalizada }));
-    return { blocos, operacional: c.porGrupo.OPERACIONAL.liquido, variacao: c.liquido, neutras, neutrasTotal: c.transferencias };
+    /* v15.3 · repasse de terceiros: o Repasse à Credsystem continua DENTRO do grupo Operacional (o Caixa Operacional, o total de saídas e o saldo não mudam), mas a tela, o Excel/CSV e o PDF o mostram à parte (opts.repasse) */
+    let repasse = null;
+    if (opts && opts.repasse) { const op = blocos.find(b => b.grupo === 'OPERACIONAL'), l = op && op.linhas.find(x => x.id === 'pag_repasse_credsystem'); if (l && l.valor !== 0) repasse = { id: l.id, nome: l.nome, n: l.n, valor: l.valor, subtotalOperacional: op.subtotal, subtotalLoja: op.subtotal - l.valor }; }
+    return { blocos, operacional: c.porGrupo.OPERACIONAL.liquido, variacao: c.liquido, neutras, neutrasTotal: c.transferencias, repasse };
+  },
+  /** blocos na ordem de apresentação: com repasse (v15.3) o Operacional vira "Caixa operacional da loja" e logo abaixo vem o bloco "Repasses de Terceiros / Não Operacional", fechando no Caixa Líquido Operacional de sempre */
+  blocosVista(dm) {
+    const r = dm && dm.repasse; if (!r) return dm.blocos;
+    const out = [];
+    for (const b of dm.blocos) {
+      if (b.grupo !== 'OPERACIONAL') { out.push(b); continue; }
+      out.push({ ...b, linhas: b.linhas.filter(l => l.id !== r.id), rotuloSubtotal: 'Caixa operacional da loja (sem o repasse à Credsystem)', subtotal: r.subtotalLoja });
+      out.push({ grupo: 'REPASSE_TERCEIROS', titulo: 'Repasses de Terceiros / Não Operacional', rotuloSubtotal: 'Total de repasses de terceiros', linhas: [{ id: r.id, nome: r.nome, sentido: 'S', valor: r.valor, n: r.n }], subtotal: r.valor, visivel: true,
+        nota: 'São prestações recebidas em nome da Credsystem e repassadas a ela: não é despesa da loja. O valor segue dentro do caixa operacional abaixo e do total de saídas do banco; só está separado para leitura.',
+        fecha: { rotulo: b.rotuloSubtotal + ' (loja + repasses)', valor: b.subtotal } });
+    }
+    return out;
   },
   norm: s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(),
   regras() { return (typeof Repo !== 'undefined' && Repo.get('config', 'dfc')?.regras) || DFC_REGRAS_PADRAO; },
@@ -14466,6 +14482,7 @@ const PrevistoFCX = {
     if (this._memo.has(chave)) return this._memo.get(chave);
     const ini = mes + '-01', fim = Datas.iso(new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0));
     const book = api.livro(ini, fim), mapa = this.mapa();
+    const orc = typeof api.orcamento154 === 'function' ? api.orcamento154(mes) : null; // v15.4: mês com projeção do Gerador de Orçamento 2027 (null = sem projeção: tudo como sempre)
     const porCat = {}, porDia = {}, contas = new Set();
     const add = (cat, rotulo, valor, iso, e) => {
       const c = porCat[cat] ||= { valor: 0, itens: {} }; c.valor += valor; c.itens[rotulo] = (c.itens[rotulo] || 0) + valor;
@@ -14473,7 +14490,14 @@ const PrevistoFCX = {
     };
     for (const [iso, b] of Object.entries(book)) {
       for (const [k, v] of Object.entries(b.entradas)) { const x = this.entrada(k, api); add(x.cat, x.rotulo, v, iso, true); }
-      for (const [k, v] of Object.entries(b.saidas)) { const x = this.saida(k, mapa); if (x.conta) contas.add(x.conta); add(x.cat, x.rotulo, v, iso, false); }
+      for (const [k, v] of Object.entries(b.saidas)) { if (orc && !k.startsWith('prestacao_repasse:')) continue; const x = this.saida(k, mapa); if (x.conta) contas.add(x.conta); add(x.cat, x.rotulo, v, iso, false); } // v15.4: com orçamento no mês, as saídas por conta vêm do orçado (abaixo); a projeção da prestação (repasse) segue do FCX
+    }
+    if (orc && orc.total > 0) { // v15.4 · o previsto de saídas do mês é o ORÇADO (já inclui os lançamentos futuros do FCX), por categoria da conta; o valor se distribui pelos dias úteis do mês (o orçamento é mensal)
+      const dias = [], nd = +fim.slice(8);
+      for (let d = 1; d <= nd; d++) { const iso = mes + '-' + String(d).padStart(2, '0'); if (DiasUteis.util(iso)) dias.push(iso); }
+      if (!dias.length) dias.push(fim);
+      for (const [conta, valor] of Object.entries(orc.porConta)) { contas.add(conta); const cat = this.categoriaDaConta(conta, mapa), c = porCat[cat] ||= { valor: 0, itens: {} }, rot = conta + ' (orçado)'; c.valor += valor; c.itens[rot] = (c.itens[rot] || 0) + valor; }
+      for (const iso of dias) { const d = porDia[iso] ||= { entradas: 0, saidas: 0 }; d.saidas += orc.total / dias.length; }
     }
     // saídas já vencidas e não pagas (tipo ≠ "pago" no FCX) — do mês e de meses anteriores
     const venc = { mes: { valor: 0, n: 0 }, anterior: { valor: 0, n: 0 } };
@@ -14893,13 +14917,14 @@ const FluxoDFC = {
   },
   /** v14.04 · corpo da tabela da DFC do mês: um bloco por atividade (padrão + Não Operacional), subtotal isolado de cada uma, variação líquida e neutras */
   linhasDFC(c) {
-    const cor = v => `color:var(${v >= 0 ? '--ok' : '--bad'})`, dm = DFC.demonstrativo(c);
+    const cor = v => `color:var(${v >= 0 ? '--ok' : '--bad'})`, dm = DFC.demonstrativo(c, undefined, { repasse: typeof g152 === 'function' && g152() });
     const bloco = b => !b.visivel ? '' : `<tr class="grp"><td colspan="2"><b>${esc(b.titulo)}</b></td></tr>`
       + (b.linhas.length ? b.linhas.map(l => `<tr><td style="padding-left:26px">${esc(l.nome)} <span class="hint">(${l.n})</span></td><td class="num" style="${cor(l.valor)}">${Fmt.brl(l.valor)}</td></tr>`).join('') : '<tr><td colspan="2" class="hint" style="padding-left:26px">Sem movimentação neste mês.</td></tr>')
-      + `<tr class="dfc-sub"><td><b>${esc(b.rotuloSubtotal)}</b></td><td class="num"><b style="${cor(b.subtotal)}">${Fmt.brl(b.subtotal)}</b></td></tr>`;
+      + `<tr class="dfc-sub"><td><b>${esc(b.rotuloSubtotal)}</b></td><td class="num"><b style="${cor(b.subtotal)}">${Fmt.brl(b.subtotal)}</b></td></tr>`
+      + (b.nota ? `<tr class="dfc-nota"><td colspan="2" class="hint" style="padding-left:26px">${esc(b.nota)}</td></tr>` : '') + (b.fecha ? `<tr class="dfc-sub dfc-fecha"><td><b>${esc(b.fecha.rotulo)}</b></td><td class="num"><b style="${cor(b.fecha.valor)}">${Fmt.brl(b.fecha.valor)}</b></td></tr>` : '');
     const neutras = dm.neutras.length ? `<tr class="dfc-neutras"><td class="hint">Movimentações neutras / transferências (fora da variação líquida)</td><td class="num hint">${Fmt.brl(dm.neutrasTotal)}</td></tr>${dm.neutras.map(l => `<tr class="dfc-neutras"><td style="padding-left:26px">${esc(l.nome)} <span class="hint">(${l.n})</span></td><td class="num">${Fmt.brl(l.valor)}</td></tr>`).join('')}`
       : c.transferencias ? `<tr class="dfc-neutras"><td class="hint">Transferências entre contas próprias (fora do total)</td><td class="num hint">${Fmt.brl(c.transferencias)}</td></tr>` : '';
-    return `${dm.blocos.map(bloco).join('')}<tr class="tot"><td><b>Variação líquida de caixa</b></td><td class="num"><b>${Fmt.brl(dm.variacao)}</b></td></tr>${neutras}`;
+    return `${DFC.blocosVista(dm).map(bloco).join('')}<tr class="tot"><td><b>Variação líquida de caixa</b></td><td class="num"><b>${Fmt.brl(dm.variacao)}</b></td></tr>${neutras}`;
   },
   graficosDFC({ dias }) {
     const ok = this.cor('--ok'), bad = this.cor('--bad'), grid = this.cor('--line-soft'), ink = this.cor('--ink-soft');
@@ -15030,8 +15055,8 @@ const FluxoDFC = {
     const u = this.ui, mes = u.mes, rot = this.mesLabel(mes), marca = this.marcaDoc();
     if (t === 'dfc') {
       const k = u.conta ? this.contas().find(x => x.id === u.conta) : null, conta = k ? ContasBancarias.rotulo(k) : 'Consolidado (todas as contas)';
-      const tr = this.trDFC().filter(x => x.data.startsWith(mes) && (!u.conta || x.contaId === u.conta)), c = DFC.consolidar(tr), dm = DFC.demonstrativo(c), linhas = [];
-      dm.blocos.filter(b => b.visivel).forEach(b => { b.linhas.forEach(l => linhas.push([b.titulo, l.nome, l.n, l.valor])); linhas.push([b.titulo, b.rotuloSubtotal, '', b.subtotal]); });
+      const tr = this.trDFC().filter(x => x.data.startsWith(mes) && (!u.conta || x.contaId === u.conta)), c = DFC.consolidar(tr), dm = DFC.demonstrativo(c, undefined, { repasse: typeof g152 === 'function' && g152() }), linhas = [];
+      DFC.blocosVista(dm).filter(b => b.visivel).forEach(b => { b.linhas.forEach(l => linhas.push([b.titulo, l.nome, l.n, l.valor])); linhas.push([b.titulo, b.rotuloSubtotal, '', b.subtotal]); if (b.fecha) linhas.push([b.titulo, b.fecha.rotulo, '', b.fecha.valor]); });
       linhas.push(['Variação líquida de caixa', 'Variação Líquida de Caixa', '', dm.variacao]);
       dm.neutras.forEach(l => linhas.push(['Movimentações neutras (fora da variação líquida)', l.nome, l.n, l.valor]));
       return { t, mes, rot, conta, c, dm, titulo: 'DFC · Demonstração dos Fluxos de Caixa', aba: 'DFC do mês', cab: ['Grupo', 'Linha', 'Lançamentos', 'Valor (R$)'], linhas, fmt: { 2: '0', 3: '#,##0.00' },
@@ -15081,11 +15106,11 @@ const FluxoDFC = {
     let corpo;
     if (m.t === 'dfc') {
       const op = m.c.porGrupo.OPERACIONAL, dm = m.dm;
-      const bloco = b => !b.visivel ? '' : `<tr class="g"><td colspan="2">${esc(b.titulo)}</td></tr>${b.linhas.length ? b.linhas.map(l => `<tr><td class="i">${esc(l.nome)} <span class="sub">(${l.n})</span></td><td class="n" style="color:${cor(l.valor)}">${brl(l.valor)}</td></tr>`).join('') : '<tr><td class="i sub" colspan="2">Sem movimentação neste mês.</td></tr>'}<tr class="s"><td>${esc(b.rotuloSubtotal)}</td><td class="n" style="color:${cor(b.subtotal)}">${brl(b.subtotal)}</td></tr>`;
+      const bloco = b => !b.visivel ? '' : `<tr class="g"><td colspan="2">${esc(b.titulo)}</td></tr>${b.linhas.length ? b.linhas.map(l => `<tr><td class="i">${esc(l.nome)} <span class="sub">(${l.n})</span></td><td class="n" style="color:${cor(l.valor)}">${brl(l.valor)}</td></tr>`).join('') : '<tr><td class="i sub" colspan="2">Sem movimentação neste mês.</td></tr>'}<tr class="s"><td>${esc(b.rotuloSubtotal)}</td><td class="n" style="color:${cor(b.subtotal)}">${brl(b.subtotal)}</td></tr>${b.nota ? `<tr><td class="i sub" colspan="2">${esc(b.nota)}</td></tr>` : ''}${b.fecha ? `<tr class="s"><td>${esc(b.fecha.rotulo)}</td><td class="n" style="color:${cor(b.fecha.valor)}">${brl(b.fecha.valor)}</td></tr>` : ''}`;
       corpo = `${Documento.cabecalho(m.titulo, `${m.rot} · ${m.conta}`)}
         <div class="grid">${kpi('Entradas operacionais', brl(op.entradas))}${kpi('Saídas operacionais', brl(op.saidas))}${kpi('Caixa líquido operacional', brl(op.liquido), op.entradas ? Fmt.pct(op.liquido / op.entradas * 100, 1) + ' das entradas' : '')}${kpi('Variação líquida de caixa', brl(dm.variacao))}</div>
         <h2>Demonstração dos Fluxos de Caixa · método direto</h2>
-        <table class="dfc-t"><thead><tr><th>Linha</th><th class="n">Valor (R$)</th></tr></thead><tbody>${dm.blocos.map(bloco).join('')}
+        <table class="dfc-t"><thead><tr><th>Linha</th><th class="n">Valor (R$)</th></tr></thead><tbody>${DFC.blocosVista(dm).map(bloco).join('')}
         <tr class="t"><td>Variação líquida de caixa</td><td class="n" style="color:${cor(dm.variacao)}">${brl(dm.variacao)}</td></tr>
         ${dm.neutras.length ? `<tr class="g"><td colspan="2">Movimentações neutras / transferências (fora da variação líquida) · ${brl(dm.neutrasTotal)}</td></tr>${dm.neutras.map(l => `<tr><td class="i">${esc(l.nome)} <span class="sub">(${l.n})</span></td><td class="n">${brl(l.valor)}</td></tr>`).join('')}` : ''}</tbody></table>
         <div class="foot">Painel de Gestão ${this.marcaDoc()} — DFC pelo método direto, a partir dos extratos bancários (OFX). Categorias de impacto neutro e transferências entre contas próprias não entram na variação líquida de caixa. Gerado em ${new Date().toLocaleString('pt-BR')}.</div>`;
@@ -28539,10 +28564,11 @@ const CNAB17 = {
     /* ---- Etapa 1 · consumo 1 para 1: vínculos gravados (v14.09) + casamento em memória das saídas detalhadas ainda sem vínculo ---- */
     /* a data do pagamento (quando o título veio do leitor dos dois layouts do ERP) é a data do título; o resto segue pela data `date` de sempre */
     const saidasEf = saidas.map(s => s && s.dataPagamento && /^\d{4}-\d{2}-\d{2}/.test(String(s.dataPagamento)) ? { ...s, date: String(s.dataPagamento).slice(0, 10) } : s);
-    const usadas = new Set(typeof CP_OFX !== 'undefined' ? CP_OFX.usadasDe(raw) : []), gravados = usadas.size; let emMemoria = 0;
+    const usadas = new Set(typeof CP_OFX !== 'undefined' ? CP_OFX.usadasDe(raw) : []), gravados = usadas.size; let emMemoria = 0; const nomeMatches = []; // v15.3: nomeMatches = débito casado por NOME com um título (em memória) → o débito passa a seguir a categoria do título
     if (saidas.length && typeof CP_OFX !== 'undefined') {
-      const idx = CP_OFX.indice(saidasEf), cand = detalhe.filter(t => !t.cp && Number(t.valor) < 0).map(t => t.cat ? { ...t, cat: '' } : t); // a classificação manual não impede o título de estar "gasto" por esta saída
-      emMemoria = CP_OFX.casarLote(cand, idx, { usadas, util: utilD }).filter(r => r && r.id).length;
+      const idx = CP_OFX.indice(saidasEf), base1 = detalhe.filter(t => !t.cp && Number(t.valor) < 0), cand = base1.map(t => t.cat ? { ...t, cat: '' } : t); // a classificação manual não impede o título de estar "gasto" por esta saída
+      const res1 = CP_OFX.casarLote(cand, idx, { usadas, util: utilD }); emMemoria = res1.filter(r => r && r.id).length;
+      res1.forEach((r, i) => { if (r && r.id) nomeMatches.push({ t: base1[i], id: String(r.id) }); });
     }
     /* ---- Etapa 2 · títulos Pago ainda livres ---- */
     const titulos = saidasEf.filter(s => s && s.id != null && s.tipo === 'pago' && !s.crediario && /^\d{4}-\d{2}-\d{2}/.test(String(s.date || '')) && !usadas.has(String(s.id))).map(s => {
@@ -28553,8 +28579,10 @@ const CNAB17 = {
     lotes.forEach((l, i) => { l.idx = i; });
     /* índice por dia útil de referência: cada lote só olha os títulos de uns dias em volta (não a lista inteira) e, quando o título diz por qual conta foi pago, só os da conta bancária do lote */
     const porRef = new Map(); for (const x of titulos) (porRef.get(x.ref) || porRef.set(x.ref, []).get(x.ref)).push(x);
-    const permCache = new Map(), permite = (x, l) => { if (!x.contaN || !nomesConta) return true; const nomes = nomesConta(l.t.contaId); if (!nomes || !nomes.length) return true; const k = l.t.contaId + '|' + x.contaN; let r = permCache.get(k); if (r === undefined) { r = nomes.some(n => this.mesmaConta(x.contaPag, n)); permCache.set(k, r); } return r; };
+    const permCache = new Map(), permiteT = (x, t) => { if (!x.contaN || !nomesConta) return true; const nomes = nomesConta(t.contaId); if (!nomes || !nomes.length) return true; const k = t.contaId + '|' + x.contaN; let r = permCache.get(k); if (r === undefined) { r = nomes.some(n => this.mesmaConta(x.contaPag, n)); permCache.set(k, r); } return r; }, permite = (x, l) => permiteT(x, l.t);
     const JAN = 14; // dias de calendário em volta do dia útil do lote (folga para 3 dias úteis atravessando feriados)
+    /* v15.3 · débitos AVULSOS (boleto, pagamento do dia que não é lote CNAB): o passo 1 (valor igual ao título) roda antes dos lotes, para os lotes não levarem um título que já tem o seu débito */
+    const AV = o.avulsos === true ? this.avulsos({ detalhe, nomeMatches, titulos, saidasEf, util, tol, valida, cls, catDe, catItem, permiteT, dica, JAN, porRef }) : null; if (AV) AV.passo1();
     lotes.forEach(l => { l.viz = []; for (let k = -JAN; k <= JAN; k++) for (const x of porRef.get(this.somaDia(l.ref, k)) || []) { const d = this.dist(x.data, l.t.data, util); if (d <= tol && permite(x, l)) l.viz.push({ x, d }); } });
     const ordem = (L, l) => L.sort((a, b) => ((dica && dica(b.s, l.t) ? 1 : 0) - (dica && dica(a.s, l.t) ? 1 : 0)) || b.resta - a.resta || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const tome = (l, x, v) => { if (v <= 0) return; x.resta -= v; l.aloc += v; l.alocs.push({ x, cents: v }); };
@@ -28572,9 +28600,11 @@ const CNAB17 = {
         parte.forEach(p => tome(l, p.x, p.f)); // proporcional: a sobra de cada título (o excedente) fica livre e vira alerta
       }
     }
+    if (AV) { AV.passo2(); AV.passo3(); }
+    const avLotes = AV ? AV.lotes : [];
     /* ---- Etapa 3 · rateio por categoria + excedente ---- */
     const sobras = titulos.filter(x => x.resta > 0);
-    lotes.forEach(l => {
+    lotes.concat(avLotes).forEach(l => {
       const por = new Map(), forn = { cents: 0, n: 0, titulos: [] }, ids = new Set(); l.cats = []; l.titulosN = 0;
       for (const { x, cents } of l.alocs) {
         const it = { id: x.id, forn: x.forn, conta: x.conta, data: x.data, cents, total: x.total, parcial: cents < x.total, item: x.item, contaPag: x.contaPag }, cat = x.cat && x.cat !== this.CAT_LOTE && valida(x.cat) ? x.cat : this.CAT_LOTE;
@@ -28600,13 +28630,100 @@ const CNAB17 = {
       if (l.excedente.cents > 0) alertas.push({ tipo: 'excedente', ...ctx, valor: l.excedente.cents / 100, n: l.excedente.n, titulos: l.excedente.titulos, msg: this.ROT_EXCEDENTE });
       if (l.semTitulos && saidas.length) alertas.push({ tipo: 'sem_titulos', ...ctx, valor: l.cap / 100, n: 0, titulos: [], msg: 'Lote CNAB sem títulos Pago no Contas a Pagar no dia: o valor segue em Pagamento a fornecedores' });
     });
-    const aplicaveis = lotes.filter(l => l.aloc > 0);
-    const plano = { tolDias: tol, modoTeto: modo, lotes, aplicaveis, contasSemCadastro: [...semCad.values()].sort((a, b) => b.cents - a.cents), porTx: new Map(lotes.map(l => [l.chave, l])), alertas,
-      resumo: { nLotes: lotes.length, nDesdobrados: aplicaveis.length, auto: lotes.filter(l => l.como === 'auto').length, manual: lotes.filter(l => l.como === 'manual').length, titulosConsumidosGravados: gravados, titulosConsumidosMemoria: emMemoria,
-        titulosDesdobrados: aplicaveis.reduce((s, l) => s + l.titulosN, 0), valorLotes: lotes.reduce((s, l) => s + l.cap, 0) / 100, valorRealocado: lotes.reduce((s, l) => s + (l.realocado || 0), 0) / 100, valorExplicado: lotes.reduce((s, l) => s + l.aloc, 0) / 100,
-        excedente: lotes.reduce((s, l) => s + l.excedente.cents, 0) / 100, nExcedente: lotes.reduce((s, l) => s + l.excedente.n, 0), semTitulos: lotes.filter(l => l.semTitulos).length, saidasFcx: saidas.length } };
+    const lotesCnab = lotes.slice(); // v15.3: os números "de lote" do resumo são só os lotes CNAB; os avulsos têm resumo próprio (resumo.avulsos)
+    if (avLotes.length) lotes.push(...avLotes); // os avulsos viram "lotes" do plano (mesma expansão, mesmas travas), marcados com avulso: true
+    const aplicaveis = lotes.filter(l => l.aloc > 0), aplicaveisCnab = lotesCnab.filter(l => l.aloc > 0);
+    const plano = { tolDias: tol, modoTeto: modo, lotes, aplicaveis, avulsosRejeitados: AV ? AV.rejeitados : [], contasSemCadastro: [...semCad.values()].sort((a, b) => b.cents - a.cents), porTx: new Map(lotes.map(l => [l.chave, l])), alertas,
+      resumo: { nLotes: lotesCnab.length, nDesdobrados: aplicaveisCnab.length, auto: lotesCnab.filter(l => l.como === 'auto').length, manual: lotesCnab.filter(l => l.como === 'manual').length, titulosConsumidosGravados: gravados, titulosConsumidosMemoria: emMemoria,
+        titulosDesdobrados: aplicaveisCnab.reduce((s, l) => s + l.titulosN, 0), valorLotes: lotesCnab.reduce((s, l) => s + l.cap, 0) / 100, valorRealocado: lotesCnab.reduce((s, l) => s + (l.realocado || 0), 0) / 100, valorExplicado: lotesCnab.reduce((s, l) => s + l.aloc, 0) / 100,
+        excedente: lotesCnab.reduce((s, l) => s + l.excedente.cents, 0) / 100, nExcedente: lotesCnab.reduce((s, l) => s + l.excedente.n, 0), semTitulos: lotesCnab.filter(l => l.semTitulos).length, saidasFcx: saidas.length, ...(AV ? { avulsos: this.resumoAvulsos(avLotes) } : {}) } };
     plano.integridade = this.verificar(raw, this.expandir(raw, plano));
     return plano;
+  },
+
+  /* ---------------------------------------------------------------------------------------------------------------
+     v15.3 · DÉBITOS AVULSOS — boleto / pagamento do dia que NÃO é lote CNAB (o histórico não diz CNAB) mas é um pagamento de título do Contas a Pagar.
+     Só entram saídas do extrato que a DFC hoje joga em "Pagamento a fornecedores" (ou "Outros pagamentos" sem regra), sem vínculo gravado (cp) e sem classificação manual.
+     Passo 0 (nome): débito já casado por NOME com um título (CP_OFX em memória) → segue a categoria do título.
+     Passo 1 (1 para 1): título Pago cujo valor é o do débito (±R$ 0,05), na mesma conta de pagamento e na mesma data (±tolerância em dias úteis). Várias ofertas com categorias diferentes = ambíguo: nada é feito.
+     Passo 2 (lote do dia): o débito é a SOMA (±R$ 0,05, 2 a 6) de títulos de UMA categoria, mesma conta e data. Passo 3 (dia inteiro): os débitos do dia dessa conta somam exatamente os títulos de uma categoria.
+     Cada débito casado vira um "lote" avulso (avulso: true) que reclassifica o valor INTEIRO do débito para a categoria do título — a soma dos filhos é exatamente o valor do débito; nada muda no caixa.
+     --------------------------------------------------------------------------------------------------------------- */
+  TOL_AVULSO: 5, MAX_GRUPO: 6, MAX_NOS: 200000, MAX_TIT_GRUPO: 30,
+  avulsos(c) {
+    const self = this, TOL = this.TOL_AVULSO, GEN = new Set([this.CAT_LOTE, 'pag_outros']), { titulos, util, tol, valida, cls, permiteT, dica, JAN, porRef } = c;
+    const eleg = t => { if (!t || !(Number(t.valor) < 0) || t.cp || t.cat || !t.contaId || !t.data) return false; if (!cls) return true; const k = cls(t); return !!k && k.origem !== 'manual' && GEN.has(k.categoria); };
+    const catDoTitulo = x => (x.cat && x.cat !== self.CAT_LOTE && valida(x.cat)) ? x.cat : self.CAT_LOTE;
+    const usados = new Set(), lotes = [], rejeitados = [];
+    const deb = c.detalhe.filter(eleg).map(t => { const data = String(t.data).slice(0, 10); return { t, data, ref: self.ref(data, util), cents: self.cents(t.valor), chave: self.chave(t) }; }).filter(d => d.cents > 0)
+      .sort((a, b) => a.data.localeCompare(b.data) || b.cents - a.cents || String(a.t.id).localeCompare(String(b.t.id)));
+    const porChave = new Map(deb.map(d => [d.chave, d]));
+    const novo = (d, como, alocs) => { usados.add(d.chave); const l = { chave: d.chave, t: d.t, como, cap: d.cents, aloc: d.cents, alocs, ref: d.ref, avulso: true }; lotes.push(l); return l; };
+    const rejeita = (d, x) => { if (x.cat && x.cat !== self.CAT_LOTE) rejeitados.push({ cents: d.cents, cat: x.cat, chave: d.chave }); };
+    const livre = x => x.resta === x.total && x.total > 0;
+    const janela = d => { const L = []; for (let k = -JAN; k <= JAN; k++) for (const x of porRef.get(self.somaDia(d.ref, k)) || []) if (livre(x) && self.dist(x.data, d.data, util) <= tol && permiteT(x, d.t)) L.push(x); return L; };
+    const dd = (d, x) => self.dist(x.data, d.data, util), dc = (d, x) => (dica && dica(x.s, d.t) ? 0 : 1);
+    /* passo 0 · casado por nome (em memória) */
+    const porId = new Map((c.saidasEf || []).filter(s => s && s.id != null).map(s => [String(s.id), s]));
+    for (const m of c.nomeMatches || []) {
+      const d = porChave.get(self.chave(m.t)); if (!d || usados.has(d.chave)) continue; const s = porId.get(m.id); if (!s) continue;
+      const liq = Number(s.valorLiquido != null && s.valorLiquido !== '' ? s.valorLiquido : s.valor) || 0, x = { id: m.id, data: String(s.date).slice(0, 10), forn: String(s.fornecedor || '').trim(), conta: String(s.conta || '').trim(), cat: c.catDeTitulo ? c.catDeTitulo(s) : (c.catItem(s) || c.catDe(s.conta) || ''), item: s.erp17 === 'B' ? String(s.item || '') : '', contaPag: String(s.contaPagamento || '').trim(), total: self.cents(liq), resta: 0, s };
+      if (catDoTitulo(x) === self.CAT_LOTE) { usados.add(d.chave); rejeita(d, x); continue; }
+      novo(d, 'nome', [{ x, cents: d.cents }]);
+    }
+    const livres = () => deb.filter(d => !usados.has(d.chave));
+    return {
+      lotes, rejeitados,
+      passo1() {
+        const porCent = new Map(); for (const x of titulos) if (livre(x)) (porCent.get(x.total) || porCent.set(x.total, []).get(x.total)).push(x);
+        for (const d of livres()) {
+          const cand = []; for (let k = -TOL; k <= TOL; k++) for (const x of porCent.get(d.cents + k) || []) if (livre(x) && self.dist(x.data, d.data, util) <= tol && permiteT(x, d.t)) cand.push(x);
+          if (!cand.length || new Set(cand.map(catDoTitulo)).size > 1) continue; // sem título, ou categorias diferentes para o mesmo valor: ambíguo, não mexe
+          cand.sort((a, b) => dd(d, a) - dd(d, b) || dc(d, a) - dc(d, b) || Math.abs(a.total - d.cents) - Math.abs(b.total - d.cents) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+          const x = cand[0]; x.resta = 0;
+          if (catDoTitulo(x) === self.CAT_LOTE) { usados.add(d.chave); rejeita(d, x); continue; } // título já é de Fornecedores (ou de outra atividade, travado): só consome
+          novo(d, 'avulso', [{ x, cents: d.cents }]);
+        }
+      },
+      passo2() {
+        /* lote do dia: o débito é a soma de 2 a 6 títulos de UMA categoria */
+        const achar = (arr, alvo) => {
+          const suf = new Array(arr.length + 1).fill(0); for (let i = arr.length - 1; i >= 0; i--) suf[i] = suf[i + 1] + arr[i].total;
+          let nos = 0, sol = null; const pilha = [];
+          const rec = (i, soma) => {
+            if (sol || nos++ > self.MAX_NOS) return;
+            if (pilha.length >= 2 && Math.abs(soma - alvo) <= TOL) { sol = pilha.slice(); return; }
+            if (pilha.length >= self.MAX_GRUPO) return;
+            for (let j = i; j < arr.length; j++) { const v = arr[j].total; if (soma + v > alvo + TOL) continue; if (soma + suf[j] < alvo - TOL) break; pilha.push(arr[j]); rec(j + 1, soma + v); pilha.pop(); if (sol) return; }
+          };
+          rec(0, 0); return sol;
+        };
+        for (const d of livres()) {
+          const por = new Map(); for (const x of janela(d)) { if (x.total >= d.cents + TOL) continue; const k = catDoTitulo(x); if (k === self.CAT_LOTE) continue; (por.get(k) || por.set(k, []).get(k)).push(x); }
+          const achados = []; for (const [cat, L] of por) { if (L.length < 2) continue; L.sort((a, b) => dd(d, a) - dd(d, b) || b.total - a.total); const arr = L.slice(0, self.MAX_TIT_GRUPO).sort((a, b) => b.total - a.total || (a.id < b.id ? -1 : 1)); const sol = achar(arr, d.cents); if (sol) achados.push({ cat, sol }); }
+          if (achados.length !== 1) continue; // nenhuma categoria fecha a conta, ou mais de uma: não mexe
+          const { sol } = achados[0], soma = sol.reduce((s, x) => s + x.total, 0), alocs = sol.map(x => ({ x, cents: x.total })); alocs[0].cents += d.cents - soma; // a diferença de até R$ 0,05 vai para o maior título: o débito é reclassificado por inteiro
+          sol.forEach(x => { x.resta = 0; }); novo(d, 'grupo', alocs);
+        }
+      },
+      /* passo 3 · dia inteiro: os débitos que sobraram na conta/dia somam exatamente os títulos de UMA categoria (o banco quebrou o lote em vários lançamentos) */
+      passo3() {
+        const dias = new Map(); for (const d of livres()) { const k = d.t.contaId + '|' + d.ref; (dias.get(k) || dias.set(k, []).get(k)).push(d); }
+        for (const D of dias.values()) {
+          if (D.length < 2 || D.length > 60) continue; const soma = D.reduce((s, d) => s + d.cents, 0), d0 = D[0], por = new Map();
+          for (const x of janela(d0)) { const k = catDoTitulo(x); if (k === self.CAT_LOTE) continue; (por.get(k) || por.set(k, []).get(k)).push(x); }
+          const ok = []; for (const [cat, T] of por) { if (T.length > 60) continue; const S = T.reduce((s, x) => s + x.total, 0); if (Math.abs(S - soma) <= TOL) ok.push({ cat, T }); }
+          if (ok.length !== 1) continue; const { cat, T } = ok[0]; T.forEach(x => { x.resta = 0; });
+          for (const d of D) novo(d, 'dia', [{ x: { id: 'dia:' + d.t.id, data: d.data, forn: `Pagamentos do dia (${T.length} título${T.length === 1 ? '' : 's'} desta categoria)`, conta: T[0].conta, cat, item: '', contaPag: T[0].contaPag, total: d.cents, resta: 0 }, cents: d.cents }]);
+        }
+      },
+    };
+  },
+  /** resumo dos avulsos (só os que de fato reclassificam): por tipo de casamento e por categoria de destino */
+  resumoAvulsos(L) {
+    const r = { n: 0, cents: 0, porComo: {}, porCat: {} };
+    for (const l of L || []) { if (!(l.aloc > 0) || l.abortado) continue; r.n++; r.cents += l.cap; r.porComo[l.como] = (r.porComo[l.como] || 0) + 1; for (const g of l.cats || []) r.porCat[g.cat] = (r.porCat[g.cat] || 0) + g.cents; }
+    r.valor = r.cents / 100; return r;
   },
 
   /** Lista VIRTUAL para a DFC: cada lote desdobrado vira filhos (um por categoria + o resto); as demais transações seguem idênticas. A soma dos filhos é exatamente o valor do lote. */
@@ -28615,7 +28732,7 @@ const CNAB17 = {
     const out = [];
     for (const t of raw) {
       const l = plano.porTx.get(this.chave(t)); if (!l || !l.aloc) { out.push(t); continue; }
-      const info = { lote: t.id, loteValor: l.cap / 100, titulos: l.titulosN, realocado: l.realocado / 100, explicadoFornecedores: l.forn.cents / 100, excedente: l.excedente.cents / 100, tolDias: plano.tolDias };
+      const info = { lote: t.id, loteValor: l.cap / 100, titulos: l.titulosN, realocado: l.realocado / 100, explicadoFornecedores: l.forn.cents / 100, excedente: l.excedente.cents / 100, tolDias: plano.tolDias, ...(l.avulso ? { avulso: true, como: l.como } : {}) };
       l.cats.forEach(g => out.push({ ...t, id: `${t.id}#c17:${g.cat}`, valor: -(g.cents / 100), cat: g.cat, par: undefined, pcat: undefined, cp: undefined, cnab17: { ...info, filho: true, categoria: g.cat, n: g.n, valorFilho: g.cents / 100 } }));
       if (l.resto > 0) out.push({ ...t, id: `${t.id}#c17:resto`, valor: -(l.resto / 100), ...(t.cat || l.como !== 'manual' ? {} : { cat: this.CAT_LOTE }), cnab17: { ...info, filho: true, resto: true, valorFilho: l.resto / 100 } });
     }
@@ -28776,7 +28893,7 @@ const PAGTO17 = {
     {"cod": "005", "nome": "Compras a Prazo", "grupo": "Pagamento a fornecedores", "cat": "pag_fornecedores", "conta": "2.02 – (-) Compras a Prazo"},
     {"cod": "008", "nome": "Devoluções/Trocas", "grupo": "Pagamento a fornecedores", "cat": "pag_fornecedores", "conta": "2.04 – (-) Devolução/Troca de Fornecedores"},
     {"cod": "010", "nome": "Despesas Financeiras", "grupo": "Tarifas e juros bancários", "cat": "pag_tarifas", "conta": "7.01.01 – (-) Despesas Bancárias"},
-    {"cod": "012", "nome": "Transferências", "grupo": "Partes Relacionadas / Transferências", "cat": "transf", "conta": "7.01.06 – (-) Retirada Bancária", "revisar": true},
+    {"cod": "012", "nome": "Transferências", "grupo": "Transferências / Partes Relacionadas", "cat": "transf", "conta": "7.01.06 – (-) Retirada Bancária", "revisar": true},
     {"cod": "013", "nome": "Taxas de Cartão", "grupo": "Tarifas e juros bancários", "cat": "pag_tarifas", "conta": "2.07.01 – (-) MDR - Cartão de Terceiros"},
     {"cod": "115", "nome": "Contábil/Fiscal", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.38.05 – (-) Assessoria Contábil"},
     {"cod": "119", "nome": "Água e Esgoto", "grupo": "Energia, água e telecom", "cat": "pag_utilidades", "conta": "4.10.08 – (-) Água e Esgoto"},
@@ -28795,33 +28912,33 @@ const PAGTO17 = {
     {"cod": "205", "nome": "Contribuição Sindical", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.02.19 – (-) Despesas com Sindicato"},
     {"cod": "209", "nome": "FGTS", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.02.05 – (-) FGTS (8%)"},
     {"cod": "210", "nome": "Energia Elétrica", "grupo": "Energia, água e telecom", "cat": "pag_utilidades", "conta": "4.10.09 – (-) Energia Elétrica"},
-    {"cod": "215", "nome": "Marketing e publicidade (Item 215)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "216", "nome": "Marketing e publicidade (Item 216)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "217", "nome": "Marketing e publicidade (Item 217)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "221", "nome": "Marketing e publicidade (Item 221)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "222", "nome": "Marketing e publicidade (Item 222)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "224", "nome": "Marketing e publicidade (Item 224)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "226", "nome": "Marketing e publicidade (Item 226)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "227", "nome": "Marketing e publicidade (Item 227)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "248", "nome": "Marketing e publicidade (Item 248)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
-    {"cod": "250", "nome": "Marketing e publicidade (Item 250)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
+    {"cod": "215", "nome": "Outros Gastos de Marketing", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "216", "nome": "Rádio", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "217", "nome": "Publicidade – Mídia (TV e Rádio)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "221", "nome": "Gráficas", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "222", "nome": "Postagens (Mala Direta)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "224", "nome": "Publicidade e Material Gráfico", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "226", "nome": "Ações de Guerrilha de Marketing", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "227", "nome": "Agências Publicitárias", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "248", "nome": "Publicidade e Propaganda Pago PJ", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
+    {"cod": "250", "nome": "Divulgação de Rua Terceiros", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
     {"cod": "290", "nome": "Telefonia Móvel", "grupo": "Energia, água e telecom", "cat": "pag_utilidades", "conta": "4.09.08 – (-) Telefonia Móvel"},
-    {"cod": "314", "nome": "Viagens, alimentação, locomoção e veículos (Item 314)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
+    {"cod": "314", "nome": "Uber / Táxi", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
     {"cod": "318", "nome": "ICMS Fronteira", "grupo": "Impostos, encargos, parcelamentos e tributos", "cat": "pag_impostos", "conta": "2.05.06 – (-) ICMS Fronteira"},
     {"cod": "319", "nome": "Taxas Administrativas", "grupo": "Tarifas e juros bancários", "cat": "pag_tarifas", "conta": "4.08.04 – (-) Taxas Administrativas"},
     {"cod": "320", "nome": "Equip. Informática", "grupo": "Obras / Investimentos", "cat": "inv_capex", "conta": "7.20.02 – (-) Aquisição de Máq. Equipamentos"},
-    {"cod": "324", "nome": "Viagens, alimentação, locomoção e veículos (Item 324)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
+    {"cod": "324", "nome": "Estacionamentos", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
     {"cod": "325", "nome": "Pensão Alimentícia", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.03.05 – (-) Pensão Alimentícia"},
-    {"cod": "328", "nome": "TI e sistemas (Item 328)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.09.02 – (-) Mensalidade de Sistemas", "generico": true},
-    {"cod": "331", "nome": "Viagens, alimentação, locomoção e veículos (Item 331)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
-    {"cod": "333", "nome": "TI e sistemas (Item 333)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.09.02 – (-) Mensalidade de Sistemas", "generico": true},
+    {"cod": "328", "nome": "Implantação de Sistema", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.09.02 – (-) Mensalidade de Sistemas"},
+    {"cod": "331", "nome": "Manutenção de Veículos", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
+    {"cod": "333", "nome": "Serviços de Informática", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.09.02 – (-) Mensalidade de Sistemas"},
     {"cod": "337", "nome": "Aluguel Administrativo", "grupo": "Aluguel, condomínio e ocupação", "cat": "pag_ocupacao", "conta": "4.10.02 – (-) Aluguel CD/ADM"},
-    {"cod": "339", "nome": "Viagens, alimentação, locomoção e veículos (Item 339)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
+    {"cod": "339", "nome": "Hospedagem", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
     {"cod": "350", "nome": "Aquisição Materiais", "grupo": "Pagamento a fornecedores", "cat": "pag_fornecedores", "conta": "2.01 – (-) Compras a Vista"},
     {"cod": "351", "nome": "Material Uso/Consumo", "grupo": "Pagamento a fornecedores", "cat": "pag_fornecedores", "conta": "4.15.02 – (-) Material de Uso e Consumo"},
     {"cod": "356", "nome": "Manut. Predial", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.26.07 – (-) Manutenção Predial"},
-    {"cod": "358", "nome": "Viagens, alimentação, locomoção e veículos (Item 358)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
-    {"cod": "359", "nome": "Viagens, alimentação, locomoção e veículos (Item 359)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
+    {"cod": "358", "nome": "Alimentação", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
+    {"cod": "359", "nome": "Locomoção", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
     {"cod": "361", "nome": "Serviços PJ", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.38.15 – (-) Prestados de Serviços PJ"},
     {"cod": "365", "nome": "Jurídico", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.38.01 – (-) Assessoria Jurídica"},
     {"cod": "368", "nome": "MDR Cartões", "grupo": "Tarifas e juros bancários", "cat": "pag_tarifas", "conta": "2.07.01 – (-) MDR - Cartão de Terceiros"},
@@ -28830,35 +28947,35 @@ const PAGTO17 = {
     {"cod": "376", "nome": "Instalações", "grupo": "Obras / Investimentos", "cat": "inv_capex", "conta": "7.20.01 – (-) Aquisição de Instalações"},
     {"cod": "377", "nome": "Móveis/Utensílios", "grupo": "Obras / Investimentos", "cat": "inv_capex", "conta": "7.20.03 – (-) Aquisição de Móveis e Utensílios"},
     {"cod": "384", "nome": "Adm. Benefícios", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.38.17 – (-) Adminstradora de Benefícios"},
-    {"cod": "388", "nome": "Credsystem a Pagar - Repasse", "grupo": "Repasse de prestações à Credsystem", "cat": "pag_repasse_credsystem", "conta": "7.01.05 – Credsystem a Pagar (Repasse)"},
+    {"cod": "388", "nome": "Credsystem a Pagar (Repasse)", "grupo": "Repasse de prestações à Credsystem", "cat": "pag_repasse_credsystem", "conta": "7.01.05 – Credsystem a Pagar (Repasse)"},
     {"cod": "389", "nome": "Adiant. Fornecedores Revenda", "grupo": "Pagamento a fornecedores", "cat": "pag_fornecedores", "conta": "2.14.01 – (-) Adiantamentos à Fornecedores de Mercadorias"},
     {"cod": "397", "nome": "PIS a Pagar", "grupo": "Impostos, encargos, parcelamentos e tributos", "cat": "pag_impostos", "conta": "2.05.07 – (-) PIS à Pagar"},
-    {"cod": "405", "nome": "Custas/Depósitos Judiciais", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.22 – (-) Despesas Legais e Judiciais"},
-    {"cod": "415", "nome": "Partes Relacionadas", "grupo": "Partes Relacionadas / Transferências", "cat": "pag_outros", "conta": "7.01.07 – (-) Partes Relacionadas", "revisar": true},
+    {"cod": "405", "nome": "Depósito Judicial Trabalhista", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.22 – (-) Despesas Legais e Judiciais"},
+    {"cod": "415", "nome": "Partes Relacionadas", "grupo": "Transferências / Partes Relacionadas", "cat": "pag_outros", "conta": "7.01.07 – (-) Partes Relacionadas", "revisar": true},
     {"cod": "419", "nome": "Acordos de Aluguel", "grupo": "Aluguel, condomínio e ocupação", "cat": "pag_ocupacao", "conta": "4.10.16 – (-) Acordos de Aluguel"},
-    {"cod": "421", "nome": "Seguros (Item 421)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros", "generico": true},
-    {"cod": "422", "nome": "Seguros (Item 422)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros", "generico": true},
-    {"cod": "424", "nome": "Seguros (Item 424)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros", "generico": true},
+    {"cod": "421", "nome": "Seguro da Frota e Veículos", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros"},
+    {"cod": "422", "nome": "Seguro das Lojas de Rua", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros"},
+    {"cod": "424", "nome": "Seguro Predial", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros"},
     {"cod": "430", "nome": "Inventários", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.38.14 – (-) Serviços de Inventário"},
-    {"cod": "431", "nome": "Viagens, alimentação, locomoção e veículos (Item 431)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
+    {"cod": "431", "nome": "Viagens e Reembolsos", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
     {"cod": "433", "nome": "Parcelamento ICMS PE", "grupo": "Impostos, encargos, parcelamentos e tributos", "cat": "pag_impostos", "conta": "7.11.02 – (-) Parcelamento ICMS Ordinario - PE"},
     {"cod": "436", "nome": "Parcelamento ICMS PB", "grupo": "Impostos, encargos, parcelamentos e tributos", "cat": "pag_impostos", "conta": "7.11.06 – (-) Parcelamento  ICMS Ordinario - PB"},
     {"cod": "439", "nome": "Parcelamento ICMS RN", "grupo": "Impostos, encargos, parcelamentos e tributos", "cat": "pag_impostos", "conta": "7.11.08 – (-) Parcelamento ICMS Ordinario - RN"},
-    {"cod": "443", "nome": "TI e sistemas (Item 443)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.09.02 – (-) Mensalidade de Sistemas", "generico": true},
+    {"cod": "443", "nome": "Mensalidade de Sistemas", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.09.02 – (-) Mensalidade de Sistemas"},
     {"cod": "444", "nome": "Link Internet Principal", "grupo": "Energia, água e telecom", "cat": "pag_utilidades", "conta": "4.09.04 – (-) Link de Internet Principal"},
     {"cod": "445", "nome": "Acordos Rescisão", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "7.21.05 – (-) Acordo de Recisoes Esposende"},
     {"cod": "446", "nome": "Acordos Rescisão", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "7.21.01 – (-) Acordo de Rescisoes Paqueta"},
-    {"cod": "459", "nome": "Seguros (Item 459)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros", "generico": true},
-    {"cod": "460", "nome": "Custas/Depósitos Judiciais", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.22 – (-) Despesas Legais e Judiciais"},
+    {"cod": "459", "nome": "Seguro de Carga", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.23 – (-) Seguros"},
+    {"cod": "460", "nome": "Custas Trabalhistas", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.22 – (-) Despesas Legais e Judiciais"},
     {"cod": "464", "nome": "Vigilância", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.38.13 – (-) Vigilância e Monitoramento"},
     {"cod": "468", "nome": "Aluguel Loja de Rua", "grupo": "Aluguel, condomínio e ocupação", "cat": "pag_ocupacao", "conta": "4.10.06 – (-) Aluguel de Loja de Rua"},
     {"cod": "469", "nome": "Aluguel Loja de Shopping", "grupo": "Aluguel, condomínio e ocupação", "cat": "pag_ocupacao", "conta": "4.10.07.01 – Aluguel Mensal Shopping"},
     {"cod": "474", "nome": "Link Internet Contingência", "grupo": "Energia, água e telecom", "cat": "pag_utilidades", "conta": "4.09.06 – (-) Link de Internet Contingencia"},
     {"cod": "475", "nome": "Obras", "grupo": "Obras / Investimentos", "cat": "inv_capex", "conta": "7.20.05 – (-) Obras (Expansão e Aquisições)"},
-    {"cod": "476", "nome": "Viagens, alimentação, locomoção e veículos (Item 476)", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento", "generico": true},
+    {"cod": "476", "nome": "Reembolsos", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.18.07 – (-) Deslocamento"},
     {"cod": "477", "nome": "Operacional DOK", "grupo": "Pagamento a fornecedores", "cat": "pag_fornecedores", "conta": "7.21.03 – (-) Operacional DOK"},
     {"cod": "483", "nome": "Obras Novas Lojas", "grupo": "Obras / Investimentos", "cat": "inv_capex", "conta": "7.20.05 – (-) Obras (Expansão e Aquisições)"},
-    {"cod": "485", "nome": "Marketing e publicidade (Item 485)", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing", "generico": true},
+    {"cod": "485", "nome": "Ações de Marketing – Lojas Novas", "grupo": "Marketing e publicidade", "cat": "pag_marketing", "conta": "4.33.15 – (-) Ações de Marketing"},
     {"cod": "509", "nome": "Indenização Trabalhista", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.03.03 – (-) Indenização Trabalhista"},
     {"cod": "510", "nome": "Treinamento", "grupo": "Despesas com Pessoal", "cat": "pag_folha", "conta": "4.04.01 – (-) Cursos e Treinamentos"},
     {"cod": "535", "nome": "Jurídico", "grupo": "Despesas administrativas e serviços", "cat": "pag_administrativas", "conta": "4.38.01 – (-) Assessoria Jurídica"}
@@ -28916,7 +29033,24 @@ const PAGTO17 = {
     return m;
   },
   /** categoria DFC que a tabela dá a uma saída importada do layout B ('' se não for dela ou se o Item não tem vínculo) */
-  categoriaDaSaida(s, tabela) { if (!s || s.erp17 !== 'B' || !s.item || !tabela) return ''; const it = tabela.get(this.codItem(s.item)); return it && !it.ignorar ? (it.cat || '') : ''; },
+  categoriaDaSaida(s, tabela, inferir) { if (!s || s.erp17 !== 'B' || !s.item || !tabela) return ''; const cod = this.codItem(s.item), it = tabela.get(cod) || (inferir ? this.inferir(cod, s.itemErp || s.itemNome) : null); return it && !it.ignorar ? (it.cat || '') : ''; },
+  /* v15.3 · Item que não está na tabela (nem no padrão, nem entre os ajustes do usuário) não fica "pendente": o grupo é inferido pelas palavras do nome que o ERP deu ao Item
+     (primeira regra que casar); sem pista, vai para Pagamento a fornecedores. Sempre marcado `inferido` + `revisar` (aparece em "conferir", nunca em "pendente"). A tabela vence a inferência. */
+  INFERENCIA: [
+    ['pag_repasse_credsystem', /CREDSYSTEM|REPASSE/], ['pag_ocupacao', /ALUGUE?L|CONDOMINIO|LOCACAO|IPTU/],
+    ['pag_folha', /SALARIO|FOLHA|FGTS|INSS|FERIAS|RESCIS|13O|DECIMO|PRO LABORE|VALE (TRANSPORTE|ALIMENTACAO|REFEICAO)|COMISSAO|PENSAO|TRABALHIST|SINDICAT|BENEFICIO|ESTAGI/],
+    ['pag_impostos', /IMPOSTO|TRIBUT|ICMS|\bISS\b|\bPIS\b|COFINS|IRPJ|CSLL|DARF|\bDAS\b|PARCELAMENTO|\bTAXA|IPVA|LICENCIAMENTO/], ['pag_utilidades', /ENERGIA|\bAGUA\b|TELEFON|INTERNET|CELULAR|\bLUZ\b|\bGAS\b|SANEAMENTO/],
+    ['pag_marketing', /MARKETING|PUBLICID|PROPAGANDA|MIDIA|GRAFIC|BRINDE|CAMPANHA|PANFLET|OUTDOOR/], ['inv_capex', /OBRA|REFORMA|MOVEIS|EQUIPAMENTO|COMPUTADOR|IMOBILIZADO|INSTALAC|CONSTRUC|INVESTIMENTO|AQUISICAO|BENFEITORIA/],
+    ['pag_tarifas', /TARIFA|JUROS|\bIOF\b|ENCARGOS BANC|MULTA BANC/], ['transf', /TRANSFERENCIA|PARTES RELACIONADAS|SOCIO|EMPRESTIMO/],
+    ['pag_fornecedores', /COMPRA|MERCADORIA|FORNECEDOR|FRETE|REVENDA/], ['pag_administrativas', /SERVICO|SEGURO|ADMINISTR|HONORARIO|CONTABIL|ADVOCAT|JURIDIC|JUDICIAL|SISTEMA|LIMPEZA|MANUTENCAO|CONSULTORIA|VIAGEM|TREINAMENTO|MATERIAL/],
+  ],
+  inferir(cod, nomeERP) {
+    const c = this.codItem(cod); if (!c) return null;
+    const nome = this.str(nomeERP).replace(/^\s*0*\d{1,5}\s*[-–.:]?\s*/, ''), n = this.norm(nome);
+    let cat = 'pag_fornecedores'; for (const [k, re] of this.INFERENCIA) { if (re.test(n.trim())) { cat = k; break; } }
+    const base = this.ITENS_PADRAO.find(x => x.cat === cat) || this.ITENS_PADRAO.find(x => x.cat === 'pag_fornecedores');
+    return { cod: c, nome: nome || `Item ${c}`, grupo: base.grupo, cat, conta: base.conta, inferido: true, revisar: true };
+  },
 
   /* ------------------------------ cabeçalho e detecção ------------------------------ */
   /** procura, nas primeiras linhas, a que tem TODAS as colunas exigidas (cada exigência = lista de nomes aceitos); devolve { i, col: { NOME_NORMALIZADO: índice } } */
@@ -29030,7 +29164,7 @@ const Pagto17 = {
   tabela() { return PAGTO17.tabelaItens(this.over()); },
   contasFcx() { try { const a = FCX.api(); return a ? a.contas() : null; } catch { return null; } },
   interpretar(sheets, opts = {}) { return PAGTO17.interpretar(sheets, { itens: this.over(), contasFcx: this.contasFcx(), ...opts }); },
-  categoriaDaSaida(s) { return PAGTO17.categoriaDaSaida(s, this.tabela()); },
+  categoriaDaSaida(s) { return PAGTO17.categoriaDaSaida(s, this.tabela(), typeof g152 === 'function' && g152()); },
   ROT_LAYOUT: { A: 'Modelo atual · Contas a Pagar', B: 'Modelo antigo do ERP · Relação dos Títulos Pagos' },
   /**
    * Abre o arquivo e devolve as abas em matrizes. Excel (.xlsx/.xls): datas viram Date. CSV/texto: lido como TEXTO (UTF-8 ou Windows-1252) sem interpretar nada — o SheetJS, por conta própria,
@@ -33331,7 +33465,7 @@ const Tela151 = {
 const Z152 = {
   RECURSO: 'gestao_v152',
   /** chaves do FCX que são compactadas ao gravar (as demais continuam em texto, mas também entram no cache local) */
-  CHAVES: ['esp2:saidas'],
+  CHAVES: ['esp2:saidas', 'esp2:orcamento'], /* v15.4: o Orçamento de Caixa 2027 gerado (~1,6 MB com 18,6 mil títulos de base) também vai compactado: editar uma célula regrava 2 fatias, não 21 */
   MARCA: 'z1:',
   /** abaixo disto (caracteres) não vale compactar */
   MIN_COMPACTAR: 20000,
@@ -33609,6 +33743,7 @@ const CNAB152 = {
       const catDe = o.categoriaDe || (() => ''), catItem = o.categoriaDeItem || (() => ''), valida0 = o.valida0 || (() => true), catPorId = new Map();
       for (const s of o.saidas || []) if (s && s.id != null) catPorId.set(String(s.id), catItem(s) || catDe(s.conta) || '');
       for (const l of L) for (const it of l.forn.titulos) { const cat = catPorId.get(String(it.id)); if (cat && cat !== CNAB17.CAT_LOTE && valida0(cat)) { const g = this.grupoDe(cat); if (g && g !== 'OPERACIONAL') { plano.naoRealocado.cents += it.cents; plano.naoRealocado.n++; plano.naoRealocado.porGrupo[g] = (plano.naoRealocado.porGrupo[g] || 0) + it.cents; } } }
+      for (const r of plano.avulsosRejeitados || []) if (valida0(r.cat)) { const g = this.grupoDe(r.cat); if (g && g !== 'OPERACIONAL') { plano.naoRealocado.cents += r.cents; plano.naoRealocado.n++; plano.naoRealocado.porGrupo[g] = (plano.naoRealocado.porGrupo[g] || 0) + r.cents; } } // v15.3: débito avulso que casou com título de Obras/Investimentos fica em Fornecedores (atividade travada)
     }
     plano.v152 = true; plano.permiteOutros = permite; this.recompor(plano, raw); return plano;
   },
@@ -33620,10 +33755,11 @@ const CNAB152 = {
   recompor(plano, raw) {
     const L = plano.lotes, R = plano.resumo;
     plano.aplicaveis = L.filter(l => l.aloc > 0);
-    R.nDesdobrados = plano.aplicaveis.length; R.titulosDesdobrados = plano.aplicaveis.reduce((s, l) => s + l.titulosN, 0);
-    R.valorRealocado = L.reduce((s, l) => s + (l.realocado || 0), 0) / 100; R.valorExplicado = L.reduce((s, l) => s + l.aloc, 0) / 100;
+    const LC = L.filter(l => !l.avulso), AC = plano.aplicaveis.filter(l => !l.avulso); // v15.3: lote CNAB × débito avulso (resumo próprio)
+    R.nDesdobrados = AC.length; R.titulosDesdobrados = AC.reduce((s, l) => s + l.titulosN, 0);
+    R.valorRealocado = LC.reduce((s, l) => s + (l.realocado || 0), 0) / 100; R.valorExplicado = LC.reduce((s, l) => s + l.aloc, 0) / 100; R.avulsos = CNAB17.resumoAvulsos(L.filter(l => l.avulso));
     L.forEach(l => { l.excedente = { cents: 0, n: 0, titulos: [] }; }); // v15.2: o aviso de excedente não existe mais
-    R.excedente = 0; R.nExcedente = 0; R.semTitulos = L.filter(l => l.semTitulos).length; R.abortados = L.filter(l => l.abortado).length;
+    R.excedente = 0; R.nExcedente = 0; R.semTitulos = LC.filter(l => l.semTitulos).length; R.abortados = L.filter(l => l.abortado).length;
     plano.alertas = L.filter(l => l.abortado).map(l => ({ tipo: 'conferencia', chave: l.chave, contaId: l.t.contaId, data: String(l.t.data).slice(0, 10), id: l.t.id, lote: l.cap / 100, valor: l.cap / 100, n: 0, titulos: [],
       msg: 'Conferência do desdobramento CNAB: o lote foi mantido pelo valor do extrato', motivo: l.abortado.motivo }));
     plano.integridade = CNAB17.verificar(raw, CNAB17.expandir(raw, plano));
@@ -33666,12 +33802,12 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
   const f2 = v => Fmt.brl(v);
 
   /* configuração: + "realocar também para outras atividades" (padrão: não) */
-  env(FluxoDFC, 'cfg17', function (o) { const b = o.call(this), d = Repo.get('config', this.K17) || {}; return { ...b, permiteOutrosGrupos: d.permiteOutrosGrupos === true }; });
+  env(FluxoDFC, 'cfg17', function (o) { const b = o.call(this), d = Repo.get('config', this.K17) || {}; return { ...b, permiteOutrosGrupos: d.permiteOutrosGrupos === true, avulsos: d.avulsos !== false }; }); // v15.3: avulsos ligado por padrão (só some se o usuário desligar)
   env(FluxoDFC, 'salvarCfg17', async function (o, k, v) {
-    if (k !== 'grupos') return o.call(this, k, v);
+    if (k !== 'grupos' && k !== 'avulsos') return o.call(this, k, v);
     if (!this.podeCfg17()) return UI.toast('Seu perfil não pode alterar a configuração do desdobramento CNAB.');
-    const atual = this.cfg17(), novo = { tolDias: atual.tolDias, modoTeto: atual.modoTeto, permiteOutrosGrupos: v === '1' };
-    await Repo.salvar('config', this.K17, novo, { modulo: 'fcx', rotulo: 'Desdobramento CNAB · configuração', detalhe: `realocar para outras atividades: ${novo.permiteOutrosGrupos ? 'sim (altera o Caixa Operacional)' : 'não (só dentro das atividades operacionais)'}` });
+    const atual = this.cfg17(), novo = { tolDias: atual.tolDias, modoTeto: atual.modoTeto, permiteOutrosGrupos: k === 'grupos' ? v === '1' : atual.permiteOutrosGrupos, avulsos: k === 'avulsos' ? v === '1' : atual.avulsos };
+    await Repo.salvar('config', this.K17, novo, { modulo: 'fcx', rotulo: 'Desdobramento CNAB · configuração', detalhe: k === 'avulsos' ? `casar boletos e pagamentos avulsos pelo valor (v15.3): ${novo.avulsos ? 'sim' : 'não'}` : `realocar para outras atividades: ${novo.permiteOutrosGrupos ? 'sim (altera o Caixa Operacional)' : 'não (só dentro das atividades operacionais)'}` });
     await this.atualizarBaseDFC(this.mesesCnab17()); App.render();
   });
 
@@ -33708,12 +33844,12 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
     if (Array.isArray(c.saidas) && c.vFcx !== FCX.versao && !c.carregando) this.garantirCnab17(); // o FCX gravou: relê a base em segundo plano (enquanto isso vale o plano anterior)
     if (c.erro) return null; // leitura da base falhou: sem desdobramento (a tela mostra o motivo); o extrato segue como o banco mandou
     if (!Array.isArray(c.saidas)) { if (!c.tentou && !c.carregando) this.garantirCnab17(); return null; }
-    const cfg = this.cfg17(), chave = ['extratos', 'config', 'contasBancarias', 'parceiros'].map(x => Repo.versao(x)).join('.') + '|' + c.em + '|' + cfg.tolDias + '|' + cfg.modoTeto + '|' + (cfg.permiteOutrosGrupos ? 1 : 0) + '|v152';
+    const cfg = this.cfg17(), chave = ['extratos', 'config', 'contasBancarias', 'parceiros'].map(x => Repo.versao(x)).join('.') + '|' + c.em + '|' + cfg.tolDias + '|' + cfg.modoTeto + '|' + (cfg.permiteOutrosGrupos ? 1 : 0) + '|' + (cfg.avulsos === false ? 0 : 1) + '|v153';
     if (c.memo?.v === chave) return c.memo.p;
     const regras = DFC.regras(), contas = new Map(this.contas().map(k => [k.id, this.norm(k.apelido || '')])), nomes = new Map(this.contas().map(k => [k.id, [k.apelido].filter(Boolean).map(x => String(x))]));
     const tabItens = typeof PAGTO17 !== 'undefined' ? PAGTO17.tabelaItens(typeof Pagto17 !== 'undefined' ? Pagto17.over() : {}) : null, raw = this.transacoes();
-    const p = CNAB152.planejar({ transacoes: raw, saidas: c.saidas, tolDias: cfg.tolDias, modoTeto: cfg.modoTeto, permiteOutrosGrupos: cfg.permiteOutrosGrupos, util: iso => DiasUteis.util(iso),
-      categoriaDe: conta => PrevistoFCX.categoriaDaConta(conta), categoriaDeItem: tabItens ? s => PAGTO17.categoriaDaSaida(s, tabItens) : null, nomesConta: id => nomes.get(id) || [], todasContas: [...nomes.values()].flat(),
+    const p = CNAB152.planejar({ transacoes: raw, saidas: c.saidas, tolDias: cfg.tolDias, modoTeto: cfg.modoTeto, permiteOutrosGrupos: cfg.permiteOutrosGrupos, util: iso => DiasUteis.util(iso), avulsos: cfg.avulsos !== false, // v15.3: débitos avulsos (boleto, pagamento do dia) também abatem os títulos
+      categoriaDe: conta => PrevistoFCX.categoriaDaConta(conta), categoriaDeItem: tabItens ? s => PAGTO17.categoriaDaSaida(s, tabItens, true) : null, nomesConta: id => nomes.get(id) || [], todasContas: [...nomes.values()].flat(),
       categoriaValida: id => { const k = DFC.cat(id); return !!k && DFC.compativel('S', k) && !DFC.neutra(k); }, classificar: t => DFC.classificar(t, regras),
       dica: (s, t) => { const ap = contas.get(t.contaId); return !!ap && ap.length >= 3 && this.norm([s.obs, s.formaPagamento, s.item].filter(Boolean).join(' ')).includes(ap); } });
     try { CNAB152.guardarMeses(p, raw, trs => DFC.consolidar(trs, regras)); } catch (e) { console.warn('[v15.2] prova do mês', e); }
@@ -33724,7 +33860,7 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
   /** Itens do ERP antigo sem vínculo (conta) nas Saídas: o botão "Itens do ERP" só aparece se houver */
   FluxoDFC.itensPendentes152 = function () {
     const lista = Array.isArray(this._c17.saidas) ? this._c17.saidas : [], tab = typeof Pagto17 !== 'undefined' ? Pagto17.tabela() : new Map(), cods = new Set();
-    for (const s of lista) { if (!s || s.erp17 !== 'B' || !s.item) continue; const it = tab.get(PAGTO17.codItem(s.item)); if (!it || !it.conta) cods.add(PAGTO17.codItem(s.item)); }
+    for (const s of lista) { if (!s || s.erp17 !== 'B' || !s.item) continue; const cod = PAGTO17.codItem(s.item), it = tab.get(cod) || PAGTO17.inferir(cod, s.itemErp || s.itemNome); if (!it || !it.conta) cods.add(cod); } // v15.3: Item fora da tabela é inferido pelo nome do ERP: só fica pendente quem o usuário esvaziou de propósito
     return [...cods];
   };
   env(FluxoDFC, 'botoesPagto17', function () {
@@ -33739,7 +33875,19 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
   env(FluxoDFC, 'podeImportarPagto17', function () { return false; });
 
   /* extrato: o aviso amarelo de excedente sai; lote abortado mostra o alerta de conferência no lugar de "sem títulos" */
+  /* v15.3 · débito AVULSO casado com título(s) pelo valor / nome: a linha do extrato mostra de onde veio a categoria (e o lançamento do banco segue igual) */
+  FluxoDFC.linhaAvulso153 = function (t, l) {
+    this.estilo17(); const f = f2, pode = this.podeCnab17();
+    if (l.abortado) return `<div class="c17" style="margin-top:4px"><span class="pill bad" title="${esc(l.abortado.motivo)}">Conferência: pagamento mantido pelo valor do extrato</span></div>`;
+    const como = { avulso: 'valor igual ao do título', grupo: 'valor igual à soma de títulos do dia', dia: 'os débitos do dia somam os títulos', nome: 'nome do favorecido' }[l.como] || l.como;
+    const lin = l.cats.map(g => `<tr><td>${esc(this.nomeCat17(g.cat))}</td><td class="num">${f(g.cents / 100)}</td></tr>${g.titulos.map(x => `<tr class="cell-sub"><td style="padding-left:18px">${esc(x.forn || '(sem fornecedor)')} · conta ${esc(x.conta || '—')}${x.item ? ' · Item ' + esc(x.item) : ''} · ${esc(Fmt.data(x.data))}${x.contaPag ? ' · pago por ' + esc(x.contaPag) : ''}</td><td></td></tr>`).join('')}`).join('') + (l.forn.n ? `<tr><td>Pagamento a fornecedores</td><td class="num">${f(l.forn.cents / 100)}</td></tr>` : '') + (l.resto > 0 ? `<tr><td>Permanece em Pagamento a fornecedores <span class="cell-sub">(diferença de centavos)</span></td><td class="num">${f(l.resto / 100)}</td></tr>` : '');
+    const nomes = l.cats.map(g => this.nomeCat17(g.cat)).join(' + ') || 'Pagamento a fornecedores';
+    const btn = pode ? `<div><button class="btn ghost sm c17-btn" data-a="fd-cnab-marcar" data-doc="${esc(t.docId)}" data-id="${esc(t.id)}" data-v="1" title="Trata esta saída como lote CNAB (pagamento em arquivo) em vez de pagamento avulso">Marcar como Lote CNAB</button></div>` : '';
+    return `<div class="c17 c153" style="margin-top:4px"><span class="cell-sub">Pagamento avulso · casado por ${esc(como)}</span> <details class="c17-det"><summary class="pill info">Abatido do Contas a Pagar: ${esc(nomes)} · R$ ${CNAB17.fmt(l.cap)}</summary><div class="tbl-wrap"><table class="nolabel"><thead><tr><th>Categoria DFC</th><th class="num">Valor</th></tr></thead><tbody>${lin}<tr class="tot"><td><b>Lançamento do extrato</b></td><td class="num"><b>${f(l.cap / 100)}</b></td></tr></tbody></table></div>
+      <p class="hint" style="margin:6px 0 0">O extrato e o saldo do banco não mudam; só a DFC enxerga a categoria do título.</p></details>${btn}</div>`;
+  };
   env(FluxoDFC, 'linhaCnab17', function (o, t) {
+    if (g17() && t && t.valor < 0) { const p0 = this.planoCnab17(), l0 = p0 && p0.porTx.get(CNAB17.chave(t)); if (l0 && l0.avulso) return this.linhaAvulso153(t, l0); }
     let h = o.call(this, t); if (!h) return h;
     h = h.replace(/<div class="cell-sub c17-alerta">[^<]*Excedente[^<]*<\/div>/g, '');
     const p = this.planoCnab17(), l = p && p.porTx.get(CNAB17.chave(t));
@@ -33751,22 +33899,25 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
   env(FluxoDFC, 'painelCnab17', function () {
     if (!g17()) return ''; this.estilo17(); const u = this.ui, c = this._c17, p = this.planoCnab17();
     if (!p) return c.erro ? `<div class="note warn c17-panel c17 c152">Desdobramento de lotes CNAB: ${esc(c.erro)} A DFC segue com os lotes inteiros em Pagamento a fornecedores. Use “Recalcular Desdobramento CNAB” para tentar de novo.</div>` : (c.carregando || !c.tentou ? `<div class="note c17-panel c17 c152">Desdobramento de lotes CNAB: lendo as Saídas do FCX…</div>` : '');
-    const mes = u.mes, L = p.lotes.filter(l => String(l.t.data).startsWith(mes)), ab = L.filter(l => l.abortado), integ = p.integridade, des = L.filter(l => l.aloc > 0), cfg = this.cfg17(), pode = this.podeCfg17();
-    if (!L.length && integ.ok) return '';
-    const real = des.reduce((s, l) => s + (l.realocado || 0), 0), nr = p.naoRealocado && p.naoRealocado.cents ? p.naoRealocado : null;
-    const prova = integ.ok ? `<span class="c152-prova" title="Conferência: a soma dos lançamentos do extrato é igual à soma da DFC">Total do extrato ${f2(integ.totalExtrato)} = Total da DFC ${f2(integ.totalDfc)} ✓</span>` : '<span class="pill bad">integridade</span>';
-    const linha = `<b>Desdobramento de lotes CNAB</b> · <span class="c152-lotes">${des.length} lote${des.length === 1 ? '' : 's'} desdobrado${des.length === 1 ? '' : 's'}</span> · <span class="c152-valor">${f2(real / 100)} realocados de Pagamento a fornecedores</span> · ${prova}${ab.length ? ` <span class="pill bad c152-conferir">${ab.length} lote${ab.length === 1 ? '' : 's'} em conferência</span>` : ''}`;
+    const mes = u.mes, L0 = p.lotes.filter(l => String(l.t.data).startsWith(mes)), L = L0.filter(l => !l.avulso), AV = L0.filter(l => l.avulso && l.aloc > 0), ab = L0.filter(l => l.abortado), integ = p.integridade, des = L.filter(l => l.aloc > 0), cfg = this.cfg17(), pode = this.podeCfg17();
+    if (!L0.length && integ.ok) return '';
+    const real = des.reduce((s, l) => s + (l.realocado || 0), 0), nr = p.naoRealocado && p.naoRealocado.cents ? p.naoRealocado : null, avCents = AV.reduce((s, l) => s + l.cap, 0), pv = p.provasMes && p.provasMes.get(mes);
+    const prova = integ.ok ? `<span class="c152-prova" title="Conferência: a soma dos lançamentos do extrato é igual à soma da DFC">Total do extrato ${f2(integ.totalExtrato)} = Total da DFC ${f2(integ.totalDfc)} ✓</span>${pv && pv.extratoCents === pv.categoriasCents ? ` <span class="c153-prova" title="Prova do mês: a soma de todas as categorias da DFC é igual à soma dos lançamentos do OFX">Σ categorias ${f2(pv.categoriasCents / 100)} = Σ OFX ${f2(pv.extratoCents / 100)} ✓</span>` : ''}` : '<span class="pill bad">integridade</span>';
+    const linha = `<b>Desdobramento de lotes CNAB</b> · <span class="c152-lotes">${des.length} lote${des.length === 1 ? '' : 's'} desdobrado${des.length === 1 ? '' : 's'}</span> · <span class="c152-valor">${f2(real / 100)} realocados de Pagamento a fornecedores</span>${AV.length ? ` · <span class="c153-avulsos">${AV.length} pagamento${AV.length === 1 ? '' : 's'} avulso${AV.length === 1 ? '' : 's'} casado${AV.length === 1 ? '' : 's'} com títulos (${f2(avCents / 100)})</span>` : ''} · ${prova}${ab.length ? ` <span class="pill bad c152-conferir">${ab.length} lote${ab.length === 1 ? '' : 's'} em conferência</span>` : ''}`;
     const sel = pode ? `<div class="row" style="gap:10px;flex-wrap:wrap;margin:8px 0"><div class="field"><label class="lbl" for="c17tol">Tolerância de data</label><select id="c17tol" data-a="fd-cnab-cfg" data-k="tol">${[0, 1, 2, 3].map(n => `<option value="${n}" ${n === cfg.tolDias ? 'selected' : ''}>${n === 0 ? 'só o mesmo dia' : '± ' + n + ' dia' + (n > 1 ? 's' : '') + ' útil' + (n > 1 ? 'eis' : '')}</option>`).join('')}</select></div>
         <div class="field"><label class="lbl" for="c17modo">Se os títulos passarem do lote</label><select id="c17modo" data-a="fd-cnab-cfg" data-k="modo"><option value="prioridade" ${cfg.modoTeto === 'prioridade' ? 'selected' : ''}>Abater por prioridade (data exata, maior valor)</option><option value="proporcional" ${cfg.modoTeto === 'proporcional' ? 'selected' : ''}>Abater proporcionalmente</option></select></div>
-        <div class="field"><label class="lbl" for="c152grp">Atividades da DFC</label><select id="c152grp" data-a="fd-cnab-cfg" data-k="grupos"><option value="0" ${cfg.permiteOutrosGrupos ? '' : 'selected'}>Só dentro das operacionais (preserva o Caixa Operacional)</option><option value="1" ${cfg.permiteOutrosGrupos ? 'selected' : ''}>Também para Investimento / Financiamento (altera o Caixa Operacional)</option></select></div></div>`
-      : `<p class="hint" style="margin:8px 0">Tolerância: ± ${cfg.tolDias} dia(s) útil(eis) · teto ${cfg.modoTeto === 'proporcional' ? 'proporcional' : 'por prioridade'} · ${cfg.permiteOutrosGrupos ? 'realoca também para Investimento / Financiamento' : 'realoca só dentro das atividades operacionais'}.</p>`;
+        <div class="field"><label class="lbl" for="c152grp">Atividades da DFC</label><select id="c152grp" data-a="fd-cnab-cfg" data-k="grupos"><option value="0" ${cfg.permiteOutrosGrupos ? '' : 'selected'}>Só dentro das operacionais (preserva o Caixa Operacional)</option><option value="1" ${cfg.permiteOutrosGrupos ? 'selected' : ''}>Também para Investimento / Financiamento (altera o Caixa Operacional)</option></select></div>
+        <div class="field"><label class="lbl" for="c153av">Boletos e pagamentos avulsos</label><select id="c153av" data-a="fd-cnab-cfg" data-k="avulsos"><option value="1" ${cfg.avulsos ? 'selected' : ''}>Casar com os títulos pelo valor (±R$ 0,05, mesma conta, ±${cfg.tolDias} dia útil)</option><option value="0" ${cfg.avulsos ? '' : 'selected'}>Não casar (só lotes CNAB)</option></select></div></div>`
+      : `<p class="hint" style="margin:8px 0">Tolerância: ± ${cfg.tolDias} dia(s) útil(eis) · teto ${cfg.modoTeto === 'proporcional' ? 'proporcional' : 'por prioridade'} · ${cfg.permiteOutrosGrupos ? 'realoca também para Investimento / Financiamento' : 'realoca só dentro das atividades operacionais'} · pagamentos avulsos ${cfg.avulsos ? 'casados pelo valor' : 'não casados'}.</p>`;
+    const COMO = { avulso: 'valor do título', grupo: 'soma de títulos', dia: 'dia inteiro', nome: 'nome do favorecido' }, avList = AV.length ? `<details class="c153-lista" style="margin:8px 0"><summary class="hint">Ver os ${AV.length} pagamento${AV.length === 1 ? '' : 's'} avulso${AV.length === 1 ? '' : 's'} casado${AV.length === 1 ? '' : 's'} em ${esc(this.mesLabel(mes))}</summary><div class="tbl-wrap"><table class="nolabel"><thead><tr><th>Data</th><th>Categoria DFC</th><th>Como casou</th><th class="num">Valor</th></tr></thead><tbody>${AV.slice().sort((a, b) => String(a.t.data).localeCompare(String(b.t.data)) || b.cap - a.cap).slice(0, 80).map(l => `<tr><td class="mono">${esc(Fmt.data(l.t.data))}</td><td>${esc(l.cats.map(g => this.nomeCat17(g.cat)).join(' + '))}</td><td class="cell-sub">${esc(COMO[l.como] || l.como)}</td><td class="num">${f2(l.cap / 100)}</td></tr>`).join('')}</tbody></table></div>${AV.length > 80 ? `<p class="hint">Mostrando os 80 primeiros.</p>` : ''}</details>` : '';
     const confer = ab.length ? `<div class="note warn c152-alertas" style="margin:8px 0"><b>Conferência:</b> ${ab.length} lote${ab.length === 1 ? ' foi mantido' : 's foram mantidos'} pelo valor do extrato (sem desdobramento) porque a soma das categorias não fechou com o lote: ${ab.slice(0, 5).map(l => `${esc(Fmt.data(l.t.data))} · R$ ${CNAB17.fmt(l.cap)} — ${esc(l.abortado.motivo)}`).join('; ')}${ab.length > 5 ? '…' : ''}.</div>` : '';
     const reprov = p.mesesReprovados && p.mesesReprovados.length ? `<div class="note warn" style="margin:8px 0">A prova do mês não fechou em ${p.mesesReprovados.map(m => esc(this.mesLabel(m.mes))).join(', ')}: os lotes desses meses ficam como no extrato.</div>` : '';
     const aviso = nr ? `<p class="hint" style="margin:6px 0">R$ ${CNAB17.fmt(nr.cents)} de títulos de ${Object.keys(nr.porGrupo).map(g => esc((DFC_GRUPOS[g] || g).split(' (')[0].toLowerCase())).join(' e ')} ficaram em Pagamento a fornecedores para o Caixa Operacional não mudar (altere em “Atividades da DFC”${pode ? '' : ' — peça a um perfil com acesso'}).</p>` : '';
     const semCad = p.contasSemCadastro && p.contasSemCadastro.length ? `<p class="hint c17-alerta" style="margin:6px 0 0">Títulos pagos por conta que não está no cadastro de Contas Bancárias ficam fora dos lotes: ${p.contasSemCadastro.slice(0, 5).map(x => `${esc(x.nome)} (${x.n} título${x.n === 1 ? '' : 's'}, ${f2(x.cents / 100)})`).join('; ')}${p.contasSemCadastro.length > 5 ? '…' : ''}.</p>` : '';
     return `<div class="panel c17-panel c17 c152" id="c152-resumo"><details ${ab.length || !integ.ok || (p.mesesReprovados && p.mesesReprovados.length) ? 'open' : ''}><summary>${linha}</summary>
       <p class="hint" style="margin:8px 0">O banco debita um lançamento por arquivo de pagamento (CNAB). A DFC o distribui pelas categorias dos títulos <b>Pago</b> de FCX › Saídas (mesma conta bancária, data do pagamento ±${cfg.tolDias} dia(s) útil(eis)). O extrato, o total de saídas e o saldo do banco não mudam: a soma das categorias é exatamente o valor do lote.</p>
-      ${integ.ok ? '' : `<div class="note bad">O desdobramento foi desligado porque a conferência com o extrato falhou (diferença ${f2(integ.dif)}). A DFC usa o extrato como está.</div>`}${confer}${reprov}${aviso}${sel}${semCad}</details></div>`;
+      ${cfg.avulsos ? `<p class="hint" style="margin:8px 0">Boletos e pagamentos avulsos (que não são lote CNAB) também abatem os títulos: o débito que tem o valor de um título <b>Pago</b> (±R$ 0,05, mesma conta, ±${cfg.tolDias} dia útil) — ou a soma de títulos do dia — passa por inteiro para a categoria do título (ex.: Repasse de prestações à Credsystem). Em caso de dúvida (duas categorias com o mesmo valor) nada é alterado.</p>` : ''}
+      ${integ.ok ? '' : `<div class="note bad">O desdobramento foi desligado porque a conferência com o extrato falhou (diferença ${f2(integ.dif)}). A DFC usa o extrato como está.</div>`}${confer}${reprov}${aviso}${sel}${avList}${semCad}</details></div>`;
   });
 })();
 
@@ -33956,12 +34107,12 @@ const Leitor1521 = {
           const cred = P.crediario(forma); // v15.2.2: o crediário (Forma Pagto 4-CR) É um título pago e entra em FCX › Saídas; vai marcado (crediario:true) e o desdobramento CNAB da DFC não o usa (não sai do banco num lote)
           if (!pag) { rel.contagem.semData++; ignora(aba.nome, linha, 'invalida', 'Data de Pagamento ausente ou inválida', cod0); continue; }
           if (vlr == null || !(vlr > 0)) { rel.contagem.semValor++; ignora(aba.nome, linha, 'invalida', vlr == null ? 'Vlr Líquido ausente ou inválido' : 'Vlr Líquido zerado ou negativo', cod0); continue; }
-          const cod = cod0 || this.codPorNome(itemRaw, tabela), it = cod ? tabela.get(cod) : null;
+          const cod = cod0 || this.codPorNome(itemRaw, tabela), it = cod ? (tabela.get(cod) || P.inferir(cod, itemRaw)) : null; // v15.3: Item fora da tabela → inferido pelo nome do ERP (não fica sem vínculo)
           if (it && it.ignorar) { rel.contagem.itemIgnorado++; ignora(aba.nome, linha, 'ignorada', `Item ${cod} marcado para ignorar`, cod); continue; }
           const cp = this.contaPag(contaRaw), obs = P.str(g(r, 'DESCRICAO DO TITULO', 'DESCRICAO TITULO', 'DESCRICAO', 'HISTORICO')), loja = P.str(g(r, 'NOME LOJA', 'LOJA')), gestao = P.str(g(r, 'GESTAO'));
           if (!cp) rel.contagem.semConta++;
           if (cred) rel.contagem.crediario++;
-          const pi = cod ? (porItem.get(cod) || porItem.set(cod, { cod, nome: it ? it.nome : '(sem vínculo)', cat: it ? it.cat : '', conta: it ? it.conta : '', mapeado: !!(it && it.conta), n: 0, cents: 0 }).get(cod)) : null; if (pi) { pi.n++; pi.cents += P.cents(vlr); }
+          const pi = cod ? (porItem.get(cod) || porItem.set(cod, { cod, nome: it ? it.nome : '(sem vínculo)', cat: it ? it.cat : '', conta: it ? it.conta : '', mapeado: !!(it && it.conta), inferido: !!(it && it.inferido), revisar: !!(it && (it.revisar || it.generico || it.inferido)), n: 0, cents: 0 }).get(cod)) : null; if (pi) { pi.n++; pi.cents += P.cents(vlr); }
           fim({ id: idDe('B', [pag, P.cents(vlr), P.norm(forn), P.norm(cp), cod, P.norm(obs).slice(0, 60)]), date: pag, dataPagamento: pag, conta: contaFcx(it && it.conta) || '(sem conta)', centro: loja || gestao || 'Gestão', tipo: 'pago',
             valor: Math.round((vlr + Number.EPSILON) * 100) / 100, fornecedor: forn, obs, formaPagamento: forma, contaPagamento: cp, item: cod, itemNome: it ? it.nome : '', itemErp: itemRaw, erp17: 'B', origemModelo: 'erp_legado', ...(cred ? { crediario: true } : {}) });
         } else {
@@ -33985,7 +34136,8 @@ const Leitor1521 = {
     rel.competencias = [...meses].filter(m => /^\d{4}-\d{2}$/.test(m)).sort();
     rel.porItem = [...porItem.values()].sort((a, b) => b.cents - a.cents || (a.cod < b.cod ? -1 : 1));
     rel.itensSemVinculo = rel.porItem.filter(x => !x.mapeado).map(x => x.cod);
-    rel.itensRevisar = rel.porItem.filter(x => { const it = tabela.get(x.cod); return it && (it.revisar || it.generico); }).map(x => ({ cod: x.cod, nome: x.nome, n: x.n, cents: x.cents, motivo: tabela.get(x.cod).revisar ? 'conferir contra o OFX / Transferências entre contas antes de confiar' : 'o ERP não deu o nome do Item: só o grupo é certo' }));
+    rel.itensInferidos = rel.porItem.filter(x => x.inferido).map(x => x.cod);
+    rel.itensRevisar = rel.porItem.filter(x => x.revisar).map(x => ({ cod: x.cod, nome: x.nome, n: x.n, cents: x.cents, motivo: x.inferido ? 'Item fora da tabela: categoria inferida pelo nome do ERP — conferir' : (tabela.get(x.cod) || {}).revisar ? 'conferir contra o OFX / Transferências entre contas antes de confiar' : 'o ERP não deu o nome do Item: só o grupo é certo' }));
     rel.contasPagamento = [...contas.values()].sort((a, b) => b.cents - a.cents);
     const ign = Object.entries(rel.statusIgnorados).sort((a, b) => b[1] - a[1]);
     if (ign.length) rel.avisos.push(`${rel.contagem.naoPago} linha(s) do ${this.ROTULO.erp_sallamos} ficaram de fora porque o Status não é Pago (${ign.map(([k, n]) => `${k}: ${n}`).join(' · ')}). Só entram títulos Pago com Valor Pago maior que zero.`);
@@ -34673,6 +34825,20 @@ window.Recursos = Recursos; /* v13.77: o FCX (iframe) consulta os recursos liber
 /* v13.78 · ponte de leitura para o Recebível Diário do FCX (iframe): cartão do Resumo do Fechamento (Auditoria de
    Adquirentes) e prestação da Conciliação dos recebimentos (Retaguarda) do dia — só leitura, pelo banco do ambiente. */
 window.PainelFCX = {
+  /** v15.4 · Contratos de Locação ativos (normalizados) para o Gerador de Orçamento de Caixa 2027 do FCX: valor_atual, índice, data-base do próximo reajuste, vigência e a loja. Só quem abre os Contratos (lojas.contratos.ver) e com a tabela carregada; senão { ok:false, erro } e o gerador usa o último aluguel pago. */
+  contratosLocacao154() {
+    try {
+      if (!Auth.can('lojas.contratos.ver')) return { ok: false, erro: 'seu acesso não abre os Contratos de Locação (Lojas › Contratos)' };
+      if (!Repo.prontas.has('contratos_locacao')) return { ok: false, erro: 'os Contratos de Locação ainda estão sendo carregados (alguns segundos depois do login): aguarde um instante e gere de novo' };
+      const hoje = Datas.hojeISO();
+      const contratos = ContratosLocacao.matriz({ inativos: false }).filter(c => ContratosLocacao.tipo(c) === 'locacao' && c.status !== 'Inativo' && Number(c.valor_atual) > 0).map(c => {
+        const l = ContratosLocacao.lojaDoContrato(c), cc = c.loja_id ? RH.get('centros', c.loja_id) : null;
+        return { id: c.id, status: c.status, locador: c.locador || '', valor: Number(c.valor_atual) || 0, indice: c.indice_reajuste || '', dataBase: REAJ.dataBase(c, hoje) || '', inicio: c.data_inicio || '', fim: c.data_vencimento || '',
+          reajusteManualPct: c.reajuste_manual_pct == null ? null : c.reajuste_manual_pct, lojaCodigo: l ? String(l.codigo || '') : '', centro: cc ? cc.nome : (l ? `${l.codigo} - ${l.nome}` : '') };
+      });
+      return { ok: true, contratos, em: new Date().toISOString() };
+    } catch (e) { return { ok: false, erro: (e && e.message) || String(e) }; }
+  },
   /** v13.86 · plano de contas do FCX: lista somente leitura vinda do Módulo Contábil (de-para FCX → plano único). */
   async planoContas() {
     if (!Recursos.ativo('contabil_v1386')) return { ok: false, motivo: 'recurso' };
