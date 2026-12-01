@@ -13,6 +13,8 @@
        (painel_notificacoes_log) e os números instantâneos (painel_notificacoes_instantaneo): são registros históricos/derivados, não configuração. */
 
 export const RAIZES_FORA = ['auditoria', 'presenca', 'sistema', 'amb'];
+/** v15.5 · documentos avulsos que ficam fora do backup e não são apagados por uma restauração: segredos (a chave de API da IA em config/integracoes). */
+export const DOCS_FORA = ['config/integracoes'];
 
 /** Tabelas relacionais de configuração que entram nos dois backups (além da tabela `documentos`). */
 export const TABELAS = [

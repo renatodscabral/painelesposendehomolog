@@ -2203,7 +2203,8 @@ const SyncEco = {
    • Gravações agrupadas em lote (uma ida ao servidor por rajada); "tempo real" por consulta de mudanças a cada 5 s
      (30 s com a aba em segundo plano). Arquivos (PDF/imagens) em partes de 1 MB no próprio banco (/_blob/<id>). */
 class NetlifyAdapter {
-  constructor(api = '/api/docs') { this.api = api; this.tipo = 'nuvem'; this.netlify = true; this.rotulo = 'Netlify Database (Postgres)'; this.cols = new Map(); this.docsW = new Map(); this.fila = []; this._t = null; this._envio = null; this.seq = null; this._seqP = null; this._poll = null; this._remotos = {}; }
+  static GZIP_MIN = 100 * 1024;
+  constructor(api = '/api/docs') { this.api = api; this.tipo = 'nuvem'; this.netlify = true; this.rotulo = 'Netlify Database (Postgres)'; this.cols = new Map(); this.docsW = new Map(); this.fila = []; this._t = null; this._envio = null; this.seq = null; this._seqP = null; this._poll = null; this._remotos = {}; this.stats = { lotes: 0, gzip: 0, bytes: 0, bytesGz: 0 }; }
   /** v13.76 · Banco de OUTRO ambiente (outro site do Netlify), pela Gestão de Ambientes: /api/ambientes/<id>/docs → /api/inter no site de destino. */
   remotoDe(id) { return (this._remotos[id] ||= Object.assign(new NetlifyAdapter('/api/ambientes/' + id + '/docs'), { remoto: id, rotulo: 'Netlify Database · ' + (AMBIENTES.find(a => a.id === id)?.rotulo || id) })); }
   static async detectar() {
@@ -2215,9 +2216,9 @@ class NetlifyAdapter {
       if (!j || j.app !== 'painel-gestao-esposende') return null; const n = new NetlifyAdapter(); n.info = j; return n; /* v13.76: ambiente do site e endereços dos demais */
     } catch { return null; }
   }
-  async _req(metodo, url, corpo, bruto = false, tent = 0) {
+  async _req(metodo, url, corpo, bruto = false, tent = 0, extra = null) {
     let r;
-    try { r = await fetch(url, { method: metodo, credentials: 'same-origin', cache: 'no-store', headers: { 'x-painel': '1', ...(corpo !== undefined && !bruto ? { 'content-type': 'application/json' } : {}) }, body: corpo === undefined ? undefined : bruto ? corpo : JSON.stringify(corpo) }); }
+    try { r = await fetch(url, { method: metodo, credentials: 'same-origin', cache: 'no-store', headers: { 'x-painel': '1', ...(corpo !== undefined && !bruto ? { 'content-type': 'application/json' } : {}), ...(extra || {}) }, body: corpo === undefined ? undefined : bruto ? corpo : JSON.stringify(corpo) }); }
     catch (e) { if (metodo === 'GET' && tent < 2) { await sleep(500 * (tent + 1)); return this._req(metodo, url, corpo, bruto, tent + 1); } const x = new Error('Sem conexão com o servidor do painel.'); x.code = 'unavailable'; throw x; }
     if (r.status >= 500 && metodo === 'GET' && tent < 2) { await sleep(500 * (tent + 1)); return this._req(metodo, url, corpo, bruto, tent + 1); }
     const j = await r.json().catch(() => ({}));
@@ -2250,6 +2251,25 @@ class NetlifyAdapter {
     const w = this.cols.get(col); if (w?.mapa) { docs.forEach(d => w.mapa.set(d.id, { id: d.id, ...d.dados })); this._emitir(w); }
     return r;
   }
+  /** v15.4.1 · gzip de um texto (CompressionStream: fora da thread principal); null se o navegador não sabe compactar */
+  static async gzip(texto) {
+    if (typeof CompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') return null;
+    try { return new Uint8Array(await new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); } catch { return null; }
+  }
+  /** v15.4.1 · UM lote de gravação: acima de ~100 KB vai compactado em gzip (Content-Encoding: gzip; o lote de uma conta/mês de 40 mil lançamentos cai de MBs para centenas de KB).
+   *  Só no banco do próprio site (não nos ambientes remotos, que passam pelo proxy). Servidor/navegador sem suporte (400/415 ao receber gzip): reenvia o MESMO lote em JSON puro e passa a usá-lo. */
+  async _lote(ops) {
+    const st = this.stats; st.lotes++;
+    const texto = JSON.stringify({ ops }); st.bytes += texto.length; // v15.4.1: só para medir e decidir o gzip; o corpo comum segue como objeto (o _req o serializa, como antes)
+    if (!this._semGzip && !this.remoto && this.api === '/api/docs' && texto.length > NetlifyAdapter.GZIP_MIN) {
+      const z = await NetlifyAdapter.gzip(texto);
+      if (z && z.length < texto.length * 0.9) {
+        try { const r = await this._req('POST', this.api + '/lote', z, true, 0, { 'content-type': 'application/json', 'content-encoding': 'gzip' }); st.gzip++; st.bytesGz += z.length; return r; }
+        catch (e) { if (!(e && [400, 413, 415].includes(e.status))) throw e; this._semGzip = true; return this._req('POST', this.api + '/lote', { ops }); } // o servidor não aceitou o corpo compactado: reenvia em JSON puro e lembra
+      }
+    }
+    return this._req('POST', this.api + '/lote', { ops });
+  }
   _enfileirar(op) { return new Promise((ok, falha) => { this.fila.push({ ...op, ok, falha }); if (!this._t) this._t = setTimeout(() => { this._t = null; this._descarregar(); }, 0); }); }
   async _esvaziar() { while (this.fila.length || this._envio) { if (this.fila.length && !this._envio) this._descarregar(); await this._envio; } }
   _descarregar() {
@@ -2261,7 +2281,7 @@ class NetlifyAdapter {
       if (atual.length) lotes.push(atual);
       for (const lote of lotes) {
         try {
-          const r = await this._req('POST', this.api + '/lote', { ops: lote.map(({ op, caminho, dados }) => ({ op, caminho, dados })) });
+          const r = await this._lote(lote.map(({ op, caminho, dados }) => ({ op, caminho, dados })));
           lote.forEach((o, i) => { const x = r.resultados[i]; if (x?.ok) { this._local(o); o.ok(); this._gravou = true; } else { const e = new Error(x?.erro || 'Falha ao gravar.'); e.status = x?.status; e.codigo = x?.codigo || ''; e.code = x?.status === 403 ? 'permission-denied' : 'unavailable'; o.falha(e); } });
         } catch (e) { lote.forEach(o => o.falha(e)); }
       }
@@ -3235,9 +3255,59 @@ const Arquivos = {
   acao(a, el, ev) { if (a === 'arq-baixar') { ev?.stopPropagation?.(); return this.baixar(this._refs?.get(el.dataset.k)); } if (a === 'arq-ver') { ev?.stopPropagation?.(); return this.ver(this._refs?.get(el.dataset.k)); } },
 };
 
-/** Leitura inteligente de documentos via IA (capacidade `sample` do Claude). */
+/**
+ * Leitura inteligente de documentos via IA. Dois caminhos:
+ *   1) dentro do claude.ai: a capacidade `sample` (como sempre foi);
+ *   2) v15.5 · no Netlify: a Function /api/ia-ler-documento — o navegador extrai o texto do PDF (PDF.js) e o servidor chama a Anthropic (Claude) ou a OpenAI com a chave de
+ *      Configurações → Integrações (config/integracoes) ou, se não houver, com ANTHROPIC_API_KEY / OPENAI_API_KEY do Netlify. A chave NUNCA chega ao navegador, e o servidor é
+ *      quem guarda os prompts (o navegador só diz o `tipo` do documento).
+ */
 const IA = {
-  get disponivel() { return !!Cloud.caps.sample && Auth.can('ia.resumo'); },
+  PERMS_SERVIDOR: ['ia.resumo', 'lojas.contratos.editar', 'lojas.contrato.editar'], // as mesmas que a Function aceita
+  SEM_CHAVE: 'Configure a chave OpenAI ou Anthropic em Configurações → Integrações ou na variável ANTHROPIC_API_KEY do Netlify.',
+  /** estado da consulta ao servidor: novo → verificando → ok | erro (dados = resposta do GET, sem chave) */
+  srv: { estado: 'novo', dados: null, erro: '', ts: 0, p: null },
+  get noServidor() { return !!Cloud.base?.netlify && !Cloud.caps.sample; },
+  get podeServidor() { return this.PERMS_SERVIDOR.some(p => Auth.can(p)); },
+  get disponivel() {
+    if (Cloud.caps.sample) return Auth.can('ia.resumo');
+    if (!this.noServidor || !this.podeServidor) return false;
+    this.verificar(); // em segundo plano; quando a resposta muda a disponibilidade, a tela é redesenhada
+    return this.srv.estado === 'ok' && this.srv.dados?.disponivel === true;
+  },
+  /** GET /api/ia-ler-documento (ou POST com corpo). Erros viram Error com .status e .dados; 404 = função ainda não publicada. */
+  async requisitar(metodo, corpo) {
+    let r;
+    try { r = await fetch('/api/ia-ler-documento', { method: metodo, credentials: 'same-origin', cache: 'no-store', headers: { 'x-painel': '1', ...(corpo ? { 'content-type': 'application/json' } : {}) }, body: corpo ? JSON.stringify(corpo) : undefined }); }
+    catch { throw Object.assign(new Error('Sem conexão com o servidor do painel.'), { status: 0 }); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(r.status === 404 && !j.erro ? 'O servidor do painel ainda não tem a leitura por IA (publique a v15.5 completa no Netlify).' : (j.erro || 'Erro ' + r.status + ' no servidor do painel.')), { status: r.status, dados: j });
+    return j;
+  },
+  /** Consulta o servidor (status sem a chave) no máximo a cada 5 min; forcar = true ignora o prazo. Devolve a promessa do estado. */
+  verificar(forcar = false) {
+    const s = this.srv;
+    if (!this.noServidor || !this.podeServidor) return Promise.resolve(s);
+    if (s.p) return s.p;
+    if (s.estado !== 'novo' && !forcar && Date.now() - s.ts < 300000) return Promise.resolve(s);
+    const antes = s.estado === 'ok' && s.dados?.disponivel === true;
+    if (s.estado === 'novo') s.estado = 'verificando';
+    s.p = this.requisitar('GET').then(j => { s.dados = j; s.estado = 'ok'; s.erro = ''; }).catch(e => { s.dados = null; s.estado = 'erro'; s.erro = e.message; })
+      .then(() => { s.ts = Date.now(); s.p = null; if ((s.estado === 'ok' && s.dados?.disponivel === true) !== antes) { try { App.render(); } catch { } } return s; });
+    return s.p;
+  },
+  /** O que a tela deve dizer: { estado: ok | verificando | sem-chave | sem-permissao | erro | fora, mensagem, rotulo? } */
+  diagnostico() {
+    if (Cloud.caps.sample) return Auth.can('ia.resumo') ? { estado: 'ok', rotulo: 'IA do claude.ai' } : { estado: 'sem-permissao', mensagem: 'Seu acesso não libera a leitura por IA (permissão “Leitura e resumo por IA”).' };
+    if (!Cloud.base?.netlify) return { estado: 'fora', mensagem: 'A leitura por IA não está disponível neste acesso: ela funciona no painel publicado no Netlify (com a chave de IA configurada) ou aberto no claude.ai.' };
+    if (!this.podeServidor) return { estado: 'sem-permissao', mensagem: 'Seu acesso não libera a leitura de documentos por IA (é preciso poder editar Contratos e apólices).' };
+    const s = this.srv;
+    if (s.estado === 'novo' || s.estado === 'verificando') return { estado: 'verificando', mensagem: 'Verificando a configuração da IA no servidor…' };
+    if (s.estado === 'erro') return { estado: 'erro', mensagem: s.erro || 'Não foi possível consultar o servidor de IA agora.' };
+    const d = s.dados || {};
+    if (!d.disponivel) return { estado: 'sem-chave', mensagem: d.motivo || this.SEM_CHAVE };
+    return { estado: 'ok', origem: d.origem, provedor: d.provedorRotulo || d.provedor, modelo: d.modelo, rotulo: `${d.provedorRotulo || d.provedor} · ${d.modelo} (${d.origem === 'integracoes' ? 'chave de Integrações' : 'variável do Netlify'})` };
+  },
   PROMPTS: {
     contrato: `Você é analista jurídico-financeiro da Esposende, rede varejista de calçados do Nordeste (lojas de rua, shopping e hipermercado).
 Leia o CONTRATO DE LOCAÇÃO e responda APENAS com JSON válido neste formato:
@@ -3258,30 +3328,49 @@ Priorize: coberturas de incêndio, roubo/furto qualificado de mercadorias, danos
   },
   /** Gera o resumo. `tipo` = 'contrato' | 'apolice'. */
   async resumir(tipo, fileOuBlob, onStatus = () => { }) {
-    const r = await this.executar(this.PROMPTS[tipo], fileOuBlob, onStatus);
+    const r = await this.executar(this.PROMPTS[tipo], fileOuBlob, onStatus, { tipo: tipo + '-resumo' });
     return { ...r.json, geradoEm: new Date().toISOString(), geradoPor: Auth.id, paginas: r.paginas };
   },
   /**
    * Motor genérico: extrai o texto do PDF (PdfTexto), monta prompt + documento e pede JSON à IA.
    * Usado pelos resumos (contrato/apólice) e pelo Leitor de Contratos (CONTRATO_PROMPT, contratos.js).
+   * opts.tipo ('contrato' | 'apolice' | 'contrato-resumo' | 'apolice-resumo') é o que vale no Netlify: lá o prompt é o do servidor.
    */
-  async executar(prompt, fileOuBlob, onStatus = () => { }) {
-    const sample = Cloud.caps.sample; if (!sample) throw new Error('A leitura por IA não está disponível neste acesso.');
+  async executar(prompt, fileOuBlob, onStatus = () => { }, opts = {}) {
+    const sample = Cloud.caps.sample; if (!sample) return this.executarServidor(opts.tipo, fileOuBlob, onStatus);
     onStatus('Lendo o PDF…');
     const { texto, paginas, imagens } = await PdfTexto.extrair(fileOuBlob, { onProgresso: (i, n) => n > 8 && onStatus(`Lendo o PDF… página ${i} de ${n}`) });
     const lim = await sample.limits().catch(() => null);
     const maxBytes = (lim && lim.maxInputBytes) || 180000;
     const cabe = Math.floor((maxBytes - new TextEncoder().encode(prompt).length - 2000) / 1.15); // margem para acentos (UTF-8)
     const corpo = texto.length > cabe ? texto.slice(0, cabe) + '\n[texto truncado]' : texto;
-    const opts = { modelTier: 'complex' };
+    const o = { modelTier: 'complex' };
     if (imagens.length) {
       if (!lim || !lim.images) throw new Error('O PDF parece ser digitalizado (sem texto) e este acesso não envia imagens para a IA.');
-      opts.images = imagens.slice(0, lim.images.maxCount);
+      o.images = imagens.slice(0, lim.images.maxCount);
     }
     onStatus(`Analisando ${paginas} página(s) com IA…`);
     const input = prompt + '\n\n--- DOCUMENTO ---\n' + (imagens.length ? '(documento digitalizado: veja as imagens anexas)' : corpo);
-    const json = await sample.json(input, opts);
+    const json = await sample.json(input, o);
     return { json, paginas, texto: corpo, digitalizado: !!imagens.length };
+  },
+  /** v15.5 · mesmo resultado de executar(), mas pela Function do Netlify: texto do PDF (PDF.js) → servidor → Claude/OpenAI. PDF digitalizado vai como imagens JPEG (até 4 páginas). */
+  async executarServidor(tipo, fileOuBlob, onStatus = () => { }) {
+    if (!this.noServidor || !tipo) throw new Error('A leitura por IA não está disponível neste acesso.');
+    onStatus('Verificando a leitura por IA…');
+    await this.verificar(); const dg = this.diagnostico(); if (dg.estado !== 'ok') throw new Error(dg.mensagem);
+    onStatus('Lendo o PDF…');
+    const { texto, paginas, imagens } = await PdfTexto.extrair(fileOuBlob, { onProgresso: (i, n) => n > 8 && onStatus(`Lendo o PDF… página ${i} de ${n}`) });
+    const dataUrl = b => new Promise((ok, er) => { const f = new FileReader(); f.onload = () => ok(String(f.result || '')); f.onerror = () => er(f.error || new Error('Não consegui ler a imagem da página.')); f.readAsDataURL(b); });
+    const imgs = []; for (const b of imagens.slice(0, 4)) imgs.push({ mediaType: 'image/jpeg', data: (await dataUrl(b)).split(',')[1] || '' });
+    onStatus(`Analisando ${paginas} página(s) com IA…`);
+    try {
+      const r = await this.requisitar('POST', { tipo, texto: imgs.length ? '' : texto, imagens: imgs });
+      return { json: r.json, paginas, texto, digitalizado: !!imgs.length, via: 'servidor', provedor: r.provedor, modelo: r.modelo, truncado: !!r.truncado };
+    } catch (e) {
+      if (e.status === 503) { this.srv.dados = { disponivel: false, configurado: false, motivo: e.message }; this.srv.estado = 'ok'; this.srv.ts = Date.now(); } // a chave sumiu depois da última consulta
+      throw e;
+    }
   },
 };
 
@@ -4446,7 +4535,7 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.4',
+  BUILD: 'v15.5',
   codigo() { return this.maior(this.BUILD, this.atual()); },
   /** Versão efetiva de um banco: a Homologação roda tudo; Produção/Falco, a base + os recursos já liberados (config/recursos). */
   versaoDoc(doc, homolog = false) { return Object.entries(this.LISTA).filter(([k]) => homolog || doc?.[k]?.ativo).reduce((v, [, r]) => this.maior(v, r.versao), this.BASE); },
@@ -7155,7 +7244,7 @@ const Lojas = {
         ${podeIA ? `<button class="btn sm" data-a="doc-ia" data-t="${tipo}" data-id="${l.id}" ${sid} ${arquivo ? '' : 'disabled title="Envie o PDF primeiro"'}>${ICON.ia} ${resumo ? 'Refazer resumo' : 'Gerar resumo com IA'}</button>` : ''}</div></div>
       ${arquivo ? `<div class="filecard">${ICON.pdf}<div style="min-width:0;flex:1">${Arquivos.botao(arquivo, { classe: 'btn ghost sm arq-card' })}<div class="hint">${Fmt.num((arquivo.tamanho || 0) / 1024)} KB · enviado em ${Fmt.dataHora(arquivo.enviadoEm)}</div></div></div>`
         : `<div class="empty" style="padding:22px">Nenhum PDF enviado.${podeArq ? '' : ' O envio de arquivos é permitido ao perfil GESTOR.'}</div>`}
-      ${!podeIA && Cloud.caps.sample === null ? '<p class="hint" style="margin-top:8px">A leitura por IA funciona quando o painel é aberto no claude.ai.</p>' : ''}
+      ${!podeIA && Cloud.caps.sample === null ? `<p class="hint" style="margin-top:8px">${esc(IA.diagnostico().mensagem || 'A leitura por IA funciona quando o painel é aberto no claude.ai.')}</p>` : ''}
       ${resumo ? this.renderResumo(tipo, resumo, l.id, seguroId) : ''}</div>`;
   },
   renderResumo(tipo, r, id, sid) {
@@ -8016,22 +8105,30 @@ const CONTRATO_PROMPT = `Você é analista jurídico especializado em locação 
 Leia o CONTRATO DE LOCAÇÃO abaixo (com aditivos, se houver) e extraia os dados cadastrais.
 Responda APENAS com um objeto JSON válido, sem texto antes ou depois, exatamente neste formato:
 {"locador":"nome ou razão social do LOCADOR (se for administradora/shopping assinando como locadora, use esse nome; mais de um locador: separe por ' e ')",
+"locador_cnpj":"00.000.000/0000-00",
 "data_inicio":"AAAA-MM-DD",
 "data_vencimento":"AAAA-MM-DD",
 "indice_reajuste":"IGP-M | IPCA | INPC | IVAR | Fixo | outro índice citado",
+"data_base_reajuste":"AAAA-MM-DD",
 "valor_atual":0.0,
 "percentual_faturamento":0.0,
+"condominio":0.0,
+"fundo_promocao":0.0,
 "imovel":"identificação do imóvel/loja: shopping, nº da loja/LUC, endereço, cidade",
 "prazo_meses":0,
-"confianca":{"locador":"alta|media|baixa","data_inicio":"alta|media|baixa","data_vencimento":"alta|media|baixa","indice_reajuste":"alta|media|baixa","valor_atual":"alta|media|baixa","percentual_faturamento":"alta|media|baixa"},
-"evidencias":{"locador":"trecho curto do contrato","data_inicio":"","data_vencimento":"","indice_reajuste":"","valor_atual":"","percentual_faturamento":""},
+"confianca":{"locador":"alta|media|baixa","locador_cnpj":"alta|media|baixa","data_inicio":"alta|media|baixa","data_vencimento":"alta|media|baixa","indice_reajuste":"alta|media|baixa","data_base_reajuste":"alta|media|baixa","valor_atual":"alta|media|baixa","percentual_faturamento":"alta|media|baixa","condominio":"alta|media|baixa","fundo_promocao":"alta|media|baixa"},
+"evidencias":{"locador":"trecho curto do contrato","locador_cnpj":"","data_inicio":"","data_vencimento":"","indice_reajuste":"","data_base_reajuste":"","valor_atual":"","percentual_faturamento":"","condominio":"","fundo_promocao":""},
 "observacoes":"pontos que o gestor deve conferir (aditivos, aluguel percentual, carência, escalonamento)"}
 Regras:
+- locador_cnpj = CNPJ do LOCADOR (nunca o da locatária Esposende) no formato 00.000.000/0000-00; se o locador for pessoa física, o CPF; vários locadores: o do primeiro (ou da administradora que assina). Não constando: null.
 - Datas sempre em AAAA-MM-DD. Se o contrato trouxer só o prazo (ex.: "60 meses a contar de 01/03/2022"), calcule data_vencimento como o último dia do prazo (28/02/2027).
 - Havendo aditivo que prorrogue o prazo ou altere o aluguel, use o dado mais recente e registre em observacoes.
 - valor_atual = aluguel mensal fixo/mínimo vigente, em reais, como número (ex.: 12500.5). Não some condomínio, fundo de promoção, IPTU, 13º aluguel nem res sperata. Se houver escalonamento, use o valor do período atual e explique. Se o aluguel for só percentual do faturamento, use null e explique.
 - percentual_faturamento = % do faturamento bruto da loja cobrado como aluguel percentual (comum em shopping: paga-se o maior entre o mínimo e o percentual), como número (ex.: 6 para 6%). Sem cláusula de aluguel percentual: null.
 - indice_reajuste: use o nome do índice como aparece (IGP-M/FGV, IPCA/IBGE, INPC, IVAR); "Fixo" se não houver reajuste por índice.
+- data_base_reajuste = data-base do reajuste anual do aluguel (aniversário do contrato ou a data/mês fixado na cláusula de reajuste), em AAAA-MM-DD; se o contrato citar só o mês, use o dia 01 desse mês; se a cláusula não disser, use o aniversário de data_inicio. Sem reajuste previsto: null.
+- condominio = valor mensal fixo de condomínio / encargos comuns (CDU) em reais, como número, só se o contrato trouxer o valor; se for rateio variável ou não constar: null.
+- fundo_promocao = valor mensal fixo do Fundo de Promoção / Propaganda (FPP, FPC) em reais, como número, só se o contrato trouxer o valor; se for apenas um percentual (ex.: 10% do aluguel) ou não constar: null e explique em observacoes.
 - Se o documento NÃO for de locação (prestação de serviço, comodato, manutenção…), use em "locador" a outra parte contratante e explique o objeto em observacoes.
 - Não invente: se um dado não constar, use null e confiança "baixa".`;
 
@@ -8138,6 +8235,7 @@ const ContratosLocacao = {
       if (!String(d.indice_reajuste || '').trim()) e.push('informe o índice de reajuste');
       if (!(Number(d.valor_atual) > 0)) e.push('informe o valor atual do aluguel');
       if (d.percentual_faturamento != null && d.percentual_faturamento !== '' && !(Number(d.percentual_faturamento) >= 0 && Number(d.percentual_faturamento) <= 100)) e.push('o percentual sobre vendas deve estar entre 0 e 100');
+      { const dg = String(d.locador_cnpj ?? '').replace(/\D/g, ''); if (dg && !(dg.length === 11 || (dg.length === 14 && CNPJ.valido(dg)))) e.push('o CNPJ do locador é inválido (confira os dígitos)'); } /* v15.5 */
       if (!e.length && d.status === 'Ativo') {
         const outro = (d.loja_id && this.ativoDoCentro(d.loja_id, id)) || (d.loja_ref && this.ativoDaLojaRef(d.loja_ref, id));
         if (outro) e.push(`já existe contrato ativo para ${this.rotuloLoja(outro)} (vence ${Fmt.data(outro.data_vencimento)}): inative-o antes, se este for a renovação`);
@@ -8225,18 +8323,21 @@ const RadarRenovatoria = {
 /** Leitor de documentos: PDF → texto (Util) → IA → dados normalizados para o formulário. */
 const LeitorContratoIA = {
   CAMPOS: ['locador', 'data_inicio', 'data_vencimento', 'indice_reajuste', 'valor_atual', 'percentual_faturamento'],
+  /** v15.5 · campos opcionais lidos do contrato (não entram na conta de "N de 6 preenchidos") */
+  EXTRAS: ['locador_cnpj', 'data_base_reajuste', 'condominio', 'fundo_promocao'],
+  get TODOS() { return [...this.CAMPOS, ...this.EXTRAS]; },
   get disponivel() { return IA.disponivel; },
   pdf(file) { if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') throw new Error('Envie o documento em PDF.'); },
   async ler(file, onStatus = () => { }) {
     this.pdf(file);
-    const r = await IA.executar(CONTRATO_PROMPT, file, onStatus);
+    const r = await IA.executar(CONTRATO_PROMPT, file, onStatus, { tipo: 'contrato' });
     const dados = this.normalizar(r.json || {});
     return { dados, bruto: r.json, paginas: r.paginas, digitalizado: r.digitalizado, centroSugerido: this.sugerirCentro(r.json?.imovel || '', r.texto?.slice(0, 6000) || '') };
   },
   /** Apólice: coberturas, prêmios e condições de pagamento + filiais sugeridas pelos locais de risco. */
   async lerApolice(file, onStatus = () => { }) {
     this.pdf(file);
-    const r = await IA.executar(APOLICE_PROMPT, file, onStatus);
+    const r = await IA.executar(APOLICE_PROMPT, file, onStatus, { tipo: 'apolice' });
     const dados = this.normalizarApolice(r.json || {});
     return { dados, bruto: r.json, paginas: r.paginas, digitalizado: r.digitalizado, lojasSugeridas: this.sugerirLojas(dados.locais.join(' | '), r.texto?.slice(0, 12000) || '') };
   },
@@ -8272,10 +8373,28 @@ const LeitorContratoIA = {
       indice_reajuste: this.indice(j.indice_reajuste),
       valor_atual: this.valor(j.valor_atual),
       percentual_faturamento: this.valor(j.percentual_faturamento),
+      locador_cnpj: this.documento(j.locador_cnpj),
+      data_base_reajuste: this.dataBase(this.data(j.data_base_reajuste)),
+      condominio: this.valor(j.condominio),
+      fundo_promocao: this.valor(j.fundo_promocao),
     };
     // só o prazo? calcula o vencimento (último dia do prazo)
     if (!d.data_vencimento && d.data_inicio && Number(j.prazo_meses) > 0) d.data_vencimento = Datas.iso(new Date(Datas.addMeses(Datas.de(d.data_inicio), Number(j.prazo_meses)) - 864e5));
+    if (d.data_base_reajuste && d.data_vencimento && d.data_base_reajuste > d.data_vencimento) d.data_base_reajuste = ''; // depois do fim do contrato não há "próximo reajuste"
     return { ...d, confianca: j.confianca || {}, evidencias: j.evidencias || {}, observacoes: String(j.observacoes || '').trim(), imovel: String(j.imovel || '').trim() };
+  },
+  /** CNPJ válido (14 dígitos, dígitos verificadores conferidos) → 00.000.000/0000-00; CPF (11 dígitos) → 000.000.000-00; qualquer outra coisa → '' (não preenche com número errado). */
+  documento(v) {
+    const d = String(v ?? '').replace(/\D/g, '');
+    if (d.length === 14) return CNPJ.valido(d) ? Cnpj94.mascara(d) : '';
+    return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : '';
+  },
+  /** A "próxima data-base" nunca fica no passado: se a IA leu a data-base do 1º ano (ex.: 01/03/2023), avança de ano em ano até a próxima ocorrência. */
+  dataBase(iso, hoje = Datas.hoje()) {
+    if (!iso || !ContratosLocacao.dataValida(iso)) return '';
+    let d = Datas.de(iso); const h = hoje instanceof Date ? hoje : Datas.de(hoje);
+    for (let i = 0; i < 60 && d < h; i++) d = Datas.addAnos(d, 1);
+    return Datas.iso(d);
   },
   normalizarApolice(j) {
     const p = j.premios || {}, cp = j.condicoes_pagamento || {}, txt = v => String(v ?? '').trim();
@@ -8608,6 +8727,7 @@ const Contratos = {
     const baseIdx = g11() ? [...CT_INDICES, REAJ.MANUAL] : CT_INDICES, indices = c.indice_reajuste && !baseIdx.includes(c.indice_reajuste) ? [...baseIdx, c.indice_reajuste] : baseIdx;
     return `<div class="field full"><label class="lbl" for="f_loja_id">Loja (centro de custo)</label><select id="f_loja_id" name="loja_id">${this.opcoesCentro(c.loja_id)}</select>${c.loja_ref && !c.loja_id ? `<span class="hint" style="margin-top:4px">Vinculado à filial ${esc(ContratosLocacao.nomeLoja(c.loja_ref))} (sem centro de custo correspondente no Módulo 1).</span>` : ''}<input type="hidden" name="loja_ref" value="${esc(c.loja_ref || '')}"></div>
       ${campo('Locador', 'locador', c.locador, { full: true, attrs: 'required placeholder="Nome ou razão social do locador / administradora"' })}
+      ${campo('CNPJ do locador', 'locador_cnpj', c.locador_cnpj || '', { attrs: 'inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off"', dica: 'Opcional. A IA preenche pelo contrato.' })}
       ${campo('Início do contrato', 'data_inicio', c.data_inicio, { tipo: 'date', attrs: 'required' })}
       ${campo('Vencimento do contrato', 'data_vencimento', c.data_vencimento, { tipo: 'date', attrs: 'required' })}
       ${campo('Índice de reajuste', 'indice_reajuste', c.indice_reajuste || 'IGP-M', { opcoes: indices })}
@@ -8647,6 +8767,16 @@ const Contratos = {
       ${campo('Situação', 'status', c.status || 'Ativo', { opcoes: CT_STATUS })}
       ${campo('Observações', 'observacoes', c.observacoes, { tipo: 'textarea', full: true })}`;
   },
+  /** v15.5 · botão do leitor com diagnóstico: só diz "indisponível" quando nem Integrações nem o ambiente do servidor têm chave, e mostra o motivo exato. */
+  blocoLeitorIA(classe) {
+    const ok = LeitorContratoIA.disponivel, dg = IA.diagnostico();
+    const anexar = Arquivos.podeEnviar ? ` <label class="btn ghost sm" style="cursor:pointer">Anexar PDF sem leitura<input type="file" accept="application/pdf,.pdf" hidden data-ct-anexo></label>` : '';
+    if (ok) return `<label class="btn sec sm" style="cursor:pointer" data-ct-ia-botao>Selecionar PDF para leitura com IA<input type="file" accept="application/pdf,.pdf" hidden data-ct-pdf></label>${dg.rotulo ? ` <span class="hint" data-ct-ia-rotulo>IA: ${esc(dg.rotulo)}</span>` : ''}`;
+    if (dg.estado === 'verificando') return `<span class="pill neutral" data-ct-ia-diag="verificando">Verificando a leitura por IA…</span>${anexar}`;
+    const abrir = dg.estado === 'sem-chave' && typeof IntegracoesIA !== 'undefined' && IntegracoesIA.pode() ? ` <button type="button" class="btn sm" data-ct-ia-integracoes>Abrir Integrações</button>` : '';
+    const de_novo = IA.noServidor && ['erro', 'sem-chave'].includes(dg.estado) ? ` <button type="button" class="btn ghost sm" data-ct-ia-verificar>Verificar de novo</button>` : '';
+    return `<span class="pill neutral" data-ct-ia-diag="${esc(dg.estado)}">Leitura por IA indisponível</span><div class="hint" data-ct-ia-motivo style="margin:6px 0 2px">${esc(dg.mensagem || '')}</div><div class="row" style="gap:8px;flex-wrap:wrap">${abrir}${de_novo}${anexar}</div>`;
+  },
   /** Corpo do formulário: classificação do documento para a IA (Contrato | Apólice de seguro) + campos do tipo. */
   corpoForm(c, st) {
     const novo = !c.id, classe = st.tipo === 'seguro' ? 'seguro' : 'contrato';
@@ -8656,8 +8786,8 @@ const Contratos = {
           <div class="seg ct-classe" role="radiogroup" aria-label="Tipo do documento" style="margin:8px 0">
             <button type="button" role="radio" aria-checked="${classe === 'contrato'}" class="${classe === 'contrato' ? 'on' : ''}" data-classe="contrato">Contrato</button>
             <button type="button" role="radio" aria-checked="${classe === 'seguro'}" class="${classe === 'seguro' ? 'on' : ''}" data-classe="seguro">Apólice de Seguro</button></div>
-          <p class="hint" style="margin:0 0 10px">${classe === 'seguro' ? 'Envie o PDF da apólice: a IA extrai coberturas, prêmios, carências e condições de pagamento e sugere as filiais pelos locais de risco.' : 'Envie o PDF do contrato: a IA preenche a outra parte, datas, índice e valores.'} Confira antes de salvar.</p>
-          ${LeitorContratoIA.disponivel ? `<label class="btn sec sm" style="cursor:pointer">Escolher PDF${classe === 'seguro' ? ' da apólice' : ' do contrato'}<input type="file" accept="application/pdf,.pdf" hidden data-ct-pdf></label>` : `<span class="pill neutral">Leitura por IA indisponível neste acesso</span>${Arquivos.podeEnviar ? ` <label class="btn ghost sm" style="cursor:pointer">Anexar PDF sem leitura<input type="file" accept="application/pdf,.pdf" hidden data-ct-anexo></label>` : ''}`}
+          <p class="hint" style="margin:0 0 10px">${classe === 'seguro' ? 'Envie o PDF da apólice: a IA extrai coberturas, prêmios, carências e condições de pagamento e sugere as filiais pelos locais de risco.' : 'Envie o PDF do contrato: a IA preenche locador, datas, índice, data-base de reajuste, aluguel mínimo e percentual, condomínio e fundo de promoção.'} Confira antes de salvar.</p>
+          ${this.blocoLeitorIA(classe)}
           <span class="hint" id="ctIaStatus" role="status" aria-live="polite" style="margin-left:8px"></span></div></div>
         <div id="ctIaResultado"></div></div>` : (c.extracaoIA ? `<div class="note full">Dados lidos do PDF pela IA em ${Fmt.dataHora(c.extracaoIA.em)} e conferidos no cadastro.</div>` : '');
     const natureza = classe === 'contrato' && novo ? `<div class="field full"><label class="lbl" for="f_tipo">Natureza do contrato</label><select id="f_tipo" data-ct-tipo><option value="locacao" ${st.tipo === 'locacao' ? 'selected' : ''}>Locação (entra no radar de renovatórias e no motor de aluguel)</option><option value="outro" ${st.tipo === 'outro' ? 'selected' : ''}>Outro contrato (serviços, comodato, manutenção…)</option></select></div>` : '';
@@ -8690,12 +8820,15 @@ const Contratos = {
       titulo, largo: true, corpo: this.corpoForm(c, st),
       aoAbrir: m => {
         this.previa(m, st.tipo);
+        if (!id && IA.noServidor) IA.verificar().then(() => { if (m.isConnected && !extracao) redesenhar(m); }); // v15.5: a resposta do servidor (chave configurada?) atualiza o botão do leitor
         m.addEventListener('input', e => {
           if (['data_vencimento', 'data_inicio'].includes(e.target.name)) this.previa(m, st.tipo);
           e.target.closest('.field')?.classList.remove('ia-preenchido');
           if (e.target.matches('[data-ms-busca]')) { const q = RH.chave(e.target.value); $$('[data-ms-item]', m).forEach(x => { x.hidden = !!q && !x.dataset.msItem.includes(q); }); }
         });
         m.addEventListener('click', e => {
+          if (e.target.closest('[data-ct-ia-verificar]')) { const s = $('#ctIaStatus', m); if (s) s.textContent = 'Verificando…'; IA.verificar(true).then(() => { if (m.isConnected && !extracao) redesenhar(m); }); return; }
+          if (e.target.closest('[data-ct-ia-integracoes]')) { m.querySelector('[data-x]')?.click(); App.ir('integracoes'); return; }
           const b = e.target.closest('[data-classe]');
           if (b) { const querSeguro = b.dataset.classe === 'seguro'; if (querSeguro !== (st.tipo === 'seguro')) { st.tipo = querSeguro ? 'seguro' : 'locacao'; extracao = null; st.sugeridas = []; redesenhar(m); } return; }
           if (e.target.closest('[data-cob-add]')) { const tpl = $('[data-cob-tpl]', m); $('[data-cob-body]', m).appendChild(tpl.content.cloneNode(true)); return; }
@@ -8738,7 +8871,7 @@ const Contratos = {
         if (!d.data_vencimento) d.data_vencimento = '';
         const erros = ContratosLocacao.validar(d, id); if (erros.length) { UI.toast('Confira: ' + erros.join('; ') + '.'); return false; }
         if (extracao) {
-          const campos = st.tipo === 'seguro' ? ['seguradora', 'numero_apolice', 'data_inicio', 'data_vencimento', 'coberturas', 'carencias', 'premios', 'pagamento'] : LeitorContratoIA.CAMPOS.filter(k => String(extracao.dados[k] ?? '') !== '');
+          const campos = st.tipo === 'seguro' ? ['seguradora', 'numero_apolice', 'data_inicio', 'data_vencimento', 'coberturas', 'carencias', 'premios', 'pagamento'] : LeitorContratoIA.TODOS.filter(k => String(extracao.dados[k] ?? '') !== '');
           d.extracaoIA = { em: new Date().toISOString(), por: Auth.id, tipo: st.tipo === 'seguro' ? 'apolice' : 'contrato', arquivo: pdf?.name || '', paginas: extracao.paginas, campos, confianca: extracao.dados.confianca, lojasSugeridas: extracao.lojasSugeridas || undefined };
         }
         if (pdf && Arquivos.podeEnviar) { try { d.arquivo = await Arquivos.enviar(pdf); } catch (e) { UI.toast('Salvo sem o PDF anexo: ' + (e.message || 'armazenamento indisponível')); } }
@@ -8772,7 +8905,7 @@ const Contratos = {
   /** Preenche o formulário de contrato com o que a IA extraiu e mostra confiança + trechos para conferência. */
   preencher(m, r, tipo) {
     const d = r.dados, conf = d.confianca || {}, ev = d.evidencias || {};
-    const rot = { locador: tipo === 'outro' ? 'Outra parte' : 'Locador', data_inicio: 'Início', data_vencimento: 'Vencimento', indice_reajuste: 'Índice', valor_atual: 'Valor', percentual_faturamento: '% das vendas' };
+    const rot = { locador: tipo === 'outro' ? 'Outra parte' : 'Locador', data_inicio: 'Início', data_vencimento: 'Vencimento', indice_reajuste: 'Índice', valor_atual: 'Valor', percentual_faturamento: '% das vendas', locador_cnpj: 'CNPJ do locador', data_base_reajuste: 'Data-base do reajuste', condominio: 'Condomínio', fundo_promocao: 'Fundo de promoção' };
     const set = (nome, v) => {
       const el = $(`[name="${nome}"]`, m); if (!el || v == null || v === '') return false;
       if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === String(v))) el.add(new Option(String(v), String(v)));
@@ -8780,15 +8913,16 @@ const Contratos = {
     };
     const mapa = tipo === 'outro' ? { locador: 'contraparte' } : {};
     const ok = LeitorContratoIA.CAMPOS.filter(k => set(mapa[k] || k, d[k]));
+    const okExtra = tipo === 'locacao' ? LeitorContratoIA.EXTRAS.filter(k => set(k, d[k])) : []; // v15.5: data-base, condomínio e fundo de promoção só no contrato de locação
     if (tipo === 'outro' && d.observacoes) set('objeto', $('[name="objeto"]', m)?.value || d.observacoes.slice(0, 140));
     const cc = $('[name="loja_id"]', m), sug = r.centroSugerido || { centro: null, candidatos: [] };
     if (cc && !cc.value && sug.centro) { cc.value = sug.centro.id; cc.closest('.field')?.classList.add('ia-preenchido'); }
     this.previa(m, tipo);
     const obrig = LeitorContratoIA.CAMPOS.filter(k => k !== 'percentual_faturamento'), faltam = obrig.filter(k => !ok.includes(k)), okObrig = obrig.filter(k => ok.includes(k));
     $('#ctIaResultado', m).innerHTML = `<div class="note ${faltam.length ? 'warn' : ''}" style="margin-top:12px">
-      <b>${okObrig.length} de ${obrig.length} campos preenchidos pela IA</b>${tipo === 'locacao' ? (ok.includes('percentual_faturamento') ? ` · aluguel percentual: ${Fmt.pct(d.percentual_faturamento)} das vendas` : ' · sem cláusula de aluguel percentual') : ''}${tipo === 'locacao' ? (sug.centro && cc?.value === sug.centro.id ? ` · loja sugerida pelo imóvel: ${esc(RH.rotulo(sug.centro))}` : sug.candidatos.length > 1 ? ` · o imóvel pode ser ${sug.candidatos.map(x => esc(RH.rotulo(x))).join(' ou ')}: escolha a loja` : ' · escolha a loja') : ''}. Os campos destacados vieram do PDF: confira antes de salvar.
+      <b>${okObrig.length} de ${obrig.length} campos preenchidos pela IA</b>${tipo === 'locacao' ? (ok.includes('percentual_faturamento') ? ` · aluguel percentual: ${Fmt.pct(d.percentual_faturamento)} das vendas` : ' · sem cláusula de aluguel percentual') : ''}${tipo === 'locacao' ? (okExtra.length ? ` · também: ${okExtra.map(k => ({ locador_cnpj: 'CNPJ do locador', data_base_reajuste: 'data-base do reajuste', condominio: 'condomínio', fundo_promocao: 'fundo de promoção' })[k]).join(', ')}` : '') : ''}${tipo === 'locacao' ? (sug.centro && cc?.value === sug.centro.id ? ` · loja sugerida pelo imóvel: ${esc(RH.rotulo(sug.centro))}` : sug.candidatos.length > 1 ? ` · o imóvel pode ser ${sug.candidatos.map(x => esc(RH.rotulo(x))).join(' ou ')}: escolha a loja` : ' · escolha a loja') : ''}. Os campos destacados vieram do PDF: confira antes de salvar.
       ${faltam.length ? `<div>Não encontrados: ${faltam.map(k => rot[k]).join(', ')}.</div>` : ''}
-      <details class="log" style="margin-top:6px"><summary>Ver trechos do contrato usados</summary>${LeitorContratoIA.CAMPOS.map(k => `<div class="chg"><b>${rot[k]}</b>${conf[k] ? ` · confiança ${esc(conf[k])}` : ''}: ${esc(ev[k] || '—')}</div>`).join('')}
+      <details class="log" style="margin-top:6px"><summary>Ver trechos do contrato usados</summary>${(tipo === 'locacao' ? LeitorContratoIA.TODOS : LeitorContratoIA.CAMPOS).map(k => `<div class="chg"><b>${rot[k]}</b>${conf[k] ? ` · confiança ${esc(conf[k])}` : ''}: ${esc(ev[k] || '—')}</div>`).join('')}
       ${d.imovel ? `<div class="chg"><b>Imóvel</b>: ${esc(d.imovel)}</div>` : ''}${d.observacoes ? `<div class="chg"><b>Observações da IA</b>: ${esc(d.observacoes)}</div>` : ''}</details></div>`;
     const obs = $('[name="observacoes"]', m); if (obs && !obs.value && d.observacoes) { obs.value = d.observacoes; obs.closest('.field')?.classList.add('ia-preenchido'); }
   },
@@ -9940,8 +10074,37 @@ const DFC = {
     }
     return out;
   },
-  norm: s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(),
+  /** v15.4.1 · texto sem acento e em MAIÚSCULAS; texto só ASCII (a maioria dos históricos) pula o normalize('NFD') — o mesmo resultado, muito mais barato em 40 mil lançamentos */
+  norm: s => { const t = String(s ?? ''); return /^[\x00-\x7f]*$/.test(t) ? t.toUpperCase() : t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase(); },
   regras() { return (typeof Repo !== 'undefined' && Repo.get('config', 'dfc')?.regras) || DFC_REGRAS_PADRAO; },
+  /* v15.4.1 · REGRAS COMPILADAS — os termos de cada regra são normalizados UMA vez por lista de regras (antes: a cada transação, para cada termo de cada regra). Tem de continuar valendo a
+     lista nova quando ela é trocada (a assinatura é a identidade da lista, de cada regra, dos termos e do sentido/categoria). */
+  _rc(regras) {
+    let c = this._rcMemo; const ok = c && c.src === regras && c.n === regras.length && c.refs.every((r, i) => r === regras[i] && r.termos === c.tref[i] && (r.termos || []).length === c.tlen[i] && r.sentido === c.sent[i]);
+    if (ok) return c;
+    const padrao = this._padraoIds || (this._padraoIds = new Set(DFC_REGRAS_PADRAO.map(r => r.id)));
+    c = { src: regras, n: regras.length, refs: regras.slice(), tref: regras.map(r => r.termos), tlen: regras.map(r => (r.termos || []).length), sent: regras.map(r => r.sentido),
+      lista: regras.map((r, i) => ({ r, i, sentido: r.sentido, usuario: !padrao.has(r.id), termos: (r.termos || []).filter(x => x).map(x => { const n = this.norm(x); return { n, raw: String(x) }; }).filter(x => x.n) })) };
+    this._rcMemo = c; return c;
+  },
+  /** v15.4.1 · o termo MAIS ESPECÍFICO (maior comprimento) de uma regra de fornecedor do usuário passa na frente de um termo genérico mais curto de uma regra acima dela (exceto regra com trava de prioridade).
+      config/dfc.prioridade_especifica === false desliga (volta à "primeira regra que casar"). */
+  especifica() { try { return !(typeof Repo !== 'undefined' && Repo.get('config', 'dfc')?.prioridade_especifica === false); } catch { return true; } },
+  /** a regra que classifica o histórico `h` (já normalizado): { r, i, termo, len, de? } ou null. Ordem: regra TRAVADA (primeira, na ordem da lista) > termo mais específico entre as regras do USUÁRIO > primeira regra que casa. */
+  _acharRegra(h, sentido, regras) {
+    const C = this._rc(regras), esp = this.especifica(); let primeira = null, melhorU = null;
+    for (const c of C.lista) {
+      if (c.sentido !== '*' && c.sentido !== sentido) continue;
+      let len = -1, termo = null; for (const t of c.termos) if (t.n.length > len && h.includes(t.n)) { len = t.n.length; termo = t; }
+      if (len < 0) continue;
+      const hit = { r: c.r, i: c.i, termo: termo.raw, len };
+      if (c.r.trava === true) return hit; // trava de prioridade: vale na ordem em que está
+      if (!primeira) primeira = hit;
+      if (esp && c.usuario && (!melhorU || len > melhorU.len)) melhorU = hit;
+    }
+    if (primeira && melhorU && melhorU.len > primeira.len) return { ...melhorU, de: primeira.r.id, deI: primeira.i };
+    return primeira;
+  },
   /** v14.05 · recurso gestao_v1405 ligado? (fora do painel — testes — sempre ligado) */
   ativo05() { return typeof g05 !== 'function' || g05(); },
   /** v14.09 · recurso gestao_v1409 ligado? (fora do painel — testes — sempre ligado) */
@@ -9963,10 +10126,8 @@ const DFC = {
   classificar(t, regras = this.regras(), ctx) {
     if (t.cat) return { categoria: t.cat, origem: 'manual' };
     const h = this.norm(t.hist), sentido = t.valor >= 0 ? 'E' : 'S';
-    for (const r of regras) {
-      if (r.sentido !== '*' && r.sentido !== sentido) continue;
-      if ((r.termos || []).some(x => x && h.includes(this.norm(x)))) return { categoria: r.categoria, origem: 'regra', regra: r.id };
-    }
+    const hit = this._acharRegra(h, sentido, regras);
+    if (hit) return { categoria: hit.r.categoria, origem: 'regra', regra: hit.r.id, termo: hit.termo, pos: hit.i + 1, ...(hit.de ? { sobre: hit.de, sobrePos: hit.deI + 1 } : {}), ...(hit.r.trava === true ? { trava: true } : {}) }; // v15.4.1: + termo, posição (Regra #n) e a regra genérica que ela passou na frente
     if (t.cp && sentido === 'S' && this.ativo09()) { // v14.09: saída do extrato casada com um título do Contas a Pagar do FCX → categoria da conta contábil do título (De-para FCX → DFC)
       const id = ctx && ctx.categoriaConta ? ctx.categoriaConta(t.cp.conta) : this._categoriaConta09(t.cp.conta), c = id ? this.cat(id) : null;
       if (c && this.compativel('S', c)) return { categoria: c.id, origem: 'contas_pagar', conta: t.cp.conta, titulo: t.cp.id };
@@ -9996,11 +10157,20 @@ const DFC = {
    * Consolida transações (já com contaId) em KPIs da DFC.
    * Transferências entre contas próprias ficam fora de entradas/saídas.
    */
-  consolidar(transacoes, regras = this.regras()) {
+  consolidar(transacoes, regras = this.regras()) { const g = this.consolidarGen(transacoes, regras, null); let x = g.next(); while (!x.done) x = g.next(); return x.value; },
+  /** v15.4.1 · consolidar em fatias de ~8 ms (a thread principal nunca fica presa): mesmo resultado do consolidar. Sem agendador (testes) cai no síncrono. */
+  async consolidarAsync(transacoes, regras = this.regras(), S = null, ctx = { ov18: true }) {
+    S = S || (typeof Coop151 !== 'undefined' && typeof CNAB17 !== 'undefined' ? Coop151.sessao() : null);
+    if (!S) return this.consolidar(transacoes, regras);
+    return CNAB17.rodarAsync(this.consolidarGen(transacoes, regras, S, ctx), S);
+  },
+  /** v15.4.1 · o mesmo consolidar, como gerador: com a sessão de fatias S devolve o controle ao navegador a cada ~8 ms (o recálculo da DFC de 40 mil lançamentos não segura mais a tela). `ctx` vai à classificação (ex.: { ov18: true }). */
+  *consolidarGen(transacoes, regras = this.regras(), S = null, ctx = undefined) {
     const r = { entradas: 0, saidas: 0, liquido: 0, transferencias: 0, semRegra: 0, n: 0, porGrupo: {}, porCategoria: {}, porConta: {}, porDia: {} };
     Object.keys(DFC_GRUPOS).forEach(g => { r.porGrupo[g] = { entradas: 0, saidas: 0, liquido: 0 }; });
     for (const t of transacoes) {
-      const c = this.classificar(t, regras), cat = this.cat(c.categoria) || this.cat(t.valor >= 0 ? 'rec_outros' : 'pag_outros');
+      if (S && S.passo()) yield;
+      const c = (ctx && ctx.usarCls && t.cls) || this.classificar(t, regras, ctx), cat = this.cat(c.categoria) || this.cat(t.valor >= 0 ? 'rec_outros' : 'pag_outros'); // ctx.usarCls: a lista da tela já traz a classificação (t.cls): não classifica de novo
       if (c.origem === 'padrão') r.semRegra++;
       const pc = r.porCategoria[cat.id] ||= { valor: 0, n: 0 }; pc.valor += t.valor; pc.n++;
       const g = r.porGrupo[this.grupoEfetivo(cat)]; if (t.valor >= 0) g.entradas += t.valor; else g.saidas += -t.valor; g.liquido += t.valor; // v14.04: categoria neutra cai no grupo das transferências
@@ -10434,9 +10604,11 @@ const CP_OFX = {
   dias(a, b) { const x = this.utc(a), y = this.utc(b); return x == null || y == null ? Infinity : Math.abs(Math.round((x - y) / 864e5)); },
   elegivel(t) { return !!t && Number(t.valor) < 0 && !t.cat; }, // classificação manual: nunca é tocada
   /** índice das saídas do FCX ({id,date,conta,tipo,valor,valorLiquido?,fornecedor}): por valor em centavos; sem fornecedor ou sem valor ficam de fora */
-  indice(saidas) {
+  indice(saidas) { const g = this.indiceGen(saidas, null); let r = g.next(); while (!r.done) r = g.next(); return r.value; },
+  *indiceGen(saidas, S = null) { // v15.4.1: o mesmo índice, em fatias (S = sessão do Coop151) para não segurar a tela com 18 mil saídas
     const itens = [], porCent = new Map();
     for (const s of saidas || []) {
+      if (S && S.passo()) yield;
       if (!s || !s.date || s.id == null) continue;
       const nn = this.nomeForn(s.fornecedor); if (nn.length < 3 || nn === 'SEM FORNECEDOR') continue;
       const cents = [...new Set([s.valor, s.valorLiquido].filter(v => v != null && v !== '' && Math.abs(Number(v)) > 0).map(v => Math.round(Math.abs(Number(v)) * 100)))];
@@ -10470,13 +10642,16 @@ const CP_OFX = {
     return { id: m.it.id, conta: String(s.conta || '').trim(), forn: String(s.fornecedor || '').trim(), tipo: m.it.tipo, data: m.it.data, via: m.via };
   },
   /** processa uma lista de transações em ordem cronológica (data, maior valor, id), consumindo os títulos; devolve um resultado por posição (null, { ambigua } ou vínculo) */
-  casarLote(lista, idx, opts = {}) {
+  casarLote(lista, idx, opts = {}) { const g = this.casarLoteGen(lista, idx, opts, null); let r = g.next(); while (!r.done) r = g.next(); return r.value; },
+  /** v15.4.1 · mesmo casamento, como gerador: com a sessão de fatias `S` (Coop151.sessao()) devolve o controle ao navegador a cada ~8 ms (quem chama faz `await S.ceder()` a cada yield); S = null roda direto */
+  *casarLoteGen(lista, idx, opts = {}, S = null) {
     const usadas = opts.usadas || new Set(), res = new Array((lista || []).length).fill(null);
     const ord = res.map((_, i) => i).filter(i => this.elegivel(lista[i])).sort((a, b) => {
       const x = lista[a], y = lista[b];
-      return String(x.data).localeCompare(String(y.data)) || Math.abs(Number(y.valor)) - Math.abs(Number(x.valor)) || String(x.id).localeCompare(String(y.id)) || a - b;
+      const dx = String(x.data), dy = String(y.data); // v15.4.1: datas ISO comparam por código (igual ao localeCompare de dígitos), sem o custo do ICU em 26 mil linhas
+      return (dx < dy ? -1 : dx > dy ? 1 : 0) || Math.abs(Number(y.valor)) - Math.abs(Number(x.valor)) || String(x.id).localeCompare(String(y.id)) || a - b;
     });
-    for (const i of ord) { const m = this.casarUma(lista[i], idx, { usadas, util: opts.util }); if (m && m.id) usadas.add(m.id); res[i] = m; }
+    for (const i of ord) { const m = this.casarUma(lista[i], idx, { usadas, util: opts.util }); if (m && m.id) usadas.add(m.id); res[i] = m; if (S && S.passo()) yield; }
     return res;
   },
   /** cópia da transação com o vínculo (cp) ou sem ele; a classificação manual (cat) não é tocada */
@@ -14528,7 +14703,7 @@ const Cruzamento = {
     const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
     const prev = PrevistoFCX.doMes(mes, hoje) || { porCat: {}, porDia: {}, vencidos: { mes: { valor: 0, n: 0 }, anterior: { valor: 0, n: 0 } }, contas: [] };
     const tr = FluxoDFC.trDFC().filter(t => t.data.startsWith(mes));
-    const dfc = DFC.consolidar(tr, DFC.regras());
+    const dfc = (typeof FluxoDFC.consMes1541 === 'function' && FluxoDFC.consMes1541(mes, '', true)) || DFC.consolidar(tr, DFC.regras()); // v15.4.1: a consolidação já feita (memória) quando houver
     const ini = mes + '-01', fimMes = Datas.iso(new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0));
     const encerrado = fimMes < hoje, futuro = ini > hoje;
     const cats = DFC.categorias().filter(c => !DFC.neutra(c)); // v14.04: inclui as personalizadas; neutras/transferências ficam de fora
@@ -14630,11 +14805,11 @@ const FluxoDFC = {
   /** Atualiza a base de KPIs da DFC (dfc/AAAA-MM) — chamada a cada importação ou reclassificação. */
   async atualizarBaseDFC(meses) {
     await this.esperarForn05(); // v14.05: a base mensal considera a categoria padrão dos fornecedores: espera o cadastro carregar
-    if (g17()) await this.garantirCnab17(); // v14.17: a base mensal já sai com os lotes CNAB desdobrados (se o Contas a Pagar do FCX estiver disponível)
+    if (g17()) { await this.garantirCnab17(); if (this.aguardarPlano1541) { await this.aguardarPlano1541(); await this.preencherTrDFC1541(); } } // v14.17: a base mensal já sai com os lotes CNAB desdobrados (se o Contas a Pagar do FCX estiver disponível); v15.4.1: espera o plano em fatias
     const regras = DFC.regras();
     for (const mes of meses) {
       const tr = this.trDFC().filter(t => t.data.startsWith(mes));
-      const c = DFC.consolidar(tr, regras);
+      const c = tr.length > 1500 && DFC.consolidarAsync ? await DFC.consolidarAsync(tr, regras) : DFC.consolidar(tr, regras);
       const porConta = {};
       Repo.todos('extratos').filter(d => d.mes === mes && d.saldo).forEach(d => { porConta[d.contaId] = { ...(c.porConta[d.contaId] || {}), saldoFinal: d.saldo.valor, saldoData: d.saldo.data }; });
       await Repo.salvar('dfc', mes, { mes, entradas: c.entradas, saidas: c.saidas, liquido: c.liquido, transferencias: c.transferencias, semRegra: c.semRegra, transacoes: c.n,
@@ -14849,20 +15024,29 @@ const FluxoDFC = {
     if (!meses.length) return `<div class="panel"><div class="empty">Nenhum extrato importado. Use “${g16() ? 'Importar Extrato (OFX / Excel)' : 'Importar OFX'}” (aceita vários arquivos de uma vez).${contas.length ? '' : ' Se a conta ainda não estiver no de-para, o painel oferece o cadastro com os dados do arquivo.'}</div></div>`;
     if (!meses.includes(u.mes)) return `<div class="panel"><div class="empty">Nenhum extrato importado para ${this.mesLabel(u.mes)}. Meses com extrato: ${meses.slice(0, 6).map(m => this.mesLabel(m)).join(', ')}.</div></div>`;
     const regras = DFC.regras();
-    const todas = this.transacoes().filter(t => t.data.startsWith(u.mes) && (!u.conta || t.contaId === u.conta)).map(t => ({ ...t, cls: DFC.classificar(t, regras, { ov18: true }) }));
+    /* v15.4.1 · com a Hot1541 (painel) a lista do mês já vem classificada, ordenada e com os KPIs, calculada em fatias de ~8 ms e guardada; em volume de produção a tela mostra "Calculando…" na 1ª vez (sem travar) */
+    const H = typeof Hot1541 !== 'undefined' ? Hot1541.extratos(u.mes, u.conta) : undefined;
+    if (H === null) return Hot1541.painelCalculando(u.mes);
+    const todas = H ? H.todas : this.transacoes().filter(t => t.data.startsWith(u.mes) && (!u.conta || t.contaId === u.conta)).map(t => ({ ...t, cls: DFC.classificar(t, regras, { ov18: true }) }));
     const q = this.norm(u.busca);
     const lista = g19() ? this.listaFiltrada19(todas) : todas.filter(t => (u.filtro === 'todas' || (u.filtro === 'sem' && t.cls.origem === 'padrão') || (u.filtro === 'e' && t.valor > 0) || (u.filtro === 's' && t.valor < 0)) && (!q || this.norm(t.hist).includes(q) || this.buscaForn05(t, q)) && this.filtroForn05(t))
       .sort((a, b) => b.data.localeCompare(a.data) || Math.abs(b.valor) - Math.abs(a.valor));
-    const c = DFC.consolidar(todas, regras), podeCls = Auth.can('fcx.dfc.importar');
+    const c = H ? H.c : DFC.consolidar(todas, regras), podeCls = Auth.can('fcx.dfc.importar');
     const saldos = contas.filter(k => !u.conta || k.id === u.conta).map(k => ({ k, s: this.docsDaConta(k.id, u.mes)[0]?.saldo })).filter(x => x.s);
     const optCat = sel => {
       if (!g04()) return DFC_CATEGORIAS.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.nome)}</option>`).join('');
       const op = x => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.nome)}${x.personalizada ? ' ★' : ''}${DFC.neutra(x) && x.grupo !== 'TRANSFERENCIA' ? ' (neutra)' : ''}</option>`;
       return [...DFC.GRUPOS_CAT, 'TRANSFERENCIA'].map(g => { const cs = DFC.categorias().filter(x => x.grupo === g); return cs.length ? `<optgroup label="${esc(DFC_GRUPOS[g].split(' (')[0])}">${cs.map(op).join('')}</optgroup>` : ''; }).join('');
     }; // v14.04: personalizadas (★) aparecem junto das padrão, agrupadas pelo grupo do demonstrativo
+    const kLin = H ? Hot1541.chaveLinha(podeCls) : '';
+    const lim1541 = H ? Hot1541.limiteTela(todas.length, u.limite) : u.limite; // v15.4.1: mês de volume de produção desenha 100 linhas por vez (DOM leve); "Mostrar mais" abre o resto
+    const linha = t => `<tr><td class="mono">${Fmt.data(t.data)}</td><td class="cell-sub">${esc(Repo.get('contasBancarias', t.contaId)?.apelido || '—')}</td><td>${esc(t.hist)}${t.doc ? `<div class="cell-sub mono">doc ${esc(t.doc)}</div>` : ''}</td>
+          ${g05() ? `<td>${this.celulaForn05(t)}</td>` : ''}<td class="num${g09() ? ' cp-nw' : ''}"><b style="color:var(${t.valor >= 0 ? '--ok' : '--bad'})">${Fmt.brl(t.valor)}</b></td>
+          <td>${podeCls ? (H ? Hot1541.botaoCategoria(t) : `<select data-a="fd-bc-cat" data-doc="${t.docId}" data-id="${esc(t.id)}" aria-label="Categoria DFC" style="min-width:210px">${optCat(t.cls.categoria)}</select>`) : esc(DFC.cat(t.cls.categoria)?.nome)}
+            <div class="cell-sub">${this.origemRot05(t.cls)}</div>${g09() ? this.linhaCP09(t) : ''}${g17() ? this.linhaCnab17(t) : ''}</td></tr>`;
     return `<div class="toolbar">
         <div class="field"><label class="lbl" for="bcConta">Conta</label><select id="bcConta" data-a="fd-bc" data-k="conta"><option value="">Todas</option>${contas.map(k => `<option value="${k.id}" ${k.id === u.conta ? 'selected' : ''}>${esc(ContasBancarias.rotulo(k))}</option>`).join('')}</select></div>
-        <div class="field grow"><label class="lbl" for="bcBusca">${g05() ? 'Buscar no histórico ou fornecedor' : 'Buscar no histórico'}</label><input id="bcBusca" type="search" value="${esc(u.busca)}" data-a="fd-bc-busca" placeholder="${g05() ? 'Ex.: GETNET, ALUGUEL, nome do fornecedor' : 'Ex.: GETNET, ALUGUEL'}"></div>${this.toolbarForn05(todas)}${this.toolbarCat19(todas, podeCls)}${g16() && podeCls ? '<div class="field"><span class="lbl">&nbsp;</span><button class="btn sec" data-a="fd-bc-limpar16" title="Remove de uma vez os lançamentos de uma conta neste mês, para importar o arquivo de novo">Limpar / reimportar extratos do mês…</button></div>' : ''}</div>
+        <div class="field grow"><label class="lbl" for="bcBusca">${g05() ? 'Buscar no histórico ou fornecedor' : 'Buscar no histórico'}</label><input id="bcBusca" type="search" value="${esc(u.busca)}" data-a="fd-bc-busca" placeholder="${g05() ? 'Ex.: GETNET, ALUGUEL, nome do fornecedor' : 'Ex.: GETNET, ALUGUEL'}"></div>${H ? Hot1541.memoTb('forn', todas, u.forn + '|' + Repo.versao('parceiros') + '|' + (typeof Parc11 !== 'undefined' && Parc11.pronto() ? 1 : 0), () => this.toolbarForn05(todas)) : this.toolbarForn05(todas)}${H ? Hot1541.memoTb('cat', todas, u.cat19 + '|' + Repo.versao('config') + '|' + podeCls, () => this.toolbarCat19(todas, podeCls)) : this.toolbarCat19(todas, podeCls)}${g16() && podeCls ? '<div class="field"><span class="lbl">&nbsp;</span><button class="btn sec" data-a="fd-bc-limpar16" title="Remove de uma vez os lançamentos de uma conta neste mês, para importar o arquivo de novo">Limpar / reimportar extratos do mês…</button></div>' : ''}</div>
       <div class="grid g4" style="margin-bottom:16px">
         <div class="kpi"><div class="k">Entradas</div><div class="v mono" style="color:var(--ok)">${Fmt.brl0(c.entradas)}</div><div class="d">sem transferências internas</div></div>
         <div class="kpi"><div class="k">Saídas</div><div class="v mono" style="color:var(--bad)">${Fmt.brl0(c.saidas)}</div><div class="d">${c.n} transações no mês</div></div>
@@ -14871,11 +15055,8 @@ const FluxoDFC = {
       <div class="panel"><div class="row between" style="margin-bottom:10px"><h2>Transações</h2>
         <div class="seg">${[['todas', 'Todas'], ['e', 'Entradas'], ['s', 'Saídas'], ['sem', `Sem regra (${c.semRegra})`]].map(([k, r]) => `<button class="${u.filtro === k ? 'on' : ''}" data-a="fd-bc-filtro" data-v="${k}">${r}</button>`).join('')}</div></div>
       ${lista.length ? `<div class="tbl-wrap"><table${g19() ? ' data-tp-fonte19="extratos"' : ''}><thead><tr><th>Data</th><th>Conta</th><th>Histórico</th>${g05() ? '<th>Fornecedor / Favorecido</th>' : ''}<th class="num">Valor</th><th>Categoria DFC</th></tr></thead><tbody>
-        ${lista.slice(0, u.limite).map(t => `<tr><td class="mono">${Fmt.data(t.data)}</td><td class="cell-sub">${esc(Repo.get('contasBancarias', t.contaId)?.apelido || '—')}</td><td>${esc(t.hist)}${t.doc ? `<div class="cell-sub mono">doc ${esc(t.doc)}</div>` : ''}</td>
-          ${g05() ? `<td>${this.celulaForn05(t)}</td>` : ''}<td class="num${g09() ? ' cp-nw' : ''}"><b style="color:var(${t.valor >= 0 ? '--ok' : '--bad'})">${Fmt.brl(t.valor)}</b></td>
-          <td>${podeCls ? `<select data-a="fd-bc-cat" data-doc="${t.docId}" data-id="${esc(t.id)}" aria-label="Categoria DFC" style="min-width:210px">${optCat(t.cls.categoria)}</select>` : esc(DFC.cat(t.cls.categoria)?.nome)}
-            <div class="cell-sub">${this.origemRot05(t.cls)}</div>${g09() ? this.linhaCP09(t) : ''}${g17() ? this.linhaCnab17(t) : ''}</td></tr>`).join('')}
-      </tbody></table></div>${lista.length > u.limite ? `<button class="btn sec sm" style="margin-top:10px" data-a="fd-bc-mais">Mostrar mais (${lista.length - u.limite})</button>` : ''}` : '<div class="empty">Nenhuma transação com esse filtro.</div>'}</div>`;
+        ${lista.slice(0, lim1541).map(t => H ? Hot1541.linhaMemo(t, kLin, linha) : linha(t)).join('')}
+      </tbody></table></div>${lista.length > lim1541 ? `<button class="btn sec sm" style="margin-top:10px" data-a="fd-bc-mais">Mostrar mais (${lista.length - lim1541})</button>` : ''}` : '<div class="empty">Nenhuma transação com esse filtro.</div>'}</div>`;
   },
   async classificarManual(docId, id, cat) {
     const doc = Repo.get('extratos', docId);
@@ -14892,8 +15073,9 @@ const FluxoDFC = {
     const u = this.ui, meses = this.mesesBanco();
     this._dfcDados = null;
     if (!meses.includes(u.mes)) return `<div class="panel"><div class="empty">A DFC é montada automaticamente a partir dos extratos OFX e ainda não há extrato de ${this.mesLabel(u.mes)}. Use “Importar OFX”.</div></div>`;
-    const tr = this.trDFC().filter(t => t.data.startsWith(u.mes) && (!u.conta || t.contaId === u.conta));
-    const c = DFC.consolidar(tr), base = Repo.get('dfc', u.mes);
+    const c = this.consMes1541 ? this.consMes1541(u.mes, u.conta) : DFC.consolidar(this.trDFC().filter(t => t.data.startsWith(u.mes) && (!u.conta || t.contaId === u.conta))); // v15.4.1: consolidação do mês em memória e em fatias
+    if (!c) return this.painelCalculando1541(u.mes, 'a DFC');
+    const base = Repo.get('dfc', u.mes);
     const dias = Object.entries(c.porDia).sort((a, b) => a[0].localeCompare(b[0]));
     this._dfcDados = { dias };
     const linhas = g => DFC_CATEGORIAS.filter(x => x.grupo === g && c.porCategoria[x.id]).map(x => `<tr><td style="padding-left:26px">${esc(x.nome)} <span class="hint">(${c.porCategoria[x.id].n})</span></td><td class="num" style="color:var(${c.porCategoria[x.id].valor >= 0 ? '--ok' : '--bad'})">${Fmt.brl(c.porCategoria[x.id].valor)}</td></tr>`).join('');
@@ -14968,6 +15150,7 @@ const FluxoDFC = {
   renderCruzamento() {
     const u = this.ui;
     if (!FCX.api()) { FCX.montar(); return `<div class="panel"><p class="muted" style="margin:0">Lendo as premissas do FCX (projeção de vendas, prestação e saídas)…</p></div>`; }
+    if (this.consMes1541 && !this.consMes1541(u.mes, '')) return this.painelCalculando1541(u.mes, 'o Realizado × Previsto'); // v15.4.1: a DFC do mês sai em fatias; a tela aparece sozinha
     const c = Cruzamento.calcular(u.mes); this._czDados = c;
     const pct = v => v == null ? '—' : Fmt.pct(v * 100, 1);
     const avisos = (c.semRealizado ? `<div class="note warn" style="margin-bottom:12px">Nenhuma transação bancária em ${this.mesLabel(u.mes)}: use “Importar OFX” para trazer o realizado.</div>` : '')
@@ -24527,6 +24710,8 @@ const ADMIN = [
   { id: 'backup', titulo: 'Backup e dados', curto: 'Backup', icon: 'backup', perm: 'backup.exportar', desc: 'Cópia completa em arquivo (.json), planilhas (.xlsx) e restauração de backup.' },
   { id: 'notificacoes', titulo: 'Central de Notificações', curto: 'Notificações', icon: 'sino', perm: 'backup.restaurar', ver: () => CentralNotif.pode(), stat: () => CentralNotif.stat(), // v14.00 · só o Master, sites do Netlify
     desc: 'Alertas automáticos por e-mail e WhatsApp: prestação de contas, IEO por Gerente Regional, solicitações acima do SLA, relatório matinal executivo, férias, falta de caixa e backup — regras por evento, Testar Disparo e auditoria de envios.' },
+  { id: 'integracoes', titulo: 'Configurações · Integrações', curto: 'Integrações', icon: 'ia', perm: 'backup.restaurar', ver: () => IntegracoesIA.pode(), stat: () => IntegracoesIA.stat(), // v15.5 · só o Master, sites do Netlify
+    desc: 'Chave da IA (Anthropic/Claude ou OpenAI) que lê contratos e apólices no servidor: salvar, testar a leitura e remover. A chave fica no banco, nunca volta para o navegador, e pode vir da variável ANTHROPIC_API_KEY / OPENAI_API_KEY do Netlify.' },
 ];
 
 /**
@@ -24536,7 +24721,7 @@ const ADMIN = [
 const NAV_GRUPOS = [
   { titulo: 'Pessoas & Operação', ids: ['menu', 'pessoal', 'rh', 'lojas', 'contratos', 'solicitacoes'] },
   { titulo: 'Financeiro & Caixa', ids: ['fcx', 'contabil', 'parceiros', 'equilibrio', 'bsc', 'retaguarda', 'conciliacao', 'credsystem', 'viagens'] },
-  { titulo: 'Sistema & Segurança', ids: ['liberacao', 'acessos', 'auditoria', 'backup', 'notificacoes'] },
+  { titulo: 'Sistema & Segurança', ids: ['liberacao', 'acessos', 'auditoria', 'backup', 'notificacoes', 'integracoes'] },
 ];
 const NAV_SUB = {
   pessoal: { itens: () => [['equipe', 'Equipe'], ...(Auth.can('pdi.ver') ? [['pdi', 'PDI · Matriz de competências']] : [])], ir: v => { Pessoal.ui.aba = v; Pessoal.ui.pdiSel = null; }, atual: () => Pessoal.ui.aba },
@@ -25199,6 +25384,7 @@ const App = {
     this.render(); window.scrollTo({ top: 0, behavior: 'smooth' });
     if (rota === 'auditoria') Aud.carregar();
     if (rota === 'notificacoes') CentralNotif.abrir(); // v14.00: atualiza a Central em segundo plano
+    if (rota === 'integracoes') IntegracoesIA.abrir(); // v15.5: lê o status da IA no servidor
   },
   /** v13.58 · aviso amigável quando uma tela não consegue ser montada (dado/parâmetro ausente), com a mensagem técnica recolhida. */
   telaErro(e) {
@@ -25215,7 +25401,7 @@ const App = {
     const main = $('#main');
     const ativo = document.activeElement, idAtivo = ativo && ativo.id, sel = ativo && 'selectionStart' in ativo ? [ativo.selectionStart, ativo.selectionEnd] : null;
     const crumbs = this.rota === 'menu' ? '' : `<div class="crumbs"><button data-a="nav" data-r="menu">Painel de Gestão</button><span>/</span><span>${esc(([...MODULOS, ...ADMIN].find(m => m.id === this.rota) || {}).titulo || '')}</span></div>`;
-    const tela = { menu: () => this.menu(), pessoal: () => Pessoal.render(), lojas: () => Lojas.render(), contratos: () => Contratos.render(), acessos: () => Acessos.render(), fcx: () => FCX.render(), contabil: () => ModContabil.render(), parceiros: () => Parceiros.render(), retaguarda: () => Retaguarda.render(), conciliacao: () => ConcMP.render(), equilibrio: () => PontoEquilibrio.render(), bsc: () => BSC.render(), solicitacoes: () => Solicitacoes.render(), credsystem: () => Credsystem.render(), rh: () => ModRH.render(), liberacao: () => Liberacao.render(), viagens: () => Viagens.render(), auditoria: () => Aud.render(), backup: () => Bkp.render(), notificacoes: () => CentralNotif.render() }[this.rota];
+    const tela = { menu: () => this.menu(), pessoal: () => Pessoal.render(), lojas: () => Lojas.render(), contratos: () => Contratos.render(), acessos: () => Acessos.render(), fcx: () => FCX.render(), contabil: () => ModContabil.render(), parceiros: () => Parceiros.render(), retaguarda: () => Retaguarda.render(), conciliacao: () => ConcMP.render(), equilibrio: () => PontoEquilibrio.render(), bsc: () => BSC.render(), solicitacoes: () => Solicitacoes.render(), credsystem: () => Credsystem.render(), rh: () => ModRH.render(), liberacao: () => Liberacao.render(), viagens: () => Viagens.render(), auditoria: () => Aud.render(), backup: () => Bkp.render(), notificacoes: () => CentralNotif.render(), integracoes: () => IntegracoesIA.render() }[this.rota];
     Acesso.ajustarAba(this.rota); // v13.83: aba não liberada → primeira liberada
     let html; try { html = tela ? tela() : this.menu(); } catch (e) { console.error('render', this.rota, e); html = this.telaErro(e); } // v13.58: erro de dado vira aviso, não tela quebrada
     main.innerHTML = crumbs + html; Acesso.filtrarDom(main, this.rota); // v13.83
@@ -25537,6 +25723,89 @@ const BackupNuvem = {
    Netlify: esta tela mostra apenas se estão configuradas e, se faltar algo, o NOME da variável. Sem as chaves nada quebra: cada tentativa
    vira um aviso amigável no log. Também publica o Resumo do Recebível do dia (SnapshotRecebivel) para o relatório matinal executivo.
    ===================================================================== */
+/* ============================================================================================================================
+   v15.5 · Configurações › Integrações (só o Master, só nos sites do Netlify) — a chave da IA que lê contratos e apólices.
+   A chave é digitada aqui, vai UMA vez para a Function /api/ia-ler-documento (ação "salvar") e fica no banco (config/integracoes):
+   o navegador nunca a recebe de volta (só provedor, modelo, origem e os 4 últimos caracteres). Sem chave salva, o servidor usa
+   ANTHROPIC_API_KEY / OPENAI_API_KEY do Netlify. "Testar leitura" lê um contrato de exemplo com a configuração (ou com a chave digitada, sem salvar).
+   ============================================================================================================================ */
+const IntegracoesIA = {
+  ui: { dados: null, carregando: false, erro: '', ocupado: '', teste: null, aviso: null, rasc: null },
+  pode() { return !!Cloud.base?.netlify && GestaoAmbientes.pode(); }, /* Master de verdade (não simulado) */
+  stat() {
+    const d = this.ui.dados; if (!d) return 'IA que lê contratos e apólices';
+    return d.configurado ? `IA ${d.provedorRotulo || d.provedor} · ${d.origem === 'integracoes' ? 'chave salva aqui' : 'variável do Netlify'}` : 'IA sem chave configurada';
+  },
+  abrir() { if (this.pode()) this.carregar(); },
+  async carregar() {
+    const u = this.ui; if (u.carregando) return;
+    u.carregando = true; u.erro = '';
+    try { u.dados = await IA.requisitar('GET'); IA.srv.dados = u.dados; IA.srv.estado = 'ok'; IA.srv.ts = Date.now(); }
+    catch (e) { u.erro = e.message || String(e); }
+    u.carregando = false; if (App.rota === 'integracoes') App.render();
+  },
+  lerCampos() { const c = $('#igChave'); return c ? { provedor: $('#igProv')?.value || '', chave: c.value, modelo: $('#igModelo')?.value || '' } : null; },
+  render() {
+    if (!this.pode()) return '<div class="panel"><p class="muted" style="margin:0">As Integrações são exclusivas do Master e só existem nos sites do Netlify.</p></div>';
+    const u = this.ui, d = u.dados, vivo = this.lerCampos(); if (vivo) u.rasc = vivo; // o que já foi digitado sobrevive ao redesenho
+    if (!d && !u.carregando && !u.erro) setTimeout(() => this.carregar(), 0);
+    const head = `<div class="page-head"><div><h1>Configurações · Integrações</h1><p>Chaves de serviços externos usadas pelo painel. Só o Master vê esta tela; as chaves ficam no servidor e nunca voltam para o navegador.</p></div>
+      <div class="row"><button class="btn sec" data-a="ig-atualizar"${u.carregando ? ' disabled' : ''}>${u.carregando ? 'Atualizando…' : 'Atualizar'}</button></div></div>`;
+    if (!d) return head + (u.erro ? `<div class="panel"><div class="note warn" role="alert" style="margin:0 0 10px">${esc(u.erro)}</div><button class="btn" data-a="ig-atualizar">Tentar de novo</button></div>` : '<div class="panel"><p class="muted" style="margin:0">Carregando as integrações…</p></div>');
+    const r = u.rasc || {}, prov = r.provedor || d.provedor || 'anthropic', provs = d.provedores || { anthropic: 'Anthropic (Claude)', openai: 'OpenAI' }, padrao = d.modelosPadrao || {};
+    const doBanco = d.configurado && d.origem === 'integracoes', doAmbiente = d.configurado && d.origem === 'ambiente', oc = !!u.ocupado;
+    const pill = d.configurado ? `<span class="pill ok">${ICON.ok} Configurada</span> <span class="hint">${esc(d.provedorRotulo || d.provedor)} · modelo <span class="mono">${esc(d.modelo)}</span> · ${doBanco ? 'chave salva nesta tela' : 'variável de ambiente do Netlify'}${d.chaveFim ? ` · termina em <span class="mono">…${esc(d.chaveFim)}</span>` : ''}</span>` : `<span class="pill neutral">Sem chave</span> <span class="hint">${esc(d.motivo || IA.SEM_CHAVE)}</span>`;
+    const t = u.teste, av = u.aviso;
+    return head + `<div class="panel" id="igPainel"><h2>IA · leitura de contratos e apólices</h2>
+      <p class="sub">Contratos → Novo documento lê o PDF com IA e preenche locador, CNPJ, início, vencimento, índice, data-base, aluguel mínimo, percentual, condomínio e fundo de promoção. O texto do PDF vai para o servidor do painel, que chama o provedor escolhido.</p>
+      <div class="row" style="gap:8px;margin:10px 0 14px;flex-wrap:wrap">${pill}</div>
+      <div class="form-grid">
+        <div class="field"><label class="lbl" for="igProv">Provedor</label><select id="igProv">${Object.entries(provs).map(([k, v]) => `<option value="${esc(k)}"${k === prov ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+        <div class="field"><label class="lbl" for="igModelo">Modelo <span class="hint">(opcional)</span></label><input id="igModelo" type="text" autocomplete="off" spellcheck="false" maxlength="80" value="${esc(r.modelo ?? (doBanco ? d.modelo : ''))}" placeholder="${esc(padrao[prov] || '')}"><span class="hint">Vazio = o padrão (${esc(padrao[prov] || '—')}).</span></div>
+        <div class="field full"><label class="lbl" for="igChave">Chave de API</label><input id="igChave" type="password" autocomplete="new-password" spellcheck="false" value="${esc(r.chave || '')}" placeholder="${doBanco ? `Chave salva (…${esc(d.chaveFim || '')}) — deixe em branco para manter` : 'Cole aqui a chave (sk-ant-… ou sk-…)'}"><span class="hint">Fica só no servidor. Depois de salva, nem o Master a vê de novo: para trocar, cole outra.</span></div>
+      </div>
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn" data-a="ig-salvar"${oc ? ' disabled' : ''}>${u.ocupado === 'salvar' ? 'Salvando…' : 'Salvar'}</button>
+        <button class="btn sec" data-a="ig-testar"${oc ? ' disabled' : ''}>${u.ocupado === 'testar' ? 'Testando…' : 'Testar leitura'}</button>
+        ${doBanco ? `<button class="btn danger" data-a="ig-remover"${oc ? ' disabled' : ''}>Remover chave salva</button>` : ''}</div>
+      ${av ? `<div class="note ${av.tipo === 'erro' ? 'warn' : ''}" role="${av.tipo === 'erro' ? 'alert' : 'status'}" style="margin-top:12px">${esc(av.msg)}</div>` : ''}
+      ${t ? `<div class="note ${t.ok ? '' : 'warn'}" role="status" style="margin-top:12px"><b>${t.ok ? 'Leitura de teste concluída' : 'O teste falhou'}</b>${t.ok ? ` · ${esc(t.provedor)} · <span class="mono">${esc(t.modelo)}</span> · ${Fmt.num(t.ms / 1000, 1)} s · chave ${t.origem === 'integracoes' ? 'salva nesta tela' : 'da variável do Netlify'}` : ''}
+        <div class="hint" style="margin-top:4px">${t.ok ? `Locador: ${esc(t.amostra.locador ?? '—')}${t.amostra.locador_cnpj ? ` (CNPJ ${esc(t.amostra.locador_cnpj)})` : ''} · início ${esc(t.amostra.data_inicio ?? '—')} · vencimento ${esc(t.amostra.data_vencimento ?? '—')} · aluguel ${t.amostra.valor_atual != null ? Fmt.brl(t.amostra.valor_atual) : '—'} · condomínio ${t.amostra.condominio != null ? Fmt.brl(t.amostra.condominio) : '—'} · fundo de promoção ${t.amostra.fundo_promocao != null ? Fmt.brl(t.amostra.fundo_promocao) : '—'}` : esc(t.msg)}</div></div>` : ''}
+      <details class="log" style="margin-top:14px"><summary>Como o painel escolhe a chave</summary>
+        <div class="chg">1º a chave salva nesta tela (banco de dados do painel); 2º a variável <span class="mono">ANTHROPIC_API_KEY</span> (Claude) ou <span class="mono">OPENAI_API_KEY</span> (OpenAI) do site no Netlify${doAmbiente ? ' — é a que está valendo agora' : ''}. Variáveis opcionais: <span class="mono">IA_PROVEDOR</span> (quando as duas existem), <span class="mono">IA_MODELO</span>.</div>
+        <div class="chg">Qualquer usuário que pode editar Contratos e apólices usa a leitura; só o Master mexe na chave. A chave não entra nos pontos de restauração nem nos backups.</div></details></div>`;
+  },
+  auditar(acao, mudancas) { try { Audit.registrar({ modulo: 'integracoes', acao, entidade: 'integracao_ia', entidadeId: 'ia', rotulo: 'Configurações · Integrações · IA de leitura de contratos', mudancas }); } catch { /* auditoria nunca trava a tela */ } },
+  async acao(a) {
+    const u = this.ui;
+    if (a === 'ig-atualizar') { u.aviso = null; u.teste = null; return this.carregar(); }
+    if (u.ocupado) return;
+    const c = this.lerCampos() || {}, chave = String(c.chave || '').trim(), modelo = String(c.modelo || '').trim();
+    const rodar = async (nome, fn) => { u.ocupado = nome; u.aviso = null; if (nome !== 'testar') u.teste = null; App.render(); try { await fn(); } catch (e) { u.aviso = { tipo: 'erro', msg: e.message || String(e) }; if (nome === 'testar') u.teste = { ok: false, msg: e.message || String(e) }; } u.ocupado = ''; App.render(); };
+    if (a === 'ig-salvar') return rodar('salvar', async () => {
+      const antes = u.dados, r = await IA.requisitar('POST', { acao: 'salvar', provedor: c.provedor, chave, modelo });
+      u.dados = { ...(u.dados || {}), ...r }; delete u.dados.ok; IA.srv.dados = u.dados; IA.srv.estado = 'ok'; IA.srv.ts = Date.now();
+      u.rasc = { provedor: c.provedor, chave: '', modelo }; { const el = $('#igChave'); if (el) el.value = ''; } // a chave digitada some do campo (e da memória da tela) assim que é salva
+      u.aviso = { tipo: 'ok', msg: chave ? 'Chave salva. Use “Testar leitura” para conferir.' : 'Configuração salva (a chave anterior foi mantida).' };
+      this.auditar('configurou', [{ campo: 'provedor', de: antes?.provedor || '', para: c.provedor }, { campo: 'modelo', de: antes?.modelo || '', para: modelo || '(padrão)' }, ...(chave ? [{ campo: 'chave', de: antes?.chaveFim ? `…${antes.chaveFim}` : '(nenhuma)', para: '(nova chave salva)' }] : [])]);
+    });
+    if (a === 'ig-testar') return rodar('testar', async () => {
+      const r = await IA.requisitar('POST', { acao: 'testar', provedor: c.provedor, chave, modelo });
+      u.teste = { ok: true, provedor: r.provedor, modelo: r.modelo, ms: r.ms, origem: r.origem, amostra: r.amostra || {} };
+      if (chave) u.aviso = { tipo: 'ok', msg: 'A chave digitada funcionou, mas ainda não foi salva: clique em Salvar.' };
+    });
+    if (a === 'ig-remover') {
+      if (!(await UI.confirmar('Remover a chave de IA', 'Remover a chave salva nesta tela? A leitura de contratos e apólices passa a usar a variável <b>ANTHROPIC_API_KEY</b> / <b>OPENAI_API_KEY</b> do Netlify; se ela não existir, a leitura por IA fica indisponível.', 'Remover', true))) return;
+      return rodar('remover', async () => {
+        const antes = u.dados, r = await IA.requisitar('POST', { acao: 'salvar', removerChave: true });
+        u.dados = { ...(u.dados || {}), ...r }; delete u.dados.ok; IA.srv.dados = u.dados; IA.srv.estado = 'ok'; IA.srv.ts = Date.now(); u.rasc = null; { const el = $('#igChave'); if (el) el.value = ''; }
+        u.aviso = { tipo: 'ok', msg: r.configurado ? 'Chave removida: a leitura agora usa a variável de ambiente do Netlify.' : 'Chave removida. Sem variável de ambiente, a leitura por IA fica indisponível.' };
+        this.auditar('removeu', [{ campo: 'chave', de: antes?.chaveFim ? `…${antes.chaveFim}` : '(salva)', para: '(removida)' }]);
+      });
+    }
+  },
+};
+
 const CentralNotif = {
   ui: { aba: 'regras', estado: null, erro: '', codigoErro: '', carregando: false, ts: 0, abertos: {}, rasc: {}, avisos: {}, ocupados: {},
     logs: { itens: [], total: 0, proximo: null, carregando: false, erro: '', carregado: false, seq: 0 },
@@ -28525,6 +28794,29 @@ const CNAB17 = {
   brl: c => (c / 100).toFixed(2),
   chave: t => `${t.contaId}|${t.id}`,
   somaDia(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
+  /* v15.4.1 · CALENDÁRIO EM MEMÓRIA — o `dist` de antes percorria o calendário dia a dia (Date + feriados) a CADA par título × débito: com 40 mil débitos e 18 mil títulos eram centenas de milhões de chamadas
+     (424 s de tela congelada medidos no navegador). Aqui o calendário de dias úteis entre a menor e a maior data (± 60 dias) é montado UMA vez por plano e `ref`, `dist` e `vizinhos` viram acessos a um vetor;
+     a resposta é a mesma do `dist` original (dias úteis entre os dias de referência; Infinity a mais de 45 dias corridos). Datas fora do calendário caem no cálculo antigo. */
+  calendario(util, minIso, maxIso) {
+    const self = this, D = 864e5, dia = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)), okIso = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x);
+    const a = okIso(minIso) ? dia(minIso) : dia('2026-01-01'), b = okIso(maxIso) ? dia(maxIso) : a, ini = Math.floor(a / D) - 60, fim = Math.floor(b / D) + 60, N = fim - ini + 1;
+    const isos = new Array(N), ut = new Uint8Array(N), ord = new Int32Array(N), ref = new Int32Array(N), uteis = [], pos = new Int32Array(N).fill(-1); let c = 0;
+    for (let i = 0; i < N; i++) { const iso = new Date((ini + i) * D + 43200000).toISOString().slice(0, 10); isos[i] = iso; ut[i] = util(iso) ? 1 : 0; if (ut[i]) { c++; pos[i] = uteis.length; uteis.push(i); } ord[i] = c; }
+    for (let i = N - 1; i >= 0; i--) { if (ut[i]) { ref[i] = i; continue; } let r = i + 10; for (let k = 1; k <= 10 && i + k < N; k++) if (ut[i + k]) { r = i + k; break; } ref[i] = Math.min(r, N - 1); }
+    const memo = new Map(), idx = iso => { let v = memo.get(iso); if (v === undefined) { v = okIso(iso) ? Math.floor(dia(iso.slice(0, 10)) / D) - ini : -1; if (v < 0 || v >= N) v = -1; memo.set(iso, v); } return v; };
+    return {
+      ref(iso) { const i = idx(iso); return i < 0 ? self.ref(iso, util) : isos[ref[i]]; },
+      dist(x, y) { const i = idx(x), j = idx(y); if (i < 0 || j < 0) return self.dist(x, y, util); let p = ref[i], q = ref[j]; if (p === q) return 0; if (p > q) { const t = p; p = q; q = t; } return q - p > 45 ? Infinity : ord[q] - ord[p]; },
+      /** datas de referência (dias úteis) a até `tol` dias úteis da data de referência `r` — em ordem de data */
+      vizinhos(r, tol) { const i = idx(r); if (i < 0 || pos[i] < 0) { const L = []; for (let k = -14; k <= 14; k++) { const x = self.somaDia(r, k); if (self.dist(x, r, util) <= tol && util(x)) L.push(x); } return L; } const L = [], p = pos[i]; for (let k = Math.max(0, p - tol); k <= Math.min(uteis.length - 1, p + tol); k++) L.push(isos[uteis[k]]); return L; },
+    };
+  },
+  /** executa um gerador por inteiro (síncrono) */
+  rodar(g) { let r = g.next(); while (!r.done) r = g.next(); return r.value; },
+  /** executa um gerador devolvendo o controle ao navegador a cada yield (fatias de ~8 ms da sessão S) */
+  async rodarAsync(g, S) { if (S.reiniciar) S.reiniciar(); let r = g.next(); while (!r.done) { await S.ceder(); r = g.next(); } return r.value; },
+  /** sessão de fatias: a do Coop151 (painel) ou, fora do painel (testes), uma que nunca cede além do relógio */
+  sessao() { return typeof Coop151 !== 'undefined' ? Coop151.sessao() : { passo: () => false, ceder: async () => { } }; },
   utilPadrao(iso) { const w = new Date(iso + 'T12:00:00Z').getUTCDay(); return w !== 0 && w !== 6; },
   /** dia útil de referência: o próprio dia, ou o próximo dia útil (o banco paga no seguinte) */
   ref(iso, util) { let x = iso; for (let i = 0; i < 10 && !util(x); i++) x = this.somaDia(x, 1); return x; },
@@ -28554,45 +28846,59 @@ const CNAB17 = {
    * Plano do desdobramento. Devolve { tolDias, modoTeto, lotes[], porTx: Map, alertas[], resumo, integridade }.
    * Cada lote: { chave, t, como, cap (centavos), aloc, resto, cats: [{ cat, cents, n, titulos[] }], forn: { cents, n, titulos[] }, titulosN, excedente: { cents, n, titulos[] }, semTitulos }.
    */
-  planejar(o = {}) {
+  planejar(o = {}) { return this.rodar(this.planejarGen(o, null)); },
+  /** v15.4.1 · o mesmo plano, mas cooperativo: cede o controle ao navegador a cada ~8 ms (nenhum quadro bloqueado), igual ao `planejar` no resultado */
+  async planejarAsync(o = {}, S = null) { S = S || this.sessao(); return this.rodarAsync(this.planejarGen(o, S), S); },
+  *planejarGen(o = {}, S = null) {
+    const Y = S ? () => S.passo() : () => false;
     const tol = Number.isFinite(Number(o.tolDias)) ? Math.max(0, Math.min(this.MAX_TOL, Math.floor(Number(o.tolDias)))) : this.TOL_DIAS, modo = o.modoTeto === 'proporcional' ? 'proporcional' : 'prioridade';
     const util = o.util || this.utilPadrao, utilD = d => util(d.toISOString().slice(0, 10)), raw = Array.isArray(o.transacoes) ? o.transacoes : [], saidas = Array.isArray(o.saidas) ? o.saidas : [];
     const catDe = o.categoriaDe || (() => null), catItem = o.categoriaDeItem || (() => ''), valida = o.categoriaValida || (() => true), cls = o.classificar || null, dica = o.dica || null;
     const nomesConta = typeof o.nomesConta === 'function' ? o.nomesConta : null, todas = Array.isArray(o.todasContas) ? o.todasContas.filter(Boolean) : [];
     const lotes = [], detalhe = [];
-    for (const t of raw) { const como = this.detectar(t, cls); if (como) lotes.push({ chave: this.chave(t), t, como, cap: this.cents(t.valor), aloc: 0, alocs: [], ref: this.ref(String(t.data).slice(0, 10), util) }); else detalhe.push(t); }
+    let dMin = '9999', dMax = '0000'; for (const t of raw) { const d = String(t.data || '').slice(0, 10); if (d && d < dMin) dMin = d; if (d > dMax) dMax = d; } for (const sx of saidas) { const d = String((sx && (sx.dataPagamento || sx.date)) || '').slice(0, 10); if (d && d < dMin) dMin = d; if (d > dMax) dMax = d; }
+    const cal = this.calendario(util, dMin, dMax); // v15.4.1: dias úteis em memória (ver CNAB17.calendario)
+    for (const t of raw) { const como = this.detectar(t, cls); if (como) lotes.push({ chave: this.chave(t), t, como, cap: this.cents(t.valor), aloc: 0, alocs: [], ref: cal.ref(String(t.data).slice(0, 10)) }); else detalhe.push(t); if (Y()) yield; }
     /* ---- Etapa 1 · consumo 1 para 1: vínculos gravados (v14.09) + casamento em memória das saídas detalhadas ainda sem vínculo ---- */
     /* a data do pagamento (quando o título veio do leitor dos dois layouts do ERP) é a data do título; o resto segue pela data `date` de sempre */
     const saidasEf = saidas.map(s => s && s.dataPagamento && /^\d{4}-\d{2}-\d{2}/.test(String(s.dataPagamento)) ? { ...s, date: String(s.dataPagamento).slice(0, 10) } : s);
     const usadas = new Set(typeof CP_OFX !== 'undefined' ? CP_OFX.usadasDe(raw) : []), gravados = usadas.size; let emMemoria = 0; const nomeMatches = []; // v15.3: nomeMatches = débito casado por NOME com um título (em memória) → o débito passa a seguir a categoria do título
     if (saidas.length && typeof CP_OFX !== 'undefined') {
-      const idx = CP_OFX.indice(saidasEf), base1 = detalhe.filter(t => !t.cp && Number(t.valor) < 0), cand = base1.map(t => t.cat ? { ...t, cat: '' } : t); // a classificação manual não impede o título de estar "gasto" por esta saída
-      const res1 = CP_OFX.casarLote(cand, idx, { usadas, util: utilD }); emMemoria = res1.filter(r => r && r.id).length;
+      const idx = yield* CP_OFX.indiceGen(saidasEf, S), base1 = detalhe.filter(t => !t.cp && Number(t.valor) < 0), cand = base1.map(t => t.cat ? { ...t, cat: '' } : t); // a classificação manual não impede o título de estar "gasto" por esta saída
+      const res1 = yield* CP_OFX.casarLoteGen(cand, idx, { usadas, util: utilD }, S); emMemoria = res1.filter(r => r && r.id).length;
       res1.forEach((r, i) => { if (r && r.id) nomeMatches.push({ t: base1[i], id: String(r.id) }); });
     }
     /* ---- Etapa 2 · títulos Pago ainda livres ---- */
-    const titulos = saidasEf.filter(s => s && s.id != null && s.tipo === 'pago' && !s.crediario && /^\d{4}-\d{2}-\d{2}/.test(String(s.date || '')) && !usadas.has(String(s.id))).map(s => {
+    const titulos = [];
+    for (const s of saidasEf) {
+      if (!(s && s.id != null && s.tipo === 'pago' && !s.crediario && /^\d{4}-\d{2}-\d{2}/.test(String(s.date || '')) && !usadas.has(String(s.id)))) continue;
       const liq = Number(s.valorLiquido != null && s.valorLiquido !== '' ? s.valorLiquido : s.valor) || 0, data = String(s.date).slice(0, 10), cents = this.cents(liq), contaPag = String(s.contaPagamento || '').trim();
-      return { id: String(s.id), data, ref: this.ref(data, util), forn: String(s.fornecedor || '').trim(), conta: String(s.conta || '').trim(), cat: catItem(s) || catDe(s.conta) || '', item: s.erp17 === 'B' ? String(s.item || '') : '', contaPag, contaN: this.norm(contaPag), total: cents, resta: cents, s };
-    }).filter(x => x.resta > 0);
+      if (cents > 0) titulos.push({ id: String(s.id), data, ref: cal.ref(data), forn: String(s.fornecedor || '').trim(), conta: String(s.conta || '').trim(), cat: catItem(s) || catDe(s.conta) || '', item: s.erp17 === 'B' ? String(s.item || '') : '', contaPag, contaN: this.norm(contaPag), total: cents, resta: cents, s });
+      if (Y()) yield;
+    }
     lotes.sort((a, b) => String(a.t.data).localeCompare(String(b.t.data)) || b.cap - a.cap || String(a.t.id).localeCompare(String(b.t.id)));
     lotes.forEach((l, i) => { l.idx = i; });
     /* índice por dia útil de referência: cada lote só olha os títulos de uns dias em volta (não a lista inteira) e, quando o título diz por qual conta foi pago, só os da conta bancária do lote */
     const porRef = new Map(); for (const x of titulos) (porRef.get(x.ref) || porRef.set(x.ref, []).get(x.ref)).push(x);
     const permCache = new Map(), permiteT = (x, t) => { if (!x.contaN || !nomesConta) return true; const nomes = nomesConta(t.contaId); if (!nomes || !nomes.length) return true; const k = t.contaId + '|' + x.contaN; let r = permCache.get(k); if (r === undefined) { r = nomes.some(n => this.mesmaConta(x.contaPag, n)); permCache.set(k, r); } return r; }, permite = (x, l) => permiteT(x, l.t);
-    const JAN = 14; // dias de calendário em volta do dia útil do lote (folga para 3 dias úteis atravessando feriados)
+    /* v15.4.1 · índice dos títulos por CONTA BANCÁRIA do débito × dia útil de referência (montado uma vez por conta, só com os títulos que aquela conta pode pagar): a janela de um lote ou de um débito
+       vira 2·tol+1 acessos a um Map, em vez de varrer ±14 dias de calendário com `dist` em cada título */
+    const porContaRef = new Map(), titConta = contaId => { let m = porContaRef.get(contaId); if (m) return m; m = new Map(); for (const x of titulos) { if (!permiteT(x, { contaId })) continue; let a = m.get(x.ref); if (!a) m.set(x.ref, a = []); a.push(x); } porContaRef.set(contaId, m); return m; };
+    const JAN = 14; // (v15.4.1: só para o calendário de apoio; a janela agora vem de cal.vizinhos)
     /* v15.3 · débitos AVULSOS (boleto, pagamento do dia que não é lote CNAB): o passo 1 (valor igual ao título) roda antes dos lotes, para os lotes não levarem um título que já tem o seu débito */
-    const AV = o.avulsos === true ? this.avulsos({ detalhe, nomeMatches, titulos, saidasEf, util, tol, valida, cls, catDe, catItem, permiteT, dica, JAN, porRef }) : null; if (AV) AV.passo1();
-    lotes.forEach(l => { l.viz = []; for (let k = -JAN; k <= JAN; k++) for (const x of porRef.get(this.somaDia(l.ref, k)) || []) { const d = this.dist(x.data, l.t.data, util); if (d <= tol && permite(x, l)) l.viz.push({ x, d }); } });
+    const AV = o.avulsos === true ? this.avulsos({ detalhe, nomeMatches, titulos, saidasEf, util, tol, valida, cls, catDe, catItem, permiteT, dica, JAN, porRef, cal, titConta, Y, protegida: o.classificacaoProtegida || null }) : null; if (AV) { yield* AV.iniciar(); yield* AV.passo1(); }
+    for (const l of lotes) { l.viz = []; const m = titConta(l.t.contaId); for (const r of cal.vizinhos(l.ref, tol)) for (const x of m.get(r) || []) l.viz.push({ x, d: cal.dist(x.data, l.t.data) }); if (Y()) yield; }
     const ordem = (L, l) => L.sort((a, b) => ((dica && dica(b.s, l.t) ? 1 : 0) - (dica && dica(a.s, l.t) ? 1 : 0)) || b.resta - a.resta || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const tome = (l, x, v) => { if (v <= 0) return; x.resta -= v; l.aloc += v; l.alocs.push({ x, cents: v }); };
     if (modo === 'prioridade') {
       for (let d = 0; d <= tol; d++) for (const l of lotes) {
         const cand = ordem(l.viz.filter(v => v.d === d && v.x.resta > 0).map(v => v.x), l);
         for (const x of cand) { const cap = l.cap - l.aloc; if (cap <= 0) break; if (x.resta <= cap) tome(l, x, x.resta); } // título que não cabe inteiro é pulado (não é fatiado): vira excedente
+        if (Y()) yield;
       }
     } else {
       for (const l of lotes) {
+        if (Y()) yield;
         const cand = ordem(l.viz.filter(v => v.x.resta > 0).map(v => v.x), l), cap = l.cap - l.aloc, T = cand.reduce((s, x) => s + x.resta, 0); if (cap <= 0 || !T) continue;
         if (T <= cap) { cand.forEach(x => tome(l, x, x.resta)); continue; }
         const parte = cand.map(x => { const q = x.resta * cap / T, f = Math.floor(q); return { x, f, r: q - f }; }); let falta = cap - parte.reduce((s, p) => s + p.f, 0);
@@ -28600,11 +28906,12 @@ const CNAB17 = {
         parte.forEach(p => tome(l, p.x, p.f)); // proporcional: a sobra de cada título (o excedente) fica livre e vira alerta
       }
     }
-    if (AV) { AV.passo2(); AV.passo3(); }
+    if (AV) { yield* AV.passo2(); yield* AV.passo3(); }
     const avLotes = AV ? AV.lotes : [];
     /* ---- Etapa 3 · rateio por categoria + excedente ---- */
     const sobras = titulos.filter(x => x.resta > 0);
-    lotes.concat(avLotes).forEach(l => {
+    for (const l of lotes.concat(avLotes)) {
+      if (Y()) yield;
       const por = new Map(), forn = { cents: 0, n: 0, titulos: [] }, ids = new Set(); l.cats = []; l.titulosN = 0;
       for (const { x, cents } of l.alocs) {
         const it = { id: x.id, forn: x.forn, conta: x.conta, data: x.data, cents, total: x.total, parcial: cents < x.total, item: x.item, contaPag: x.contaPag }, cat = x.cat && x.cat !== this.CAT_LOTE && valida(x.cat) ? x.cat : this.CAT_LOTE;
@@ -28613,13 +28920,14 @@ const CNAB17 = {
       }
       l.cats = [...por.values()].sort((a, b) => b.cents - a.cents || (a.cat < b.cat ? -1 : 1)); l.forn = forn; l.titulosN = ids.size;
       l.realocado = l.cats.reduce((s, g) => s + g.cents, 0); l.resto = l.cap - l.realocado; l.excedente = { cents: 0, n: 0, titulos: [] }; l.semTitulos = !l.alocs.length;
-    });
+    }
     const lotesPorRef = new Map(); lotes.forEach(l => (lotesPorRef.get(l.ref) || lotesPorRef.set(l.ref, []).get(l.ref)).push(l));
-    sobras.forEach(x => { // o título que sobrou é atribuído ao lote mais próximo da data dele (até a tolerância; e da conta dele, quando o título informa a conta); empate → o lote mais antigo
+    for (const x of sobras) { // o título que sobrou é atribuído ao lote mais próximo da data dele (até a tolerância; e da conta dele, quando o título informa a conta); empate → o lote mais antigo
       let melhor = null, md = Infinity;
-      for (let k = -JAN; k <= JAN; k++) for (const l of lotesPorRef.get(this.somaDia(x.ref, k)) || []) { const d = this.dist(x.data, l.t.data, util); if (d <= tol && permite(x, l) && (d < md || (d === md && l.idx < melhor.idx))) { md = d; melhor = l; } }
+      for (const r of cal.vizinhos(x.ref, tol)) for (const l of lotesPorRef.get(r) || []) { const d = cal.dist(x.data, l.t.data); if (d <= tol && permite(x, l) && (d < md || (d === md && l.idx < melhor.idx))) { md = d; melhor = l; } }
       if (melhor) { melhor.excedente.cents += x.resta; melhor.excedente.n++; melhor.excedente.titulos.push({ id: x.id, forn: x.forn, conta: x.conta, data: x.data, cents: x.resta, total: x.total, item: x.item, contaPag: x.contaPag }); }
-    });
+      if (Y()) yield;
+    }
     /* contas de pagamento dos títulos que não batem com NENHUMA conta bancária cadastrada: ficam fora de todos os lotes (o texto da conta precisa casar com o cadastro) */
     const semCad = new Map();
     if (todas.length) { const ok = new Map(); for (const x of titulos) { if (!x.contaN) continue; let r = ok.get(x.contaN); if (r === undefined) { r = todas.some(n => this.mesmaConta(x.contaPag, n)); ok.set(x.contaN, r); } if (!r) { const g = semCad.get(x.contaN) || semCad.set(x.contaN, { nome: x.contaPag, n: 0, cents: 0 }).get(x.contaN); g.n++; g.cents += x.total; } } }
@@ -28637,7 +28945,7 @@ const CNAB17 = {
       resumo: { nLotes: lotesCnab.length, nDesdobrados: aplicaveisCnab.length, auto: lotesCnab.filter(l => l.como === 'auto').length, manual: lotesCnab.filter(l => l.como === 'manual').length, titulosConsumidosGravados: gravados, titulosConsumidosMemoria: emMemoria,
         titulosDesdobrados: aplicaveisCnab.reduce((s, l) => s + l.titulosN, 0), valorLotes: lotesCnab.reduce((s, l) => s + l.cap, 0) / 100, valorRealocado: lotesCnab.reduce((s, l) => s + (l.realocado || 0), 0) / 100, valorExplicado: lotesCnab.reduce((s, l) => s + l.aloc, 0) / 100,
         excedente: lotesCnab.reduce((s, l) => s + l.excedente.cents, 0) / 100, nExcedente: lotesCnab.reduce((s, l) => s + l.excedente.n, 0), semTitulos: lotesCnab.filter(l => l.semTitulos).length, saidasFcx: saidas.length, ...(AV ? { avulsos: this.resumoAvulsos(avLotes) } : {}) } };
-    plano.integridade = this.verificar(raw, this.expandir(raw, plano));
+    plano.integridade = yield* this.verificarGen(raw, yield* this.expandirGen(raw, plano, S), S);
     return plano;
   },
 
@@ -28650,34 +28958,45 @@ const CNAB17 = {
      Cada débito casado vira um "lote" avulso (avulso: true) que reclassifica o valor INTEIRO do débito para a categoria do título — a soma dos filhos é exatamente o valor do débito; nada muda no caixa.
      --------------------------------------------------------------------------------------------------------------- */
   TOL_AVULSO: 5, MAX_GRUPO: 6, MAX_NOS: 200000, MAX_TIT_GRUPO: 30,
+  /** v15.4.1 · o título é de MERCADORIA / fornecedor (Item 005 · Compras a Prazo, Conta Contábil 2.02 · Compras a Prazo)? O cruzamento de avulsos nunca o leva para outra categoria. */
+  ehMercadoria(s) {
+    if (!s) return false; const cod = typeof PAGTO17 !== 'undefined' && s.erp17 === 'B' && s.item ? PAGTO17.codItem(s.item) : '', conta = this.norm(s.conta);
+    return cod === '005' || /(^| )2 02( |$)/.test(conta) || /COMPRAS A PRAZO/.test(conta) || /COMPRAS A PRAZO/.test(this.norm(s.itemNome || s.itemErp || ''));
+  },
   avulsos(c) {
-    const self = this, TOL = this.TOL_AVULSO, GEN = new Set([this.CAT_LOTE, 'pag_outros']), { titulos, util, tol, valida, cls, permiteT, dica, JAN, porRef } = c;
-    const eleg = t => { if (!t || !(Number(t.valor) < 0) || t.cp || t.cat || !t.contaId || !t.data) return false; if (!cls) return true; const k = cls(t); return !!k && k.origem !== 'manual' && GEN.has(k.categoria); };
-    const catDoTitulo = x => (x.cat && x.cat !== self.CAT_LOTE && valida(x.cat)) ? x.cat : self.CAT_LOTE;
+    const self = this, TOL = this.TOL_AVULSO, GEN = new Set([this.CAT_LOTE, 'pag_outros']), { titulos, util, tol, valida, cls, permiteT, dica, JAN, porRef } = c, cal = c.cal || { ref: iso => self.ref(iso, util), dist: (x, y) => self.dist(x, y, util), vizinhos: (r, t) => { const L = []; for (let k = -JAN; k <= JAN; k++) { const x = self.somaDia(r, k); if (self.dist(x, r, util) <= t && util(x)) L.push(x); } return L; } };
+    const Y = c.Y || (() => false), titConta = c.titConta || (cid => { const m = new Map(); for (const x of titulos) if (permiteT(x, { contaId: cid })) (m.get(x.ref) || m.set(x.ref, []).get(x.ref)).push(x); return m; }), protegida = c.protegida || null;
+    /* v15.4.1 · elegível ao cruzamento de avulsos: débito sem vínculo, sem classificação manual, hoje em Pagamento a fornecedores / Outros pagamentos — e que NÃO casou com uma regra nominativa de fornecedor do usuário (a Regra #27 STAR FLEX…) */
+    const eleg = t => { if (!t || !(Number(t.valor) < 0) || t.cp || t.cat || !t.contaId || !t.data) return false; if (!cls) return true; const k = cls(t); return !!k && k.origem !== 'manual' && GEN.has(k.categoria) && !(protegida && protegida(k, t)); };
+    const catDoTitulo = x => (x.cat && x.cat !== self.CAT_LOTE && valida(x.cat) && !(x.merc === undefined ? (x.merc = self.ehMercadoria(x.s)) : x.merc)) ? x.cat : self.CAT_LOTE; // v15.4.1: título de mercadoria nunca reclassifica o débito
     const usados = new Set(), lotes = [], rejeitados = [];
-    const deb = c.detalhe.filter(eleg).map(t => { const data = String(t.data).slice(0, 10); return { t, data, ref: self.ref(data, util), cents: self.cents(t.valor), chave: self.chave(t) }; }).filter(d => d.cents > 0)
-      .sort((a, b) => a.data.localeCompare(b.data) || b.cents - a.cents || String(a.t.id).localeCompare(String(b.t.id)));
-    const porChave = new Map(deb.map(d => [d.chave, d]));
+    let deb = [], porChave = new Map(); // v15.4.1: preenchidos em iniciar() (fatiado)
     const novo = (d, como, alocs) => { usados.add(d.chave); const l = { chave: d.chave, t: d.t, como, cap: d.cents, aloc: d.cents, alocs, ref: d.ref, avulso: true }; lotes.push(l); return l; };
     const rejeita = (d, x) => { if (x.cat && x.cat !== self.CAT_LOTE) rejeitados.push({ cents: d.cents, cat: x.cat, chave: d.chave }); };
     const livre = x => x.resta === x.total && x.total > 0;
-    const janela = d => { const L = []; for (let k = -JAN; k <= JAN; k++) for (const x of porRef.get(self.somaDia(d.ref, k)) || []) if (livre(x) && self.dist(x.data, d.data, util) <= tol && permiteT(x, d.t)) L.push(x); return L; };
-    const dd = (d, x) => self.dist(x.data, d.data, util), dc = (d, x) => (dica && dica(x.s, d.t) ? 0 : 1);
-    /* passo 0 · casado por nome (em memória) */
-    const porId = new Map((c.saidasEf || []).filter(s => s && s.id != null).map(s => [String(s.id), s]));
-    for (const m of c.nomeMatches || []) {
-      const d = porChave.get(self.chave(m.t)); if (!d || usados.has(d.chave)) continue; const s = porId.get(m.id); if (!s) continue;
-      const liq = Number(s.valorLiquido != null && s.valorLiquido !== '' ? s.valorLiquido : s.valor) || 0, x = { id: m.id, data: String(s.date).slice(0, 10), forn: String(s.fornecedor || '').trim(), conta: String(s.conta || '').trim(), cat: c.catDeTitulo ? c.catDeTitulo(s) : (c.catItem(s) || c.catDe(s.conta) || ''), item: s.erp17 === 'B' ? String(s.item || '') : '', contaPag: String(s.contaPagamento || '').trim(), total: self.cents(liq), resta: 0, s };
-      if (catDoTitulo(x) === self.CAT_LOTE) { usados.add(d.chave); rejeita(d, x); continue; }
-      novo(d, 'nome', [{ x, cents: d.cents }]);
-    }
+    const janela = d => { const L = [], m = titConta(d.t.contaId); for (const r of cal.vizinhos(d.ref, tol)) for (const x of m.get(r) || []) if (livre(x)) L.push(x); return L; }; // v15.4.1: índice conta × dia (O(1)) em vez de varrer ±14 dias com dist em cada título
+    const dd = (d, x) => cal.dist(x.data, d.data), dc = (d, x) => (dica && dica(x.s, d.t) ? 0 : 1);
+    /* v15.4.1 · iniciar(): monta a lista de débitos elegíveis (classifica cada saída do extrato) e faz o passo 0 (nome), em fatias */
+    const iniciar = function* () {
+      const cand = []; for (const t of c.detalhe) { if (eleg(t)) { const data = String(t.data).slice(0, 10), cents = self.cents(t.valor); if (cents > 0) cand.push({ t, data, ref: cal.ref(data), cents, chave: self.chave(t) }); } if (Y()) yield; }
+      deb = cand.sort((a, b) => a.data.localeCompare(b.data) || b.cents - a.cents || String(a.t.id).localeCompare(String(b.t.id))); porChave = new Map(deb.map(d => [d.chave, d]));
+      /* passo 0 · casado por nome (em memória) */
+      const porId = new Map((c.saidasEf || []).filter(s => s && s.id != null).map(s => [String(s.id), s]));
+      for (const m of c.nomeMatches || []) {
+        const d = porChave.get(self.chave(m.t)); if (!d || usados.has(d.chave)) continue; const s = porId.get(m.id); if (!s) continue;
+        const liq = Number(s.valorLiquido != null && s.valorLiquido !== '' ? s.valorLiquido : s.valor) || 0, x = { id: m.id, data: String(s.date).slice(0, 10), forn: String(s.fornecedor || '').trim(), conta: String(s.conta || '').trim(), cat: c.catDeTitulo ? c.catDeTitulo(s) : (c.catItem(s) || c.catDe(s.conta) || ''), item: s.erp17 === 'B' ? String(s.item || '') : '', contaPag: String(s.contaPagamento || '').trim(), total: self.cents(liq), resta: 0, s };
+        if (catDoTitulo(x) === self.CAT_LOTE) { usados.add(d.chave); rejeita(d, x); continue; }
+        novo(d, 'nome', [{ x, cents: d.cents }]);
+      }
+    };
     const livres = () => deb.filter(d => !usados.has(d.chave));
     return {
-      lotes, rejeitados,
-      passo1() {
+      lotes, rejeitados, iniciar,
+      *passo1() {
         const porCent = new Map(); for (const x of titulos) if (livre(x)) (porCent.get(x.total) || porCent.set(x.total, []).get(x.total)).push(x);
         for (const d of livres()) {
-          const cand = []; for (let k = -TOL; k <= TOL; k++) for (const x of porCent.get(d.cents + k) || []) if (livre(x) && self.dist(x.data, d.data, util) <= tol && permiteT(x, d.t)) cand.push(x);
+          if (Y()) yield;
+          const cand = []; for (let k = -TOL; k <= TOL; k++) for (const x of porCent.get(d.cents + k) || []) if (livre(x) && cal.dist(x.data, d.data) <= tol && permiteT(x, d.t)) cand.push(x);
           if (!cand.length || new Set(cand.map(catDoTitulo)).size > 1) continue; // sem título, ou categorias diferentes para o mesmo valor: ambíguo, não mexe
           cand.sort((a, b) => dd(d, a) - dd(d, b) || dc(d, a) - dc(d, b) || Math.abs(a.total - d.cents) - Math.abs(b.total - d.cents) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
           const x = cand[0]; x.resta = 0;
@@ -28685,7 +29004,7 @@ const CNAB17 = {
           novo(d, 'avulso', [{ x, cents: d.cents }]);
         }
       },
-      passo2() {
+      *passo2() {
         /* lote do dia: o débito é a soma de 2 a 6 títulos de UMA categoria */
         const achar = (arr, alvo) => {
           const suf = new Array(arr.length + 1).fill(0); for (let i = arr.length - 1; i >= 0; i--) suf[i] = suf[i + 1] + arr[i].total;
@@ -28699,6 +29018,7 @@ const CNAB17 = {
           rec(0, 0); return sol;
         };
         for (const d of livres()) {
+          if (Y()) yield;
           const por = new Map(); for (const x of janela(d)) { if (x.total >= d.cents + TOL) continue; const k = catDoTitulo(x); if (k === self.CAT_LOTE) continue; (por.get(k) || por.set(k, []).get(k)).push(x); }
           const achados = []; for (const [cat, L] of por) { if (L.length < 2) continue; L.sort((a, b) => dd(d, a) - dd(d, b) || b.total - a.total); const arr = L.slice(0, self.MAX_TIT_GRUPO).sort((a, b) => b.total - a.total || (a.id < b.id ? -1 : 1)); const sol = achar(arr, d.cents); if (sol) achados.push({ cat, sol }); }
           if (achados.length !== 1) continue; // nenhuma categoria fecha a conta, ou mais de uma: não mexe
@@ -28707,9 +29027,10 @@ const CNAB17 = {
         }
       },
       /* passo 3 · dia inteiro: os débitos que sobraram na conta/dia somam exatamente os títulos de UMA categoria (o banco quebrou o lote em vários lançamentos) */
-      passo3() {
+      *passo3() {
         const dias = new Map(); for (const d of livres()) { const k = d.t.contaId + '|' + d.ref; (dias.get(k) || dias.set(k, []).get(k)).push(d); }
         for (const D of dias.values()) {
+          if (Y()) yield;
           if (D.length < 2 || D.length > 60) continue; const soma = D.reduce((s, d) => s + d.cents, 0), d0 = D[0], por = new Map();
           for (const x of janela(d0)) { const k = catDoTitulo(x); if (k === self.CAT_LOTE) continue; (por.get(k) || por.set(k, []).get(k)).push(x); }
           const ok = []; for (const [cat, T] of por) { if (T.length > 60) continue; const S = T.reduce((s, x) => s + x.total, 0); if (Math.abs(S - soma) <= TOL) ok.push({ cat, T }); }
@@ -28727,10 +29048,13 @@ const CNAB17 = {
   },
 
   /** Lista VIRTUAL para a DFC: cada lote desdobrado vira filhos (um por categoria + o resto); as demais transações seguem idênticas. A soma dos filhos é exatamente o valor do lote. */
-  expandir(raw, plano) {
+  expandir(raw, plano) { return this.rodar(this.expandirGen(raw, plano, null)); },
+  /** v15.4.1 · a lista virtual da DFC (lotes trocados pelos filhos), em fatias de ~8 ms quando há sessão S */
+  *expandirGen(raw, plano, S = null) {
     if (!plano || !plano.aplicaveis.length) return raw.slice();
     const out = [];
     for (const t of raw) {
+      if (S && S.passo()) yield;
       const l = plano.porTx.get(this.chave(t)); if (!l || !l.aloc) { out.push(t); continue; }
       const info = { lote: t.id, loteValor: l.cap / 100, titulos: l.titulosN, realocado: l.realocado / 100, explicadoFornecedores: l.forn.cents / 100, excedente: l.excedente.cents / 100, tolDias: plano.tolDias, ...(l.avulso ? { avulso: true, como: l.como } : {}) };
       l.cats.forEach(g => out.push({ ...t, id: `${t.id}#c17:${g.cat}`, valor: -(g.cents / 100), cat: g.cat, par: undefined, pcat: undefined, cp: undefined, cnab17: { ...info, filho: true, categoria: g.cat, n: g.n, valorFilho: g.cents / 100 } }));
@@ -28739,9 +29063,10 @@ const CNAB17 = {
     return out;
   },
   /** Prova de que nada mudou no caixa: por conta+dia e no total (em centavos), a lista virtual soma o mesmo que o extrato. */
-  verificar(raw, exp) {
-    const soma = L => { const m = new Map(); let tot = 0; for (const t of L) { const c = Math.round(Number(t.valor) * 100), k = `${t.contaId}|${String(t.data).slice(0, 10)}`; m.set(k, (m.get(k) || 0) + c); tot += c; } return { m, tot }; };
-    const a = soma(raw), b = soma(exp), difs = []; const ks = new Set([...a.m.keys(), ...b.m.keys()]); ks.forEach(k => { if ((a.m.get(k) || 0) !== (b.m.get(k) || 0)) difs.push({ chave: k, extrato: (a.m.get(k) || 0) / 100, dfc: (b.m.get(k) || 0) / 100 }); });
+  verificar(raw, exp) { return this.rodar(this.verificarGen(raw, exp, null)); },
+  *verificarGen(raw, exp, S = null) {
+    const soma = function* (L) { const m = new Map(); let tot = 0; for (const t of L) { if (S && S.passo()) yield; const c = Math.round(Number(t.valor) * 100), k = `${t.contaId}|${String(t.data).slice(0, 10)}`; m.set(k, (m.get(k) || 0) + c); tot += c; } return { m, tot }; };
+    const a = yield* soma(raw), b = yield* soma(exp), difs = []; const ks = new Set([...a.m.keys(), ...b.m.keys()]); ks.forEach(k => { if ((a.m.get(k) || 0) !== (b.m.get(k) || 0)) difs.push({ chave: k, extrato: (a.m.get(k) || 0) / 100, dfc: (b.m.get(k) || 0) / 100 }); });
     return { ok: a.tot === b.tot && !difs.length, totalExtrato: a.tot / 100, totalDfc: b.tot / 100, dif: (b.tot - a.tot) / 100, difs };
   },
   /** texto do selo do lote desdobrado (tela) */
@@ -28773,8 +29098,11 @@ Object.assign(FluxoDFC, {
   /** lista que a DFC consome: com o recurso ligado e o plano íntegro, os lotes CNAB saem desdobrados; senão, o extrato como está */
   trDFC() { return g17() ? this.transacoesDFC() : this.transacoes(); },
   transacoesDFC() {
-    const raw = this.transacoes(); if (!g17()) return raw; const p = this.planoCnab17();
-    return p && p.integridade.ok && p.aplicaveis.length ? CNAB17.expandir(raw, p) : raw;
+    if (!g17()) return this.transacoes(); const p = this.planoCnab17(), usa = !!(p && p.integridade.ok && p.aplicaveis.length);
+    /* v15.4.1: a lista da DFC (lotes trocados pelos filhos) fica em memória enquanto os extratos e o plano forem os mesmos — antes cada tela / cada mês a remontava inteira (40 mil lançamentos, ~100 ms cada vez).
+       Só leitura: quem usa filtra/soma, nunca altera os lançamentos. */
+    const v = Repo.versao('extratos'), m = this._tdMemo; if (m && m.v === v && m.p === (usa ? p : null)) return m.l;
+    const raw = this.transacoes(), l = usa ? CNAB17.expandir(raw, p) : raw; this._tdMemo = { v, p: usa ? p : null, l }; return l;
   },
   /** Contas a Pagar do FCX (saídas): lido uma vez do motor do FCX; "Recalcular" relê. Falha ou FCX indisponível → sem desdobramento (nada é desfeito). */
   async garantirCnab17(forcar = false) {
@@ -32245,8 +32573,13 @@ Object.assign(FluxoDFC, {
   /** aplica Tipo, Busca, Fornecedor e Categoria sobre `todas` e ordena como a tela (mais recente primeiro; maior valor primeiro no mesmo dia) — SEM limite de página */
   listaFiltrada19(todas) {
     const u = this.ui, q = this.norm(u.busca);
-    return todas.filter(t => (u.filtro === 'todas' || (u.filtro === 'sem' && t.cls.origem === 'padrão') || (u.filtro === 'e' && t.valor > 0) || (u.filtro === 's' && t.valor < 0)) && (!q || this.norm(t.hist).includes(q) || this.buscaForn05(t, q)) && this.filtroForn05(t) && this.filtroCat19(t))
-      .sort((a, b) => b.data.localeCompare(a.data) || Math.abs(b.valor) - Math.abs(a.valor));
+    if (todas.ord1541) { // v15.4.1: lista da Hot1541 (já ordenada): sem filtro devolve a própria lista; com filtro guarda o resultado por (edições, filtros) — nada de varrer 40 mil linhas a cada desenho
+      const k = [todas.rev | 0, u.filtro, q, u.forn || '', u.cat19 || '', Repo.versao('parceiros')].join('|'); if (todas._lf && todas._lf.k === k) return todas._lf.r;
+      const r0 = u.filtro === 'todas' && !q && !u.forn && !u.cat19 ? todas : todas.filter(t => (u.filtro === 'todas' || (u.filtro === 'sem' && t.cls.origem === 'padrão') || (u.filtro === 'e' && t.valor > 0) || (u.filtro === 's' && t.valor < 0)) && (!q || this.norm(t.hist).includes(q) || this.buscaForn05(t, q)) && this.filtroForn05(t) && this.filtroCat19(t));
+      todas._lf = { k, r: r0 }; return r0;
+    }
+    const r = todas.filter(t => (u.filtro === 'todas' || (u.filtro === 'sem' && t.cls.origem === 'padrão') || (u.filtro === 'e' && t.valor > 0) || (u.filtro === 's' && t.valor < 0)) && (!q || this.norm(t.hist).includes(q) || this.buscaForn05(t, q)) && this.filtroForn05(t) && this.filtroCat19(t));
+    return todas.ord1541 ? r : r.sort((a, b) => b.data.localeCompare(a.data) || Math.abs(b.valor) - Math.abs(a.valor)); // v15.4.1: a lista da Hot1541 já vem na ordem da tela (filtrar preserva a ordem): sem reordenar 40 mil linhas a cada desenho
   },
   /** campo "Categoria DFC" (só as categorias que existem no mês/conta, com a contagem) + botões do ajuste em lote */
   toolbarCat19(todas, podeCls) {
@@ -32613,6 +32946,7 @@ const Coop151 = {
   sessao() {
     const C = this, S = {
       t0: C.agora(), n: 0, c: 0,
+      reiniciar() { S.t0 = C.agora(); S.n = 0; S.c = 0; }, // a fatia começa AGORA (depois de um await qualquer a contagem antiga não vale)
       passo(k = 1) { S.n += k; S.c += k; if (S.n >= ADQ151.FATIA_REGISTROS) return true; if (S.c >= ADQ151.CHECA_RELOGIO) { S.c = 0; return C.agora() - S.t0 >= ADQ151.FATIA_MS; } return false; },
       async ceder() { const d = C.agora() - S.t0; C.stats.fatias++; if (d > C.stats.maiorFatiaMs) C.stats.maiorFatiaMs = d; if (d >= 30) C.lenta(d); S.n = 0; S.c = 0; await C.ceder(); S.t0 = C.agora(); },
     };
@@ -33716,14 +34050,18 @@ const CNAB152 = {
   fmt: c => CNAB17.fmt(c),
 
   /** Plano do desdobramento (mesmas entradas do CNAB17.planejar + `permiteOutrosGrupos`) já com as travas por lote. */
-  planejar(o = {}) {
+  planejar(o = {}) { return CNAB17.rodar(this.planejarGen(o, null)); },
+  /** v15.4.1 · o mesmo plano, cooperativo (cede o controle ao navegador a cada ~8 ms) */
+  async planejarAsync(o = {}, S = null) { S = S || CNAB17.sessao(); return CNAB17.rodarAsync(this.planejarGen(o, S), S); },
+  *planejarGen(o = {}, S = null) {
     const permite = o.permiteOutrosGrupos === true, valida0 = o.categoriaValida || (() => true);
-    const plano = CNAB17.planejar({ ...o, categoriaValida: id => valida0(id) && (permite || this.grupoDe(id) === 'OPERACIONAL') });
-    return this.blindar(plano, { ...o, permite, valida0 });
+    const plano = yield* CNAB17.planejarGen({ ...o, categoriaValida: id => valida0(id) && (permite || this.grupoDe(id) === 'OPERACIONAL') }, S);
+    return yield* this.blindarGen(plano, { ...o, permite, valida0 }, S);
   },
 
   /** Aplica as travas por lote sobre um plano pronto (função pura; devolve o MESMO objeto, ajustado). */
-  blindar(plano, o = {}) {
+  blindar(plano, o = {}) { return CNAB17.rodar(this.blindarGen(plano, o, null)); },
+  *blindarGen(plano, o = {}, S = null) {
     const raw = Array.isArray(o.transacoes) ? o.transacoes : [], cls = o.classificar || null, permite = o.permite === true, L = plano.lotes;
     const vezes = new Map(); L.forEach(l => vezes.set(l.chave, (vezes.get(l.chave) || 0) + 1));
     for (const l of L) {
@@ -33741,18 +34079,19 @@ const CNAB152 = {
     plano.naoRealocado = { cents: 0, n: 0, porGrupo: {} };
     if (!permite) {
       const catDe = o.categoriaDe || (() => ''), catItem = o.categoriaDeItem || (() => ''), valida0 = o.valida0 || (() => true), catPorId = new Map();
-      for (const s of o.saidas || []) if (s && s.id != null) catPorId.set(String(s.id), catItem(s) || catDe(s.conta) || '');
+      for (const s of o.saidas || []) { if (S && S.passo()) yield; if (s && s.id != null) catPorId.set(String(s.id), catItem(s) || catDe(s.conta) || ''); }
       for (const l of L) for (const it of l.forn.titulos) { const cat = catPorId.get(String(it.id)); if (cat && cat !== CNAB17.CAT_LOTE && valida0(cat)) { const g = this.grupoDe(cat); if (g && g !== 'OPERACIONAL') { plano.naoRealocado.cents += it.cents; plano.naoRealocado.n++; plano.naoRealocado.porGrupo[g] = (plano.naoRealocado.porGrupo[g] || 0) + it.cents; } } }
       for (const r of plano.avulsosRejeitados || []) if (valida0(r.cat)) { const g = this.grupoDe(r.cat); if (g && g !== 'OPERACIONAL') { plano.naoRealocado.cents += r.cents; plano.naoRealocado.n++; plano.naoRealocado.porGrupo[g] = (plano.naoRealocado.porGrupo[g] || 0) + r.cents; } } // v15.3: débito avulso que casou com título de Obras/Investimentos fica em Fornecedores (atividade travada)
     }
-    plano.v152 = true; plano.permiteOutros = permite; this.recompor(plano, raw); return plano;
+    plano.v152 = true; plano.permiteOutros = permite; yield* this.recomporGen(plano, raw, S); return plano;
   },
   /** o lote volta a ser o lançamento inteiro do extrato (nada realocado) e fica marcado para o alerta de conferência */
   abortar(l, motivo, difCents = 0) {
     l.abortado = { motivo, difCents }; l.aloc = 0; l.alocs = []; l.cats = []; l.realocado = 0; l.resto = l.cap; l.forn = { cents: 0, n: 0, titulos: [] }; l.titulosN = 0; l.semTitulos = false; l.excedente = { cents: 0, n: 0, titulos: [] };
   },
   /** recalcula o que depende dos lotes (aplicáveis, resumo, alertas e a prova extrato = DFC); os avisos de excedente / sem títulos deixam de existir com o recurso ligado */
-  recompor(plano, raw) {
+  recompor(plano, raw) { return CNAB17.rodar(this.recomporGen(plano, raw, null)); },
+  *recomporGen(plano, raw, S = null) {
     const L = plano.lotes, R = plano.resumo;
     plano.aplicaveis = L.filter(l => l.aloc > 0);
     const LC = L.filter(l => !l.avulso), AC = plano.aplicaveis.filter(l => !l.avulso); // v15.3: lote CNAB × débito avulso (resumo próprio)
@@ -33762,18 +34101,20 @@ const CNAB152 = {
     R.excedente = 0; R.nExcedente = 0; R.semTitulos = LC.filter(l => l.semTitulos).length; R.abortados = L.filter(l => l.abortado).length;
     plano.alertas = L.filter(l => l.abortado).map(l => ({ tipo: 'conferencia', chave: l.chave, contaId: l.t.contaId, data: String(l.t.data).slice(0, 10), id: l.t.id, lote: l.cap / 100, valor: l.cap / 100, n: 0, titulos: [],
       msg: 'Conferência do desdobramento CNAB: o lote foi mantido pelo valor do extrato', motivo: l.abortado.motivo }));
-    plano.integridade = CNAB17.verificar(raw, CNAB17.expandir(raw, plano));
+    plano.integridade = yield* CNAB17.verificarGen(raw, yield* CNAB17.expandirGen(raw, plano, S), S);
     return plano;
   },
 
   /** Prova por mês, em centavos, com a DFC REAL (`consolidar` injetada): total de saídas e de entradas do banco, variação líquida, caixa de cada atividade e Σ(categorias) = Σ(extrato).
       Meses que divergem têm os lotes abortados. Devolve { ok, meses: [{ mes, difs[] }] , provas: Map(mes → { extratoCents, categoriasCents, ... }) }. */
-  guardarMeses(plano, raw, consolidar) {
-    const c100 = x => Math.round((Number(x) + Number.EPSILON) * 100), por = L => { const m = new Map(); for (const t of L) { const k = String(t.data).slice(0, 7); (m.get(k) || m.set(k, []).get(k)).push(t); } return m; };
-    const exp = CNAB17.expandir(raw, plano), A = por(raw), B = por(exp), maus = [], provas = new Map();
-    const bruto = L => { let ent = 0, sai = 0; for (const t of L) { const c = c100(t.valor); if (c >= 0) ent += c; else sai += -c; } return { ent, sai, liq: ent - sai }; };
+  guardarMeses(plano, raw, consolidar) { return CNAB17.rodar(this.guardarMesesGen(plano, raw, consolidar, null, null)); },
+  /** v15.4.1 · a mesma prova por mês em fatias: `consolidarG(trs)` (opcional) é um gerador que devolve a consolidação (ex.: DFC.consolidarGen com a sessão S) */
+  *guardarMesesGen(plano, raw, consolidar, S = null, consolidarG = null) {
+    const c100 = x => Math.round((Number(x) + Number.EPSILON) * 100), por = function* (L) { const m = new Map(); for (const t of L) { if (S && S.passo()) yield; const k = String(t.data).slice(0, 7); (m.get(k) || m.set(k, []).get(k)).push(t); } return m; };
+    const exp = yield* CNAB17.expandirGen(raw, plano, S), A = yield* por(raw), B = yield* por(exp), maus = [], provas = new Map();
+    const bruto = function* (L) { let ent = 0, sai = 0; for (const t of L) { if (S && S.passo()) yield; const c = c100(t.valor); if (c >= 0) ent += c; else sai += -c; } return { ent, sai, liq: ent - sai }; };
     for (const mes of new Set(plano.aplicaveis.map(l => String(l.t.data).slice(0, 7)))) {
-      const ra = A.get(mes) || [], rb = B.get(mes) || [], a = consolidar(ra), b = consolidar(rb), ba = bruto(ra), bb = bruto(rb), difs = [];
+      const ra = A.get(mes) || [], rb = B.get(mes) || [], a = consolidarG ? yield* consolidarG(ra) : consolidar(ra), b = consolidarG ? yield* consolidarG(rb) : consolidar(rb), ba = yield* bruto(ra), bb = yield* bruto(rb), difs = [];
       const cmp = (rot, x, y) => { if (c100(x) !== c100(y)) difs.push({ rot, antes: c100(x) / 100, depois: c100(y) / 100 }); };
       cmp('Total de saídas do banco', ba.sai / 100, bb.sai / 100); cmp('Total de entradas do banco', ba.ent / 100, bb.ent / 100); cmp('Saldo (variação) do banco', ba.liq / 100, bb.liq / 100);
       cmp('Saídas da DFC', a.saidas, b.saidas); cmp('Entradas da DFC', a.entradas, b.entradas); cmp('Variação líquida da DFC', a.liquido, b.liquido);
@@ -33787,7 +34128,7 @@ const CNAB152 = {
     if (maus.length) {
       const ruins = new Set(maus.map(m => m.mes));
       for (const l of plano.lotes) if (l.aloc > 0 && ruins.has(String(l.t.data).slice(0, 7))) this.abortar(l, `a prova do mês ${String(l.t.data).slice(0, 7)} não fechou (${maus.find(m => m.mes === String(l.t.data).slice(0, 7)).difs.map(d => d.rot).join('; ')})`, 0);
-      this.recompor(plano, raw);
+      yield* this.recomporGen(plano, raw, S);
     }
     plano.provasMes = provas; plano.mesesReprovados = maus;
     return { ok: !maus.length, meses: maus, provas };
@@ -33839,6 +34180,18 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
     await c.carregando; return c.saidas;
   });
 
+  /** v15.4.1 · volume a partir do qual o plano é calculado em fatias, em segundo plano (abaixo disso é instantâneo e continua síncrono, como sempre) */
+  FluxoDFC.LIMITE_ASSINC1541 = { tx: 1500, saidas: 4000 };
+  /** opções do plano (as mesmas da v15.3) — montadas uma vez, usadas pelo cálculo síncrono e pelo cooperativo */
+  FluxoDFC.opcoesPlano1541 = function (c, cfg, raw, regras) {
+    const contas = new Map(this.contas().map(k => [k.id, this.norm(k.apelido || '')])), nomes = new Map(this.contas().map(k => [k.id, [k.apelido].filter(Boolean).map(x => String(x))]));
+    const tabItens = typeof PAGTO17 !== 'undefined' ? PAGTO17.tabelaItens(typeof Pagto17 !== 'undefined' ? Pagto17.over() : {}) : null;
+    return { transacoes: raw, saidas: c.saidas, tolDias: cfg.tolDias, modoTeto: cfg.modoTeto, permiteOutrosGrupos: cfg.permiteOutrosGrupos, util: iso => DiasUteis.util(iso), avulsos: cfg.avulsos !== false, // v15.3: débitos avulsos (boleto, pagamento do dia) também abatem os títulos
+      categoriaDe: conta => PrevistoFCX.categoriaDaConta(conta), categoriaDeItem: tabItens ? s => PAGTO17.categoriaDaSaida(s, tabItens, true) : null, nomesConta: id => nomes.get(id) || [], todasContas: [...nomes.values()].flat(),
+      categoriaValida: id => { const k = DFC.cat(id); return !!k && DFC.compativel('S', k) && !DFC.neutra(k); }, classificar: t => DFC.classificar(t, regras),
+      classificacaoProtegida: k => typeof Hot1541 !== 'undefined' && Hot1541.protegida(k), // v15.4.1: o débito que já casou com uma regra nominativa de fornecedor do usuário não é reclassificado pelo cruzamento de avulsos
+      dica: (s, t) => { const ap = contas.get(t.contaId); return !!ap && ap.length >= 3 && this.norm([s.obs, s.formaPagamento, s.item].filter(Boolean).join(' ')).includes(ap); } };
+  };
   env(FluxoDFC, 'planoCnab17', function (o) {
     if (!g17()) return null; const c = this._c17;
     if (Array.isArray(c.saidas) && c.vFcx !== FCX.versao && !c.carregando) this.garantirCnab17(); // o FCX gravou: relê a base em segundo plano (enquanto isso vale o plano anterior)
@@ -33846,15 +34199,78 @@ if (typeof window !== 'undefined') window.CNAB152 = CNAB152;
     if (!Array.isArray(c.saidas)) { if (!c.tentou && !c.carregando) this.garantirCnab17(); return null; }
     const cfg = this.cfg17(), chave = ['extratos', 'config', 'contasBancarias', 'parceiros'].map(x => Repo.versao(x)).join('.') + '|' + c.em + '|' + cfg.tolDias + '|' + cfg.modoTeto + '|' + (cfg.permiteOutrosGrupos ? 1 : 0) + '|' + (cfg.avulsos === false ? 0 : 1) + '|v153';
     if (c.memo?.v === chave) return c.memo.p;
-    const regras = DFC.regras(), contas = new Map(this.contas().map(k => [k.id, this.norm(k.apelido || '')])), nomes = new Map(this.contas().map(k => [k.id, [k.apelido].filter(Boolean).map(x => String(x))]));
-    const tabItens = typeof PAGTO17 !== 'undefined' ? PAGTO17.tabelaItens(typeof Pagto17 !== 'undefined' ? Pagto17.over() : {}) : null, raw = this.transacoes();
-    const p = CNAB152.planejar({ transacoes: raw, saidas: c.saidas, tolDias: cfg.tolDias, modoTeto: cfg.modoTeto, permiteOutrosGrupos: cfg.permiteOutrosGrupos, util: iso => DiasUteis.util(iso), avulsos: cfg.avulsos !== false, // v15.3: débitos avulsos (boleto, pagamento do dia) também abatem os títulos
-      categoriaDe: conta => PrevistoFCX.categoriaDaConta(conta), categoriaDeItem: tabItens ? s => PAGTO17.categoriaDaSaida(s, tabItens, true) : null, nomesConta: id => nomes.get(id) || [], todasContas: [...nomes.values()].flat(),
-      categoriaValida: id => { const k = DFC.cat(id); return !!k && DFC.compativel('S', k) && !DFC.neutra(k); }, classificar: t => DFC.classificar(t, regras),
-      dica: (s, t) => { const ap = contas.get(t.contaId); return !!ap && ap.length >= 3 && this.norm([s.obs, s.formaPagamento, s.item].filter(Boolean).join(' ')).includes(ap); } });
+    const L = this.LIMITE_ASSINC1541;
+    if (typeof Coop151 !== 'undefined' && typeof window !== 'undefined' && (this.contarTx1541() > L.tx || c.saidas.length > L.saidas)) {
+      /* v15.4.1 · volume de produção (40 mil lançamentos × 18 mil saídas): o plano sai em fatias de ~8 ms, em segundo plano; enquanto isso a tela usa o plano anterior (ou o extrato como veio) e é redesenhada quando ele fica pronto.
+         Chamar de novo durante o cálculo NÃO refaz nada (antes: cada linha de lote da tela remontava a lista inteira) */
+      if (c.calc && c.calc.v === chave) return c.memo ? c.memo.p : null;
+      if (c.calc) c.calc.obsoleto = true;
+      const calc = { v: chave, obsoleto: false, ini: Date.now() };
+      c.calc = calc;
+      calc.promessa = (async () => {
+        try {
+          const S = Coop151.sessao(), regras = DFC.regras(), raw = await this.transacoesAsync1541(S), opts = this.opcoesPlano1541(c, cfg, raw, regras), p = await CNAB152.planejarAsync(opts, S);
+          try { await CNAB17.rodarAsync(CNAB152.guardarMesesGen(p, raw, null, S, trs => DFC.consolidarGen(trs, regras, S, { ov18: true })), S); } catch (e) { console.warn('[v15.2] prova do mês', e); }
+          if (!calc.obsoleto) { c.memo = { v: chave, p }; c.ms1541 = Date.now() - calc.ini; }
+        } catch (e) { console.warn('[v15.4.1] plano CNAB', e); c.erroPlano1541 = String((e && e.message) || e); }
+        finally { if (c.calc === calc) c.calc = null; if (!calc.obsoleto) { try { App.agendarRender(); } catch { /* sem tela */ } } }
+      })();
+      return c.memo ? c.memo.p : null;
+    }
+    const regras = DFC.regras(), raw = this.transacoes();
+    const p = CNAB152.planejar(this.opcoesPlano1541(c, cfg, raw, regras));
     try { CNAB152.guardarMeses(p, raw, trs => DFC.consolidar(trs, regras)); } catch (e) { console.warn('[v15.2] prova do mês', e); }
     c.memo = { v: chave, p }; return p;
   });
+  /** quantos lançamentos há nos extratos (soma dos tamanhos: sem copiar nada) */
+  FluxoDFC.contarTx1541 = function () { let n = 0; for (const d of Repo.todos('extratos')) n += (d.transacoes || []).length; return n; };
+  /** o mesmo que transacoes(), em fatias de ~8 ms */
+  FluxoDFC.transacoesAsync1541 = async function (S) {
+    const out = [];
+    for (const d of Repo.todos('extratos')) { const ts = d.transacoes || []; for (let i = 0; i < ts.length; i++) { out.push({ ...ts[i], contaId: d.contaId, docId: d.id }); if (S.passo()) await S.ceder(); } }
+    return out;
+  };
+  /** v15.4.1 · espera o plano em fatias (se houver um em andamento) ficar pronto para a versão atual dos dados; devolve o plano (ou null) — a base mensal da DFC só é gravada depois disso */
+  /** v15.4.1 · DFC consolidada de um mês (e conta), guardada por versão dos dados e calculada em fatias de ~8 ms quando o volume é grande. Devolve o resultado, ou null (1ª vez, ainda calculando: a tela mostra
+      "Calculando…" e se redesenha sozinha). Com `soCache`, só lê a memória (sem disparar cálculo). Edições de categoria ainda não gravadas (debounce) são gravadas antes: a aba nunca mostra números sem elas. */
+  FluxoDFC._cm1541 = new Map(); FluxoDFC._cmCalc1541 = new Map();
+  FluxoDFC.chaveCons1541 = function (mes, conta) { const c = this._c17; return Hot1541.chave(mes, conta) + '|' + Hot1541.idDe(c && c.memo) + (c && c.calc ? 'c' : '') + '|' + (typeof FCX !== 'undefined' ? FCX.versao : 0) + '|' + (g17() ? 1 : 0); };
+  FluxoDFC.consMes1541 = function (mes, conta = '', soCache = false) {
+    const rk = mes + '|' + conta, k = this.chaveCons1541(mes, conta), m = this._cm1541.get(rk);
+    if (m && m.k === k) return m.c;
+    if (soCache) return null;
+    if (Hot1541._sujos.size && !Hot1541._falhas) { Hot1541.gravar(); return m ? m.c : null; } // grava o que está pendente; a base muda e a tela se redesenha
+    const filtra = () => this.trDFC().filter(t => t.data.startsWith(mes) && (!conta || t.contaId === conta)), regras = DFC.regras();
+    if (typeof Coop151 === 'undefined' || typeof window === 'undefined' || this.contarTx1541() <= this.LIMITE_ASSINC1541.tx) {
+      const c = DFC.consolidar(filtra(), regras); this._cm1541.set(rk, { k, c }); while (this._cm1541.size > 6) this._cm1541.delete(this._cm1541.keys().next().value); return c;
+    }
+    const em = this._cmCalc1541.get(rk); if (em && em.k === k) return m ? m.c : null;
+    if (em) em.cancelado = true;
+    const calc = { k, cancelado: false }; this._cmCalc1541.set(rk, calc);
+    (async () => {
+      try {
+        if (g17() && this.aguardarPlano1541) { await this.aguardarPlano1541(); await this.preencherTrDFC1541(); }
+        const k2 = this.chaveCons1541(mes, conta), c = await DFC.consolidarAsync(filtra(), regras); // a chave vale depois do plano pronto; se os dados mudarem no meio do cálculo, o resultado é descartado (a tela pede de novo)
+        if (!calc.cancelado && this.chaveCons1541(mes, conta) === k2) { this._cm1541.set(rk, { k: k2, c }); while (this._cm1541.size > 6) this._cm1541.delete(this._cm1541.keys().next().value); }
+      } catch (e) { console.warn('[v15.4.1] DFC do mês', e); }
+      finally { if (this._cmCalc1541.get(rk) === calc) this._cmCalc1541.delete(rk); if (!calc.cancelado) { try { App.agendarRender(); } catch { /* sem tela */ } } }
+    })();
+    return m ? m.c : null;
+  };
+  FluxoDFC.painelCalculando1541 = function (mes, o) { return `<div class="panel" data-hot1541-calc><div class="empty"><b>Calculando ${esc(o)} de ${esc(this.mesLabel(mes))}</b>… a tela continua livre; o resultado aparece sozinho em instantes.</div></div>`; };
+  /** monta a lista da DFC (transacoesDFC) em fatias de ~8 ms e a deixa na memória: quem a pedir a seguir (render, base mensal) recebe pronta */
+  FluxoDFC.preencherTrDFC1541 = async function () {
+    if (!g17() || typeof Coop151 === 'undefined' || this.contarTx1541() <= this.LIMITE_ASSINC1541.tx) return;
+    const p = this.planoCnab17(), usa = !!(p && p.integridade.ok && p.aplicaveis.length), v = Repo.versao('extratos'), m = this._tdMemo;
+    if (m && m.v === v && m.p === (usa ? p : null)) return;
+    const S = Coop151.sessao(), raw = await this.transacoesAsync1541(S), l = usa ? await CNAB17.rodarAsync(CNAB17.expandirGen(raw, p, S), S) : raw;
+    if (Repo.versao('extratos') === v) this._tdMemo = { v, p: usa ? p : null, l };
+  };
+  FluxoDFC.aguardarPlano1541 = async function () {
+    let p = null;
+    for (let i = 0; i < 40; i++) { p = this.planoCnab17(); const c = this._c17; if (!c.calc) return p; try { await c.calc.promessa; } catch { /* já registrado */ } }
+    return p;
+  };
 
   /* ---------------- tela ---------------- */
   /** Itens do ERP antigo sem vínculo (conta) nas Saídas: o botão "Itens do ERP" só aparece se houver */
@@ -34175,7 +34591,7 @@ if (typeof window !== 'undefined') window.Leitor1521 = Leitor1521;
      "Recalcular DFC" continua como atalho opcional (força a regravação das bases).
    ===================================================================== */
 const Dfc13 = {
-  CAM: 'config/dfc', MOTOR: 'm1',
+  CAM: 'config/dfc', MOTOR: 'm2', /* v15.4.1: m2 = classificação por termo mais específico + trava de prioridade (as bases mensais são recalculadas uma vez após a atualização) */
   ui: { salvando: false, ultimo: null, progresso: '' },
   _cadeia: Promise.resolve(), _ultLeitura: 0, _baseRegras: null, _baseCat: null, _garantidos: new Set(), _reap: null, _reapOutra: false,
 
@@ -34192,7 +34608,8 @@ const Dfc13 = {
   iguais(a, b) { return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((r, i) => this.chaveRegra(r) === this.chaveRegra(b[i])); },
   /** assinatura (FNV-1a 32 bits) de tudo o que muda a classificação: regras na ordem, categorias, ajustes das padrão e De-para FCX → DFC */
   sig(cfg) {
-    const t = this.chaveGen({ m: this.MOTOR, r: this.regrasDe(cfg).map(r => JSON.parse(this.chaveRegra(r))), c: (cfg && cfg.categorias) || [], a: (cfg && cfg.ajustesPadrao) || {}, p: (cfg && cfg.mapaFCX) || {} });
+    const rs = this.regrasDe(cfg), travas = rs.filter(r => r && r.trava === true).map(r => r.id);
+    const t = this.chaveGen({ m: this.MOTOR, r: rs.map(r => JSON.parse(this.chaveRegra(r))), c: (cfg && cfg.categorias) || [], a: (cfg && cfg.ajustesPadrao) || {}, p: (cfg && cfg.mapaFCX) || {}, ...(travas.length ? { t: travas } : {}), ...(cfg && cfg.prioridade_especifica === false ? { e: 0 } : {}) }); // v15.4.1: trava e chave de especificidade mudam a classificação
     let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
     return h.toString(16).padStart(8, '0');
   },
@@ -34347,10 +34764,14 @@ const Dfc13 = {
     if (!this.regrasLidas()) throw new Error('As regras da DFC ainda não foram lidas do servidor: a base mensal não foi recalculada (nada foi gravado).');
     await FluxoDFC.esperarForn05();
     if (g17()) await FluxoDFC.garantirCnab17(); // v14.17
+    if (g17() && FluxoDFC.aguardarPlano1541) await FluxoDFC.aguardarPlano1541(); // v15.4.1: o desdobramento (em fatias, em segundo plano) tem de estar pronto antes de gravar a base do mês
     const regras = DFC.regras(), sig = this.sigAtual(), agora = new Date().toISOString(); let gravados = 0, iguais = 0, k = 0;
+    if (g17() && FluxoDFC.preencherTrDFC1541) await FluxoDFC.preencherTrDFC1541(); // v15.4.1: a lista da DFC sai em fatias (e fica em memória para os meses)
+    const trTodas = meses.length > 1 ? FluxoDFC.trDFC() : null; // v15.4.1: a lista de todas as contas é montada UMA vez (antes: uma vez por mês — com 12 meses × 40 mil lançamentos, 12 varreduras bloqueantes)
     for (const mes of meses) {
       aoProgredir && aoProgredir(++k, meses.length);
-      const tr = FluxoDFC.trDFC().filter(t => t.data.startsWith(mes)), c = DFC.consolidar(tr, regras), porConta = {};
+      if (k > 1 && typeof Coop151 !== 'undefined') await Coop151.ceder(); // entre um mês e outro a tela respira
+      const tr = (trTodas || FluxoDFC.trDFC()).filter(t => t.data.startsWith(mes)), c = tr.length > 1500 && DFC.consolidarAsync ? await DFC.consolidarAsync(tr, regras) : DFC.consolidar(tr, regras), porConta = {};
       Repo.todos('extratos').filter(d => d.mes === mes && d.saldo).forEach(d => { porConta[d.contaId] = { ...(c.porConta[d.contaId] || {}), saldoFinal: d.saldo.valor, saldoData: d.saldo.data }; });
       const novo = { mes, entradas: c.entradas, saidas: c.saidas, liquido: c.liquido, transferencias: c.transferencias, semRegra: c.semRegra, transacoes: c.n, porGrupo: c.porGrupo, porCategoria: c.porCategoria,
         porConta: { ...c.porConta, ...porConta }, porDia: c.porDia, regrasSig: sig };
@@ -34478,6 +34899,319 @@ Object.assign(FluxoDFC, {
     try { const d = UI.lerForm(m), per = DFC_RESUMO.periodo(d.tipo, d.mes, d.de); await Dfc13.garantirMeses(per.meses || []); } catch (e) { /* período inválido: a validação do próprio Resumo avisa */ }
   },
 });
+/* =====================================================================
+   v15.4.1 · HOT1541 — DFC em volume de produção (40 mil lançamentos no mês): a tela não trava e o salvamento não prende o navegador
+   • LISTA DO MÊS (aba Extratos OFX): classificada, ordenada e consolidada UMA vez por versão dos dados, em fatias de ~8 ms (Coop151); abaixo de 1.500 lançamentos é imediato.
+     Enquanto recalcula, a tela mostra a lista anterior (ou "Calculando…" na 1ª vez) e fica livre para cliques. Guarda até 4 recortes (mês × conta).
+   • CATEGORIA NA LINHA: texto/botão leve (`data-a="fd-bc-cat-abrir"`); o seletor (um só, compartilhado, `#fdCatUnico`) só nasce quando a pessoa clica — nada de centenas de <select> com todas as <option>.
+   • EDIÇÃO: a tela muda na hora (linha + KPIs corrigidos por diferença, sem reclassificar o mês) e a gravação vai DEPOIS de 1,2 s sem novos cliques, num lote só (o adaptador compacta em gzip),
+     seguida de UMA atualização da base mensal. Nenhum clique reexecuta o cruzamento CNAB; ele roda uma vez, em fatias, quando os dados gravados mudam.
+   • REGRAS: selo "Regra #n · termo" na linha; "↑↑" move a regra ao topo; trava de prioridade por regra; chave da prioridade por especificidade (config/dfc.prioridade_especifica).
+   • `Hot1541.protegida(k)`: o débito que já casou com regra do USUÁRIO (ou regra travada) não é reclassificado pelo casamento de avulsos (dfc_cnab17.avulsos).
+   ===================================================================== */
+const Hot1541 = {
+  DEBOUNCE_MS: 1200, LIMITE_SYNC: 1500, CACHE_MAX: 4, TIT_MAX: 6, _cnabCompleto: new Set(),
+  _cache: new Map(), _calc: new Map(), _sujos: new Map(), _seq: 0, _t: null, _gravando: null, _outra: false, _ocupado: false, _falhas: 0, _padrao: null, _sel: null, _optsK: null, _opts: '',
+  stats: { calculos: 0, ultimoMs: 0, edicoes: 0, gravacoes: 0, lotes: 0, rechaveadas: 0 },
+  ORD: (a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : Math.abs(b.valor) - Math.abs(a.valor)),
+  manual: () => typeof g13 === 'function' && g13(),
+  /** linhas por página da tabela de Transações: 200 como sempre; em mês de volume de produção (acima de LIMITE_SYNC) 100 — cada desenho custa menos de layout, e "Mostrar mais" (+400) abre o resto */
+  limiteTela(n, lim) { return n > this.LIMITE_SYNC && lim < 1e6 ? Math.max(100, lim - 100) : lim; },
+
+  /* ---------------- regra nominativa do usuário ---------------- */
+  padrao() { return this._padrao || (this._padrao = new Set(DFC_REGRAS_PADRAO.map(r => r.id))); },
+  /** a classificação `k` veio de regra criada pelo usuário (id fora das de fábrica) ou de regra com trava de prioridade? Então o casamento de avulsos não a reclassifica. */
+  protegida(k) { return !!k && k.origem === 'regra' && (k.trava === true || !this.padrao().has(k.regra)); },
+
+  /* ---------------- lista do mês ---------------- */
+  chave(mes, conta) {
+    const dia = typeof Datas !== 'undefined' ? Datas.hojeISO() : '', mm = this._ck;
+    let cx = mm && mm.rev === Repo.rev && mm.dia === dia ? mm.v : null; // a chave da Auditoria (conteúdo das coleções) só é refeita quando algum dado do Repo mudou
+    if (cx == null) { cx = typeof g18 === 'function' && g18() && typeof Adq18 !== 'undefined' ? Adq18._chaveCx() : ''; this._ck = { rev: Repo.rev, dia, v: cx }; }
+    return ['extratos', 'config', 'parceiros', 'contasBancarias'].map(c => Repo.versao(c)).join('.') + '|' + mes + '|' + (conta || '') + '|' + (Repo.prontas.has('parceiros') ? 1 : 0) + '|' + cx;
+  },
+  /* ---------------- memórias do desenho (a tela de 40 mil linhas redesenha só o que mudou) ---------------- */
+  _ids: new WeakMap(), _idn: 0, _lm: new WeakMap(),
+  idDe(o) { if (!o || typeof o !== 'object') return 0; let i = this._ids.get(o); if (!i) { i = ++this._idn; this._ids.set(o, i); } return i; },
+  chaveLinha(podeCls) {
+    const c = typeof FluxoDFC !== 'undefined' ? FluxoDFC._c17 : null, f = n => (typeof globalThis[n] === 'function' ? 1 : 0);
+    return [podeCls ? 1 : 0, this.idDe(c && c.memo), c && c.calc ? 1 : 0, c && c.erro ? 1 : 0, c && c.carregando ? 1 : 0, c && c.saidas ? 1 : 0, Repo.versao('parceiros'), Repo.versao('contasBancarias'), Repo.versao('config'),
+      typeof Parc11 !== 'undefined' && Parc11.pronto && Parc11.pronto() ? 1 : 0, typeof g05 === 'function' && g05() ? 1 : 0, typeof g09 === 'function' && g09() ? 1 : 0, typeof g17 === 'function' && g17() ? 1 : 0, typeof g18 === 'function' && g18() ? 1 : 0].join('|');
+  },
+  /** HTML da linha da tabela, guardado por linha e pela chave do contexto (plano CNAB, cadastros, regras): redesenhar a página não refaz as 200 linhas */
+  linhaMemo(t, k, fn) { const c = this._lm.get(t); if (c && c.k === k) return c.h; const h = fn(t); this._lm.set(t, { k, h }); return h; },
+  /** partes da barra (varrem a lista inteira para contar fornecedores / categorias): guardadas por lista, edições e filtro */
+  memoTb(nome, todas, extra, fn) { const c = todas._tb || (todas._tb = {}), k = [todas.rev | 0, todas.length, extra].join('|'); if (c[nome] && c[nome].k === k) return c[nome].h; const h = fn(); c[nome] = { k, h }; return h; },
+  docsDo(mes, conta) { return Repo.todos('extratos').filter(d => d.mes === mes && (!conta || d.contaId === conta)); },
+  /** gerador (fatiável): linhas do mês com contaId/docId, edições pendentes aplicadas e classificação (t.cls). `calc` = { cancelado } */
+  *linhasGen(mes, conta, S, calc) {
+    const regras = DFC.regras(), todas = [], man = this.manual();
+    for (const d of this.docsDo(mes, conta)) {
+      const ov = this._sujos.get(d.id), ts = d.transacoes || [];
+      for (let i = 0; i < ts.length; i++) {
+        if (S && S.passo()) { yield; if (calc && calc.cancelado) return null; }
+        const t = ts[i]; if (!String(t.data).startsWith(mes)) continue;
+        const e = ov && ov.get(String(t.id));
+        todas.push(e ? { ...t, cat: e.cat, ...(man ? { manual: true } : {}), contaId: d.contaId, docId: d.id } : { ...t, contaId: d.contaId, docId: d.id });
+      }
+    }
+    for (let i = 0; i < todas.length; i++) {
+      if (S && S.passo()) { yield; if (calc && calc.cancelado) return null; }
+      const t = todas[i]; t.cls = DFC.classificar(t, regras, { ov18: true });
+    }
+    return todas;
+  },
+  _montarSync(mes, conta) {
+    const todas = CNAB17.rodar(this.linhasGen(mes, conta, null, null)), regras = DFC.regras();
+    todas.sort(this.ORD); todas.ord1541 = true;
+    return { todas, c: CNAB17.rodar(DFC.consolidarGen(todas, regras, null, { ov18: true, usarCls: true })) };
+  },
+  async _montarAsync(mes, conta, calc) {
+    const S = Coop151.sessao(), todas = await CNAB17.rodarAsync(this.linhasGen(mes, conta, S, calc), S); if (!todas || calc.cancelado) return null;
+    const r = await Coop151.ordenar(todas, this.ORD, { sinal: calc }); if (!r || calc.cancelado) return null;
+    todas.ord1541 = true;
+    const c = await CNAB17.rodarAsync(DFC.consolidarGen(todas, DFC.regras(), S, { ov18: true, usarCls: true }), S); if (calc.cancelado) return null;
+    return { todas, c };
+  },
+  contar(mes, conta) { let n = 0; for (const d of this.docsDo(mes, conta)) n += (d.transacoes || []).length; return n; },
+  /**
+   * Lista do mês para a tela: { todas (já ordenada, com t.cls), c (KPIs), k, velho? } | null (calculando, 1ª vez).
+   * Memória por (mês, conta) e por versão dos dados; versão antiga é mostrada (velho: true) enquanto a nova é calculada em fatias.
+   */
+  extratos(mes, conta) {
+    conta = conta || ''; const rk = mes + '|' + conta, k = this.chave(mes, conta), m = this._cache.get(rk);
+    if (m && m.k === k) { this._cache.delete(rk); this._cache.set(rk, m); return m; }
+    const em = this._calc.get(rk);
+    if (!em || em.k !== k) {
+      if (em) em.cancelado = true;
+      if (this.contar(mes, conta) <= this.LIMITE_SYNC) {
+        const t0 = Coop151.agora(), r = this._montarSync(mes, conta); this.stats.calculos++; this.stats.ultimoMs = Math.round(Coop151.agora() - t0);
+        this._guardar(rk, { ...r, k, mes, conta }); return this._cache.get(rk);
+      }
+      const calc = { k, rk, cancelado: false, ini: Date.now(), n: this.contar(mes, conta) }; this._calc.set(rk, calc);
+      calc.promessa = (async () => {
+        try {
+          const r = await this._montarAsync(mes, conta, calc);
+          if (r && !calc.cancelado) { this.stats.calculos++; this.stats.ultimoMs = Date.now() - calc.ini; this._guardar(rk, { ...r, k, mes, conta }); }
+        } catch (e) { console.warn('[v15.4.1] lista do mês', e); this._erro = String((e && e.message) || e); }
+        finally { if (this._calc.get(rk) === calc) this._calc.delete(rk); if (!calc.cancelado) { try { App.agendarRender(); } catch { /* sem tela */ } } }
+      })();
+    }
+    return m ? { ...m, velho: true } : null;
+  },
+  _guardar(rk, m) { this._cache.delete(rk); this._cache.set(rk, m); while (this._cache.size > this.CACHE_MAX) this._cache.delete(this._cache.keys().next().value); },
+  /** espera o cálculo em andamento do recorte (testes e rotinas que precisam do resultado) */
+  async pronto(mes, conta) { for (let i = 0; i < 60; i++) { const r = this.extratos(mes, conta); if (r && !r.velho) return r; const c = this._calc.get(mes + '|' + (conta || '')); if (c) await c.promessa; else await sleep(10); } return this.extratos(mes, conta); },
+  painelCalculando(mes) {
+    const c = this._calc.get(mes + '|' + (FluxoDFC.ui.conta || '')), n = c ? c.n : 0;
+    return `<div class="panel" data-hot1541-calc><div class="empty"><b>Calculando as classificações de ${esc(FluxoDFC.mesLabel(mes))}</b>${n ? ` (${Fmt.num(n)} lançamentos)` : ''}… a tela continua livre; a lista aparece sozinha em instantes.</div></div>`;
+  },
+
+  /* ---------------- categoria na linha + seletor único ---------------- */
+  estilo() {
+    if (typeof document === 'undefined' || document.getElementById('hot1541-css')) return;
+    const s = document.createElement('style'); s.id = 'hot1541-css';
+    s.textContent = '.fd-catbtn{max-width:280px;text-align:left;white-space:normal;line-height:1.25}.fd-catbtn::after{content:" ▾";opacity:.6}.fd-regra-selo{font-weight:600}.fd-catunico{z-index:9999;box-shadow:0 6px 24px rgba(0,0,0,.25);font:inherit}';
+    document.head.appendChild(s);
+  },
+  botaoCategoria(t) {
+    this.estilo(); const nome = (DFC.cat(t.cls.categoria) || {}).nome || t.cls.categoria;
+    return `<button type="button" class="btn ghost sm fd-catbtn" data-a="fd-bc-cat-abrir" data-doc="${esc(t.docId)}" data-id="${esc(t.id)}" data-cat="${esc(t.cls.categoria)}" aria-haspopup="listbox" aria-label="Categoria DFC: ${esc(nome)}. Alterar" title="Clique para alterar a categoria">${esc(nome)}</button>`;
+  },
+  opcoesCategoria() {
+    const k = Repo.versao('config') + '|' + DFC.categorias().length + '|' + (typeof g04 === 'function' && g04() ? 1 : 0);
+    if (this._optsK === k) return this._opts;
+    const op = x => `<option value="${esc(x.id)}">${esc(x.nome)}${x.personalizada ? ' ★' : ''}${DFC.neutra(x) && x.grupo !== 'TRANSFERENCIA' ? ' (neutra)' : ''}</option>`;
+    this._opts = !g04() ? DFC_CATEGORIAS.map(x => `<option value="${x.id}">${esc(x.nome)}</option>`).join('')
+      : [...DFC.GRUPOS_CAT, 'TRANSFERENCIA'].map(g => { const cs = DFC.categorias().filter(x => x.grupo === g); return cs.length ? `<optgroup label="${esc(DFC_GRUPOS[g].split(' (')[0])}">${cs.map(op).join('')}</optgroup>` : ''; }).join('');
+    this._optsK = k; return this._opts;
+  },
+  abrirSeletor(el) {
+    this.estilo(); this.fecharSeletor();
+    const docId = el.dataset.doc, id = el.dataset.id, atual = el.dataset.cat, sel = document.createElement('select');
+    sel.id = 'fdCatUnico'; sel.className = 'fd-catunico'; sel.setAttribute('aria-label', 'Categoria DFC'); sel.dataset.doc = docId; sel.dataset.id = id; sel.innerHTML = this.opcoesCategoria(); sel.value = atual;
+    const r = el.getBoundingClientRect(); Object.assign(sel.style, { position: 'fixed', left: Math.max(4, r.left) + 'px', top: r.top + 'px', width: Math.max(r.width, 240) + 'px', height: Math.max(r.height, 28) + 'px' });
+    sel.addEventListener('change', () => { const v = sel.value; this.fecharSeletor(); if (v && v !== atual) FluxoDFC.classificarManual(docId, id, v); });
+    sel.addEventListener('blur', () => setTimeout(() => { if (this._sel === sel) this.fecharSeletor(); }, 150));
+    sel.addEventListener('keydown', e => { if (e.key === 'Escape') { this.fecharSeletor(); el.focus && el.focus(); } });
+    document.body.appendChild(sel); this._sel = sel; sel.focus();
+    try { if (typeof sel.showPicker === 'function') sel.showPicker(); else sel.size = 12; } catch { sel.size = 12; }
+  },
+  fecharSeletor() { const s = this._sel; this._sel = null; if (s && s.parentNode) s.parentNode.removeChild(s); },
+  aoRenderizar() {
+    const s = this._sel; if (!s) return;
+    if (!document.querySelector(`[data-a="fd-bc-cat-abrir"][data-doc="${CSS.escape(s.dataset.doc)}"][data-id="${CSS.escape(s.dataset.id)}"]`)) this.fecharSeletor();
+  },
+
+  /* ---------------- edição manual: tela na hora, gravação com debounce ---------------- */
+  achar(docId, id) { const m = [...this._cache.values()].find(x => x.todas.some(t => t.docId === docId)); return m ? m.todas.find(t => t.docId === docId && String(t.id) === String(id)) : null; },
+  _r2: n => Math.round((n + Number.EPSILON) * 100) / 100,
+  /** soma (s = +1) ou subtrai (s = −1) a consolidação `d` de UM lançamento na consolidação `c` do mês (exatamente as contas do DFC.consolidar) */
+  _somar(c, d, s) {
+    const r2 = this._r2;
+    ['entradas', 'saidas', 'liquido', 'transferencias', 'semRegra'].forEach(k => { c[k] = k === 'semRegra' ? c[k] + s * d[k] : r2(c[k] + s * d[k]); });
+    for (const g of Object.keys(d.porGrupo)) for (const f of ['entradas', 'saidas', 'liquido']) c.porGrupo[g][f] = r2(c.porGrupo[g][f] + s * d.porGrupo[g][f]);
+    for (const k of Object.keys(d.porCategoria)) { const o = c.porCategoria[k] ||= { valor: 0, n: 0 }; o.valor = r2(o.valor + s * d.porCategoria[k].valor); o.n += s * d.porCategoria[k].n; if (!o.n) delete c.porCategoria[k]; }
+    for (const k of Object.keys(d.porConta)) { const o = c.porConta[k] ||= { entradas: 0, saidas: 0 }; o.entradas += s * d.porConta[k].entradas; o.saidas += s * d.porConta[k].saidas; }
+    for (const k of Object.keys(d.porDia)) { const o = c.porDia[k] ||= { entradas: 0, saidas: 0 }; o.entradas += s * d.porDia[k].entradas; o.saidas += s * d.porDia[k].saidas; }
+  },
+  /** corrige a lista guardada (linha + KPIs) com a nova categoria, sem reclassificar o mês */
+  _atualizarMemoria(docId, id, cat) {
+    const regras = this._cache.size ? DFC.regras() : null, man = this.manual();
+    for (const m of this._cache.values()) {
+      const i = m.todas.findIndex(t => t.docId === docId && String(t.id) === String(id)); if (i < 0) continue;
+      const t = m.todas[i], novo = { ...t, cat, ...(man ? { manual: true } : {}), cls: { categoria: cat, origem: 'manual' } };
+      const cons = x => CNAB17.rodar(DFC.consolidarGen([x], regras, null, { ov18: true, usarCls: true }));
+      this._somar(m.c, cons(t), -1); this._somar(m.c, cons(novo), +1); m.todas[i] = novo; m.todas.rev = (m.todas.rev | 0) + 1; m.todas._lf = null;
+    }
+  },
+  editar(docId, id, cat) {
+    const doc = Repo.get('extratos', docId); if (!doc || !cat) return;
+    const tx = (doc.transacoes || []).find(t => String(t.id) === String(id)); if (!tx) return;
+    const ov = this._sujos.get(docId) || new Map(), pend = ov.get(String(id));
+    if ((pend ? pend.cat : tx.cat) === cat) return; // nada mudou
+    ov.set(String(id), { cat, seq: ++this._seq }); this._sujos.set(docId, ov); this.stats.edicoes++;
+    this._atualizarMemoria(docId, id, cat); this._ocupar(true); this.agendar();
+    try { App.render(); } catch { /* sem tela */ }
+  },
+  /** depois de gravar: a lista guardada JÁ tem as edições (aplicadas na hora), então só a versão de `extratos` mudou — e por causa da PRÓPRIA gravação. Troca a chave em vez de recalcular o mês inteiro (40 mil linhas, em fatias) e de redesenhar a tela com a lista "velha". Se algo de fora mexeu nos extratos durante a gravação (sincronização) ou outra versão da chave mudou, não troca: recalcula, como antes. */
+  _semExt(k) { return String(k).replace(/^\d+\./, ''); },
+  _frescas() { return [...this._cache].filter(([, m]) => m.k === this.chave(m.mes, m.conta)); },
+  _rechavear(frescas, v0, n) {
+    if (Repo.versao('extratos') !== v0 + n) return 0;
+    let r = 0;
+    for (const [rk, m] of frescas) {
+      if (this._cache.get(rk) !== m) continue;
+      const kn = this.chave(m.mes, m.conta); if (kn === m.k || this._semExt(kn) !== this._semExt(m.k)) continue;
+      const em = this._calc.get(rk); if (em) { em.cancelado = true; this._calc.delete(rk); }
+      m.k = kn; r++; this.stats.rechaveadas++;
+    }
+    return r;
+  },
+  _ocupar(b) { if (b && !this._ocupado) { this._ocupado = true; Sync.ocupado(true); } else if (!b && this._ocupado) { this._ocupado = false; Sync.ocupado(false); } },
+  agendar() { clearTimeout(this._t); this._t = setTimeout(() => { this._t = null; this.gravar(); }, this.DEBOUNCE_MS); },
+  _soltar(docId, ov) {
+    const cur = this._sujos.get(docId); if (!cur) return;
+    for (const [id, e] of ov) { const x = cur.get(id); if (x && x.seq === e.seq) cur.delete(id); }
+    if (!cur.size) this._sujos.delete(docId);
+  },
+  /** grava TODAS as edições pendentes de uma vez (um Repo.salvar por documento alterado, juntos no mesmo lote do adaptador) e atualiza a base mensal UMA vez */
+  gravar() {
+    clearTimeout(this._t); this._t = null;
+    if (this._gravando) { this._outra = true; return this._gravando; }
+    this._gravando = (async () => {
+      try {
+        do {
+          this._outra = false;
+          const lote = [...this._sujos].map(([docId, ov]) => [docId, new Map(ov)]); if (!lote.length) break;
+          const meses = new Set(), man = this.manual(); this.stats.gravacoes++; this.stats.lotes += lote.length;
+          let v0 = 0, frescas = []; try { v0 = Repo.versao('extratos'); frescas = this._frescas(); } catch { /* otimização opcional: nunca atrapalha o salvamento */ }
+          const res = await Promise.allSettled(lote.map(async ([docId, ov]) => {
+            const doc = Repo.get('extratos', docId); if (!doc) { this._soltar(docId, ov); return; }
+            meses.add(doc.mes); const nomes = [];
+            const novo = { ...doc, transacoes: (doc.transacoes || []).map(t => { const e = ov.get(String(t.id)); if (!e) return t; if (nomes.length < 4) nomes.push(`${t.id} → ${(DFC.cat(e.cat) || {}).nome}`); return { ...t, cat: e.cat, ...(man ? { manual: true } : {}) }; }) };
+            await Repo.salvar('extratos', docId, novo, { modulo: 'fcx', rotulo: 'Classificação DFC', detalhe: `${ov.size} lançamento(s) reclassificado(s) à mão: ${nomes.join('; ')}${ov.size > nomes.length ? '…' : ''}` });
+            this._soltar(docId, ov);
+          }));
+          const falha = res.find(r => r.status === 'rejected');
+          if (falha) { this._falhas++; console.warn('[v15.4.1] gravação das classificações', falha.reason); break; }
+          this._falhas = 0; try { this._rechavear(frescas, v0, lote.length); } catch { /* idem */ }
+          try { await FluxoDFC.atualizarBaseDFC([...meses]); } catch (e) { console.warn('[v15.4.1] base mensal', e); }
+          try { this._rechavear(frescas, v0, lote.length); } catch { /* idem */ }
+        } while (this._outra || this._sujos.size);
+      } finally {
+        this._gravando = null;
+        if (!this._sujos.size) this._ocupar(false);
+        else if (this._falhas && this._falhas < 4) { UI.toast('Não consegui salvar a classificação agora; vou tentar de novo.'); clearTimeout(this._t); this._t = setTimeout(() => { this._t = null; this.gravar(); }, 3000 * this._falhas); }
+        else if (this._falhas) { this._ocupar(false); try { UI.alerta('Classificações NÃO salvas', 'Não consegui gravar as classificações manuais no servidor. Elas continuam na tela; confira a conexão e altere qualquer categoria (ou recarregue) para tentar de novo.'); } catch { /* sem tela */ } }
+        try { App.agendarRender(); } catch { /* sem tela */ }
+      }
+    })();
+    return this._gravando;
+  },
+
+  /* ---------------- regras: topo, trava, especificidade ---------------- */
+  async regraTopo(i) {
+    const r = DFC.regras()[i]; if (!r) return;
+    if (!(typeof g13 === 'function' && g13())) { const l = DFC.regras().slice(); l.unshift(l.splice(i, 1)[0]); await FluxoDFC.salvarRegras(l, 'Regra movida para o topo'); return FluxoDFC.atualizarBaseDFC(FluxoDFC.mesesBanco()); }
+    const res = await Dfc13.salvarCfg((doc, ctx) => { const S = ctx.regras, j = S.findIndex(x => x.id === r.id); if (j < 0) throw Dfc13.erroSumiu(r); if (j === 0 && ctx.iniciado) return null; const out = S.map(clone); out.unshift(out.splice(j, 1)[0]); doc.regras = out; return doc; },
+      { rotulo: 'Regras DFC', detalhe: `Regra “${(r.termos || []).join(', ')}” movida para o topo`, tocaRegras: true, msgOk: 'Regras salvas no servidor' });
+    if (res.alterado) await Dfc13.reaplicar('regras', 'Regras salvas no servidor');
+  },
+  async regraTrava(i) {
+    const r = DFC.regras()[i]; if (!r) return; const novo = r.trava !== true;
+    const muda = S => { const out = S.map(clone), j = out.findIndex(x => x.id === r.id); if (j < 0) throw Dfc13.erroSumiu(r); if ((out[j].trava === true) === novo) return null; if (novo) out[j].trava = true; else delete out[j].trava; return out; };
+    if (!(typeof g13 === 'function' && g13())) { const l = muda(DFC.regras()); if (!l) return; await FluxoDFC.salvarRegras(l, 'Trava de prioridade'); return FluxoDFC.atualizarBaseDFC(FluxoDFC.mesesBanco()); }
+    const res = await Dfc13.salvarCfg((doc, ctx) => { const out = muda(ctx.regras); if (!out) return null; doc.regras = out; return doc; },
+      { rotulo: 'Regras DFC', detalhe: `Regra “${(r.termos || []).join(', ')}” ${novo ? 'travada na posição (prioridade)' : 'destravada'}`, tocaRegras: false, msgOk: 'Regras salvas no servidor' });
+    if (res.alterado) await Dfc13.reaplicar('regras', 'Regras salvas no servidor');
+  },
+  async chaveEspecifica(ligada) {
+    const on = !!ligada;
+    const run = async () => { const res = await Dfc13.salvarCfg((doc) => { if ((doc.prioridade_especifica !== false) === on) return null; if (on) delete doc.prioridade_especifica; else doc.prioridade_especifica = false; return doc; }, { rotulo: 'Regras DFC', detalhe: on ? 'Prioridade pelo termo mais específico: ligada' : 'Prioridade pelo termo mais específico: desligada (vale a primeira regra da lista)', tocaRegras: false, msgOk: 'Configuração salva no servidor' }); if (res.alterado) await Dfc13.reaplicar('regras', 'Configuração salva no servidor'); };
+    if (typeof g13 === 'function' && g13()) return run();
+    await Repo.salvar('config', 'dfc', (() => { const d = { ...(Repo.get('config', 'dfc') || {}) }; delete d.id; if (on) delete d.prioridade_especifica; else d.prioridade_especifica = false; return d; })(), { modulo: 'fcx', rotulo: 'Regras DFC', detalhe: 'Prioridade pelo termo mais específico' });
+    return FluxoDFC.atualizarBaseDFC(FluxoDFC.mesesBanco());
+  },
+  htmlRegras(h) {
+    const n = DFC.regras().length, pode = Auth.can('fcx.dfc.regras'), esp = DFC.especifica(), regras = DFC.regras();
+    h = h.replace('A primeira regra cujo termo aparecer no histórico da transação define a categoria.', 'Entre as regras que casam com o histórico, vale o termo MAIS ESPECÍFICO (o mais longo) das regras criadas por você; com a chave desligada, ou entre regras de fábrica, vale a primeira da lista. Regra com trava vale na posição em que está.');
+    if (!pode) return h;
+    h = h.replace(/(<button class="iconbtn" data-a="fd-regra-sobe" data-i="(\d+)"[^>]*>↑<\/button>)/g, (m, b, i) => `<button class="iconbtn" data-a="fd-regra-topo" data-i="${i}" aria-label="Mover para o topo" title="Mover esta regra direto para o topo da lista" ${+i ? '' : 'disabled'}>↑↑</button>` + b);
+    h = h.replace(/(<button class="iconbtn" data-a="fd-regra-editar" data-i="(\d+)"[^>]*>)/g, (m, b, i) => `<button class="iconbtn" data-a="fd-regra-trava" data-i="${i}" aria-pressed="${regras[+i] && regras[+i].trava === true}" title="${regras[+i] && regras[+i].trava === true ? 'Trava ligada: esta regra vale na posição em que está, mesmo que outra tenha termo mais específico. Clique para soltar.' : 'Travar a prioridade: vale na posição em que está, mesmo que outra tenha termo mais específico'}">${regras[+i] && regras[+i].trava === true ? 'Travada' : 'Travar'}</button>` + b);
+    return h.replace('<div class="tbl-wrap">', `<label class="row" style="gap:8px;margin:0 0 10px;align-items:center"><input type="checkbox" data-a="fd-regra-esp" ${esp ? 'checked' : ''}> <span>Priorizar o termo mais específico (mais longo) das regras criadas por mim sobre um termo genérico mais curto de uma regra acima</span></label><div class="tbl-wrap">`);
+  },
+};
+Object.assign(FluxoDFC, {
+  _o1541: { classificarManual: FluxoDFC.classificarManual, acao: FluxoDFC.acao, mudanca: FluxoDFC.mudanca, afterRender: FluxoDFC.afterRender, renderRegras: FluxoDFC.renderRegras, origemRot05: FluxoDFC.origemRot05, linhaCnab17: FluxoDFC.linhaCnab17 },
+  /** classificação manual: a tela muda na hora e a gravação segue com debounce de 1,2 s (Hot1541.editar) */
+  classificarManual(docId, id, cat) { return typeof g13 === 'function' && g13() && Repo.get('extratos', docId) ? Hot1541.editar(docId, id, cat) : this._o1541.classificarManual.call(this, docId, id, cat); }, // sem a v14.13 ligada: o caminho antigo (grava na hora)
+  async acao(a, el) {
+    if (a === 'fd-bc-cat-abrir') return Hot1541.abrirSeletor(el);
+    if (a === 'fd-cnab-todos') { Hot1541._cnabCompleto.add(el.dataset.doc + '|' + el.dataset.id); const t = Hot1541.achar(el.dataset.doc, el.dataset.id); if (t) Hot1541._lm.delete(t); return App.render(); }
+    if (a === 'fd-regra-topo') { if (!Auth.can('fcx.dfc.regras')) return UI.toast('Seu perfil não tem permissão para alterar as regras da DFC.'); try { await Hot1541.regraTopo(+el.dataset.i); } catch { /* o aviso já foi mostrado */ } return; }
+    if (a === 'fd-regra-trava') { if (!Auth.can('fcx.dfc.regras')) return UI.toast('Seu perfil não tem permissão para alterar as regras da DFC.'); try { await Hot1541.regraTrava(+el.dataset.i); } catch { /* o aviso já foi mostrado */ } return; }
+    if (a === 'fd-regra-esp') { if (!Auth.can('fcx.dfc.regras')) { UI.toast('Seu perfil não tem permissão para alterar as regras da DFC.'); return App.render(); } try { await Hot1541.chaveEspecifica(el.checked); } catch { /* o aviso já foi mostrado */ } return; }
+    if (a === 'fd-dfc-reaplicar' && Hot1541._sujos.size) await Hot1541.gravar(); // Recalcular: primeiro grava o que está pendente
+    return this._o1541.acao.call(this, a, el);
+  },
+  afterRender() { const r = this._o1541.afterRender.apply(this, arguments); Hot1541.aoRenderizar(); return r; },
+  renderRegras() { return Hot1541.htmlRegras(this._o1541.renderRegras.apply(this, arguments)); },
+  /** selo da linha: "Regra #27 · STAR FLEX CALCADOS LTDA" (texto puro) em vez de "por regra"; Contas a Pagar indica "abatido via ERP" */
+  origemRot05(c) {
+    if (c && c.origem === 'regra' && c.pos) {
+      const tit = `Classificada pela regra nº ${c.pos} da lista (termo “${c.termo || ''}”).${c.sobre ? ` Prevaleceu sobre a regra nº ${c.sobrePos}, de termo mais genérico.` : ''}${c.trava ? ' Regra com trava de prioridade.' : ''}`;
+      return `<span class="fd-regra-selo" title="${esc(tit)}">${esc(`Regra #${c.pos}${c.termo ? ' · ' + c.termo : ''}`)}</span>${c.sobre ? ' <span class="pill info" title="Esta regra tem termo mais específico que o de uma regra acima dela e por isso prevaleceu">mais específica</span>' : ''}${c.trava ? ' <span class="pill neutral" title="Regra com trava de prioridade">trava</span>' : ''}`;
+    }
+    const h = this._o1541.origemRot05.apply(this, arguments);
+    return c && c.origem === 'contas_pagar' ? h.replace(/^(<span class="pill ok"[^>]*>[^<]*<\/span>)/, '$1 <span class="pill info fd-erp1541" title="A categoria veio do título do Contas a Pagar (ERP) que este pagamento quitou">abatido via ERP</span>') : h;
+  },
+  /** lote CNAB / pagamento avulso que abateu títulos do Contas a Pagar: indicador "abatido via ERP". Lote com muitos títulos: a linha mostra os 6 primeiros de cada grupo e um botão
+      "Ver todos" (a lista inteira de centenas de títulos, desenhada em cada linha, custava dezenas de ms por linha de lote) */
+  linhaCnab17(t) {
+    const O = this._o1541.linhaCnab17;
+    if (!t || typeof g17 !== 'function' || !g17() || !(t.valor < 0)) return O.apply(this, arguments);
+    const p = this.planoCnab17(), key = CNAB17.chave(t), l = p && p.porTx && p.porTx.get(key), MAX = Hot1541.TIT_MAX, cheio = Hot1541._cnabCompleto.has(t.docId + '|' + t.id);
+    const pesado = !!l && !cheio && Array.isArray(l.cats) && l.cats.some(g => g.titulos && g.titulos.length > MAX);
+    let h;
+    if (!pesado) { h = O.apply(this, arguments); if (cheio && h) h = h.replace('<details class="c17-det">', '<details class="c17-det" open>'); }
+    else {
+      let extra = 0; const leve = { ...l, cats: l.cats.map(g => { if (!g.titulos || g.titulos.length <= MAX) return g; extra += g.titulos.length - MAX; return { ...g, titulos: [...g.titulos.slice(0, MAX), { forn: '\u0001MAIS' + (g.titulos.length - MAX) + '\u0001', cents: 0 }] }; }) };
+      const pl = { ...p, porTx: { get: k => (k === key ? leve : p.porTx.get(k)) } }, orig = this.planoCnab17; this.planoCnab17 = () => pl;
+      try { h = O.apply(this, arguments); } finally { this.planoCnab17 = orig; }
+      if (h) h = h.replace(/<tr class="cell-sub"><td style="padding-left:18px">\u0001MAIS(\d+)\u0001[\s\S]*?<\/tr>/g, '<tr class="cell-sub"><td colspan="3" style="padding-left:18px">… e mais $1 título(s) deste grupo</td></tr>')
+        .replace('</details>', `<div><button class="btn ghost sm c17-btn" data-a="fd-cnab-todos" data-doc="${esc(t.docId)}" data-id="${esc(t.id)}" title="Mostra todos os títulos que compõem este lote">Ver todos os títulos do lote (+${extra})</button></div></details>`);
+    }
+    if (!h || h.includes('fd-erp1541')) return h;
+    return l && !l.abortado && l.aloc > 0 ? `<div class="c17"><span class="pill info fd-erp1541" title="Categoria(s) abatida(s) do Contas a Pagar (ERP)">abatido via ERP</span></div>` + h : h;
+  },
+});
+/** os Itens do ERP sem conta varrem as 18 mil saídas: o resultado vale enquanto as saídas (e a tabela de Itens, em config) não mudam */
+{ const o = FluxoDFC.itensPendentes152; FluxoDFC.itensPendentes152 = function () {
+  const l = this._c17 && this._c17.saidas, k = [Hot1541.idDe(l), l && l.length, Repo.versao('config')].join('|'), m = this._ip1541; if (m && m.k === k) return m.v;
+  const v = o.apply(this, arguments); this._ip1541 = { k, v }; return v; }; }
+if (typeof window !== 'undefined') window.addEventListener('beforeunload', e => { if (Hot1541._sujos.size) { e.preventDefault(); e.returnValue = 'Há classificações ainda sendo salvas.'; } });
+
 /* =====================================================================
    v14.13 · AUDITORIA DOS BACKUPS (recurso gestao_v1413) — uma lista só, por "frente" (módulo), nos dois backups
    • Ponto de restauração na NUVEM (servidor, netlify/lib/backup-nuvem.mjs): TODA coleção da tabela de documentos (menos auditoria, presença, sistema e ramos de ambiente)
@@ -34659,7 +35393,7 @@ const ROTEADOR = [
   [/^a14-/, () => Adq14], // v14.14 · Conciliação de Cartões por contrato
   [/^cmp-/, () => ConcMP], // v13.69
   [/^(pes|func|sal|pdi|plano|folha)-/, () => Pessoal], [/^rt-/, () => Retaguarda], [/^(fcx|fd)-/, () => FCX], [/^(lj|adq|ti|desp|seg|doc)-/, () => Lojas], [/^ct-/, () => Contratos], [/^alg-/, () => ProjecaoOcupacao],
-  [/^aud-/, () => Aud], [/^bkn-/, () => BackupNuvem], [/^nt-/, () => CentralNotif], [/^bkp-/, () => Bkp], [/^sess-/, () => Sessao], [/^acc-/, () => Acessos], [/^cs-/, () => Credsystem], [/^rhm-/, () => ModRH], [/^org-/, () => Organograma], [/^lib-/, () => Liberacao], [/^arq-/, () => Arquivos], [/^ini-/, () => Inicio], [/^pe-/, () => PontoEquilibrio], [/^vg-/, () => Viagens], [/^rod$/, () => Rodape],
+  [/^aud-/, () => Aud], [/^bkn-/, () => BackupNuvem], [/^nt-/, () => CentralNotif], [/^ig-/, () => IntegracoesIA], [/^bkp-/, () => Bkp], [/^sess-/, () => Sessao], [/^acc-/, () => Acessos], [/^cs-/, () => Credsystem], [/^rhm-/, () => ModRH], [/^org-/, () => Organograma], [/^lib-/, () => Liberacao], [/^arq-/, () => Arquivos], [/^ini-/, () => Inicio], [/^pe-/, () => PontoEquilibrio], [/^vg-/, () => Viagens], [/^rod$/, () => Rodape],
 ];
 const alvo = a => (ROTEADOR.find(([re]) => re.test(a)) || [])[1]?.();
 document.addEventListener('click', e => {
@@ -35049,6 +35783,66 @@ window.PainelFCX = {
     return out;
   },
 };
+/* =====================================================================
+   v15.4.1 · SALDOS DO MÊS E SELO DE CARTÕES DA DFC SEM TRAVAR A TELA
+   Os cartões "Saldo inicial / Variação líquida / Saldo final" (saldosMes19) montavam o Resumo Executivo INTEIRO (consolidar + varreduras do mês) a cada versão dos dados: com 40 mil lançamentos, ~300 ms
+   síncronos. Agora (volume grande) usam a consolidação do mês que já está em memória (FluxoDFC.consMes1541) e somam o movimento por conta em fatias de ~8 ms — as MESMAS contas do DFC_RESUMO.montar
+   (saldos/indicadores), conferidas número a número no teste. Volume pequeno: o cálculo é o de sempre. O selo "Cartões conciliados" (Adq18.resumoDfc) fica em memória por lista/versão.
+   ===================================================================== */
+Object.assign(DFC_RESUMO, {
+  /** { inicial, origem, final, extrato, status, variacao, neutras } do mês — mesmas regras do montar (saldo inicial manual/extratos, final calculado, conciliação), em fatias */
+  *saldosGen1541(e, c, S = null) {
+    const r2 = n => this.r2(n), per = e.periodo, meses = per.meses, esc07 = Array.isArray(e.escopo) ? new Set(e.escopo.map(String)) : null;
+    let movTotal = 0; const mov = {}, idsTr = new Set();
+    for (const t of (e.transacoes || [])) {
+      if (S && S.passo()) yield;
+      if (!(t && typeof t.data === 'string' && meses.includes(t.data.slice(0, 7)) && Number.isFinite(Number(t.valor)) && (!esc07 || esc07.has(String(t.contaId))))) continue;
+      const v = Number(t.valor); movTotal += v; mov[t.contaId] = (mov[t.contaId] || 0) + v; idsTr.add(t.contaId);
+    }
+    movTotal = r2(movTotal); const neutras = r2(movTotal - c.liquido);
+    const ant = this.mesAnterior(per.de), exs = (e.extratos || []).filter(x => x && x.saldo && Number.isFinite(Number(x.saldo.valor)) && (!esc07 || esc07.has(String(x.contaId))));
+    const saldoDe = (id, mes) => { const x = exs.find(z => z.contaId === id && z.mes === mes); return x ? { valor: r2(x.saldo.valor), data: x.saldo.data || null } : null; };
+    const ids = esc07 ? new Set(esc07) : new Set([...idsTr, ...(e.extratos || []).filter(x => x && (x.mes === ant || meses.includes(x.mes))).map(x => x.contaId)]);
+    const cad = e.contas || [], ordem = [...cad.map(k => k.id).filter(id => ids.has(id)), ...[...ids].filter(id => !cad.some(k => k.id === id))];
+    const porConta = ordem.map(id => { const ini = saldoDe(id, ant), fim = saldoDe(id, per.ate); return { id, inicial: ini ? ini.valor : null, finalExtrato: fim ? fim.valor : null }; });
+    const comIni = porConta.filter(x => x.inicial != null), semIni = porConta.filter(x => x.inicial == null), comFim = porConta.filter(x => x.finalExtrato != null), semFim = porConta.filter(x => x.finalExtrato == null);
+    const manInf = e.saldoManualInicial != null && e.saldoManualInicial !== '' && Number.isFinite(Number(e.saldoManualInicial)) ? r2(e.saldoManualInicial) : null;
+    const manIgnorado = !!esc07 && !e.escopoCompleto && manInf != null, man = manIgnorado ? null : manInf;
+    const inicial = man != null ? { valor: man, origem: 'manual', parcial: false }
+      : comIni.length ? { valor: r2(comIni.reduce((a, x) => a + x.inicial, 0)), origem: 'extratos', parcial: semIni.length > 0 }
+      : { valor: 0, origem: 'ausente', parcial: false };
+    const calculado = r2(inicial.valor + c.liquido + neutras), extrato = comFim.length ? r2(comFim.reduce((a, x) => a + x.finalExtrato, 0)) : null, completo = comFim.length > 0 && semFim.length === 0;
+    let status = 'conciliado';
+    if (extrato == null) status = 'sem_extrato';
+    else if (!completo || inicial.origem === 'ausente' || (inicial.origem === 'extratos' && inicial.parcial)) status = 'parcial';
+    else { const diferenca = r2(calculado - extrato); status = Math.abs(diferenca) <= this.TOL ? 'conciliado' : 'divergente'; }
+    return { inicial: inicial.valor, origem: inicial.origem, final: calculado, extrato, status, variacao: r2(c.liquido), neutras };
+  },
+});
+(function () {
+  const origSaldos = FluxoDFC.saldosMes19, origResumo = Adq18.resumoDfc;
+  FluxoDFC._o1541b = { saldosMes19: origSaldos };
+  FluxoDFC._salCalc1541 = new Map();
+  FluxoDFC.saldosMes19 = function (mes, contaId) {
+    if (typeof Coop151 === 'undefined' || typeof window === 'undefined' || !g17 || this.contarTx1541() <= this.LIMITE_ASSINC1541.tx) return origSaldos.apply(this, arguments);
+    try {
+      const chave = ['extratos', 'contasBancarias', 'config', 'dfc'].map(c => Repo.versao(c)).join('.') + '|' + mes + '|' + (contaId || ''), m = this._sal19; if (m && m.k === chave) return m.r;
+      const c = this.consMes1541(mes, contaId || '', true); if (!c) return null; // a DFC do mês ainda não está pronta: os cartões entram quando ela estiver
+      const em = this._salCalc1541.get(chave); if (em) return null;
+      const per = DFC_RESUMO.periodo('mes', mes, mes); if (!per) return null;
+      const dados = (FluxoDFC._o18 && FluxoDFC._o18.dadosResumo06 ? FluxoDFC._o18.dadosResumo06 : FluxoDFC.dadosResumo06).call(this, per, contaId ? { ids: [contaId], todas: false } : null, { descricoes: false });
+      const S = Coop151.sessao(), calc = {}; this._salCalc1541.set(chave, calc);
+      CNAB17.rodarAsync(DFC_RESUMO.saldosGen1541(dados, c, S), S).then(r => { this._sal19 = { k: chave, r }; }, e => console.warn('[v15.4.1] saldos do mês', e)).finally(() => { this._salCalc1541.delete(chave); try { App.agendarRender(); } catch { /* sem tela */ } });
+      return null;
+    } catch (e) { console.warn('[v15.4.1] saldos do mês', e); return null; }
+  };
+  /* o selo "Cartões conciliados" varre os créditos do mês classificando cada um: guardado por versão dos dados e pela lista (a mesma lista em memória volta a mesma resposta) */
+  Adq18.resumoDfc = function (mes, tr) {
+    const k = Hot1541.chave(mes, '') + '|' + Hot1541.idDe(tr) + '|' + (tr ? tr.length : 0), m = this._rd1541;
+    if (tr && m && m.k === k) return m.r;
+    const r = origResumo.apply(this, arguments); if (tr) this._rd1541 = { k, r }; return r;
+  };
+})();
 Tema.aplicar(Tema.atual());
 (async function iniciar() {
   $('#main').innerHTML = '<div class="panel" style="margin-top:30px"><p class="muted" style="margin:0">Conectando ao Painel de Gestão…</p></div>';

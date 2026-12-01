@@ -7,6 +7,7 @@ import { podeLerSalarioDoc, salariosLiberados, ehColecaoSalarios } from './arvor
 import { protegerConfigDfc } from './dfc-1413.mjs';
 import { protegerAdq1414 } from './adq-1414.mjs';
 import { protegerAdq1415 } from './adq-1415.mjs';
+import { ehIntegracoes, mascarar as mascararIntegracoes, proteger as protegerIntegracoes } from './integracoes.mjs'; /* v15.5: chave de IA nunca sai pela API de documentos */
 
 export const LIMITE_DOC = 5.5 * 1024 * 1024;   // bytes de JSON por documento
 export const LIMITE_PAGINA = 3.5 * 1024 * 1024; // bytes de JSON por página de listagem (resposta da função ≤ 6 MB)
@@ -27,14 +28,18 @@ export function podeGravar(sess, caminho) {
 export function saida(sess, caminho, docId, dados) {
   const d = { id: docId, ...dados };
   if (ehUsuarios(caminho) && !(sess && sess.nivel >= NIVEL.admin && !sess.trocaPendente)) delete d.senha;
+  if (ehIntegracoes(caminho)) return { id: docId, ...mascararIntegracoes(dados) }; /* v15.5: config/integracoes → sem a chave de API (chaveConfigurada/chaveFim no lugar) */
   return d;
 }
 
+/** v15.5 · config/integracoes (chave da IA) só o Master abre pela API de documentos — e mesmo ele a recebe mascarada (ver saida). Os demais usuários nem enxergam o documento. */
+export const ocultoPara = (sess, caminho) => ehIntegracoes(caminho) && !(sess && sess.nivel >= NIVEL.admin && !sess.trocaPendente);
 export function checarDoc(caminho) { if (!validarCaminho(caminho, 'doc')) throw new ErroHttp(400, 'Caminho de documento inválido.'); }
 export function checarColecao(c) { if (!validarCaminho(c, 'col')) throw new ErroHttp(400, 'Caminho de coleção inválido.'); }
 
 export async function lerDoc(sess, caminho) {
-  checarDoc(caminho); if (!podeLer(sess, caminho) && !(await podeLerSalarioDoc(sess, caminho))) throw new ErroHttp(sess ? 403 : 401, sess ? 'Sem permissão para ler este registro.' : 'Faça login.'); /* v14.12: salário de quem está na árvore do gestor de topo */
+  checarDoc(caminho); if (ocultoPara(sess, caminho)) throw new ErroHttp(sess ? 403 : 401, sess ? 'Sem permissão para ler este registro.' : 'Faça login.');
+  if (!podeLer(sess, caminho) && !(await podeLerSalarioDoc(sess, caminho))) throw new ErroHttp(sess ? 403 : 401, sess ? 'Sem permissão para ler este registro.' : 'Faça login.'); /* v14.12: salário de quem está na árvore do gestor de topo */
   const [r] = await q('SELECT doc_id, dados FROM documentos WHERE caminho = $1', [caminho]);
   return r ? saida(sess, caminho, r.doc_id, r.dados) : null;
 }
@@ -95,9 +100,11 @@ export async function listar(sess, colecao, { ordem, dir, limite, apos, contaId,
     for (const r of brutas) { if (linhas.length && soma + r.tam > teto) { proximo = linhas[linhas.length - 1].doc_id; break; } soma += r.tam; linhas.push(r); }
     if (!proximo && brutas.length === 500) proximo = brutas[499].doc_id;
     if (somente) linhas = linhas.filter(r => somente.has(r.doc_id));
+    linhas = linhas.filter(r => !ocultoPara(sess, colecao + '/' + r.doc_id)); /* v15.5 */
     return { docs: linhas.map(r => saida(sess, colecao + '/' + r.doc_id, r.doc_id, r.dados)), proximo, ...(filtro ? { filtrado: true } : {}), ...(f152 ? { filtrado152: true } : {}) };
   }
   if (somente) linhas = linhas.filter(r => somente.has(r.doc_id));
+  linhas = linhas.filter(r => !ocultoPara(sess, colecao + '/' + r.doc_id)); /* v15.5 */
   return { docs: linhas.map(r => saida(sess, colecao + '/' + r.doc_id, r.doc_id, r.dados)), proximo };
 }
 
@@ -122,6 +129,7 @@ export async function gravar(t, sess, caminho, dados) {
       if (sess.trocaPendente && trocou && d.trocarSenha === false) await t('UPDATE sessoes SET troca_pendente = false WHERE token_hash = $1', [sess.tokenHash]);
     }
   }
+  if (ehIntegracoes(caminho)) d = await protegerIntegracoes(t, d); /* v15.5: gravação sem chave não apaga a existente; removerChave:true apaga */
   d = await protegerConfigDfc(t, sess, caminho, d); /* v14.13: regras da DFC pétreas (config/dfc) — só com o recurso gestao_v1413 */
   d = await protegerAdq1415(t, sess, caminho, d); /* v14.15: agenda de vendas da SafraPay, ERP (Apuração dos Créditos) e lojas/ECs do contrato — só com o recurso gestao_v1415 */
   d = await protegerAdq1414(t, sess, caminho, d); /* v14.14: contrato (conta de crédito obrigatória e existente) e lote (chave = adquirente + CNPJ + competência) — só com o recurso gestao_v1414 */

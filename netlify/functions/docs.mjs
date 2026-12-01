@@ -8,13 +8,27 @@
    DELETE ?caminho=col/id                                   → exclui
    POST   /api/docs/lote    { ops: [{ op: 'set'|'remove', caminho, dados }] } → grava em lote (uma transação)
    POST   /api/docs/massa   { colecao, docs: [{ id, dados }] } → v14.11: grava até 2.000 documentos de uma coleção numa só instrução (importação de planilhas grandes; idempotente) */
+import { gunzipSync } from 'node:zlib';
 import { tx, faxina } from '../lib/db.mjs';
 import { json, erro, rota, ErroHttp } from '../lib/http.mjs';
 import { sessaoDe } from '../lib/sessao.mjs';
 import { lerDoc, listar, gravar, remover, executarLote, gravarMassa } from '../lib/documentos.mjs';
 
+/** v15.4.1 · o painel compacta em gzip os lotes grandes (Content-Encoding: gzip). Aqui o corpo é descompactado com TETO de tamanho (o mesmo de `max`: nenhuma "bomba de compressão" passa);
+    corpo que já chegou descompactado (a plataforma pode tirar o gzip antes) ou sem o cabeçalho segue como JSON puro. Outra codificação → 415. */
 async function corpoJson(req, max = 6 * 1024 * 1024) {
-  const t = await req.text(); if (t.length > max) throw new ErroHttp(413, 'Requisição grande demais.');
+  const enc = String(req.headers.get('content-encoding') || '').trim().toLowerCase();
+  let t;
+  if (enc === 'gzip' || enc === 'x-gzip') {
+    const buf = Buffer.from(await req.arrayBuffer());
+    if (buf.length > max) throw new ErroHttp(413, 'Requisição grande demais.');
+    if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+      try { t = gunzipSync(buf, { maxOutputLength: max }).toString('utf8'); }
+      catch (e) { throw new ErroHttp(/ERR_BUFFER_TOO_LARGE|larger than|maxOutputLength/i.test(String((e && (e.code || e.message)) || '')) ? 413 : 400, /ERR_BUFFER_TOO_LARGE|larger than|maxOutputLength/i.test(String((e && (e.code || e.message)) || '')) ? 'Requisição grande demais.' : 'Corpo compactado inválido.'); }
+    } else t = buf.toString('utf8');
+  } else if (enc && enc !== 'identity') throw new ErroHttp(415, 'Codificação de conteúdo não suportada.');
+  else t = await req.text();
+  if (t.length > max) throw new ErroHttp(413, 'Requisição grande demais.');
   try { return JSON.parse(t); } catch { throw new ErroHttp(400, 'Corpo inválido.'); }
 }
 

@@ -115,7 +115,7 @@ const ZERO = a => a.every(v => v === 0);
 /* ============================== 0 · estático ============================== */
 {
   chk('0 · o motor ORC154 e a integração da tela existem no fcx.html (marcadores ORC154:INI/FIM e ORC154UI:INI/FIM, uma vez cada)', ['/* ORC154:INI */', '/* ORC154:FIM */', '/* ORC154UI:INI */', '/* ORC154UI:FIM */'].every(m => fcx.split(m).length === 2));
-  chk("0 · selo da v15.4: Recursos.BUILD = 'v15.4' (sem flag nova: o gerador não muda nada até alguém clicar em Gerar)", /BUILD: 'v15\.4'/.test(html) && !/gestao_v154/.test(html));
+  chk("0 · selo da v15.4: Recursos.BUILD = 'v15.4' (sem flag nova: o gerador não muda nada até alguém clicar em Gerar)", /BUILD: 'v15\.(4(\.1)?|5)'/.test(html) && !/gestao_v154/.test(html));
   const rg = [['contabilidade.html', 'a41642fbe1908cac67d067b66dfcd4aa'], ['contabilidade_v1391.html', 'ea73d20b5f2769c8c2dd20323b71f3d5']];
   for (const [f, h] of rg) { const p = path.join(raiz, 'public', f); chk('0 · Regra de Ouro: ' + f + ' byte a byte igual (md5 ' + h.slice(0, 8) + '…)', fs.existsSync(p) && md5(fs.readFileSync(p)) === h, fs.existsSync(p) ? md5(fs.readFileSync(p)) : 'arquivo ausente'); }
   chk('0 · o orçamento antigo segue valendo: entrada sem p154 = o MAIOR entre importado e manual; com p154 = o valor da célula', orcamentoEfetivo({ importado: 100, manual: 250 }) === 250 && orcamentoEfetivo({ importado: 300, manual: 250 }) === 300 && orcamentoEfetivo({ p154: { v: 42.5 }, importado: 999 }) === 42.5 && orcamentoEfetivo(null) === 0);

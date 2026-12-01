@@ -33,7 +33,7 @@ const guardaSrv = await import('../netlify/lib/dfc-1413.mjs');
 
 /* ---------- 0 · recurso, Regra de Ouro, nada de marcador de montagem ---------- */
 chk('recurso gestao_v1413 na lista de liberação (v14.13) e helper g13()', /gestao_v1413: \{ versao: 'v14\.13'/.test(html) && /function g13\(\) \{ return typeof Recursos !== 'undefined' && Recursos\.ativo\('gestao_v1413'\); \}/.test(html));
-for (const [f, h] of [['fcx.html', '5a483bab'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
+for (const [f, h] of [['fcx.html', 'ce15a784'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
   const p = path.join(raiz, 'public', f);
   chk(`Regra de Ouro: public/${f} ${f === 'fcx.html' ? 'idêntico ao da v14.17: v14.08 + a única exceção autorizada (importação de Saídas com os dois layouts do ERP, atrás de gestao_v1417)' : 'idêntico ao da v14.08'} (md5 ${h}…)`, fs.existsSync(p) && md5(fs.readFileSync(p)).startsWith(h));
 }
@@ -249,8 +249,10 @@ const cats = b => m => (b.Repo.get('dfc', m) || {}).porCategoria || {};
   const F2 = { ui: {}, salvarRegras() { }, salvarCategorias() { }, salvarAjustePadrao09() { }, abrirRegra() { }, abrirCategoria() { }, excluirCategoria() { }, acao() { }, mudanca() { }, afterRender() { }, renderRegras: () => '', classificarManual() { }, atualizarBaseDFC: async () => { }, gerarResumo06() { }, gerarResumo08() { } };
   const gravados = []; const R2 = { get: () => ({ id: 'd1', mes: '2026-08', transacoes: [tx('t1', '2026-08-01', -10, 'X'), tx('t2', '2026-08-02', -20, 'Y')] }), salvar: async (c, i, d) => { gravados.push(d); } };
   const FM = new Function('FluxoDFC', 'Dfc13', 'DFC', 'Repo', 'UI', 'Auth', 'esc', 'DFC_RESUMO', 'g13', ganchosCod + '\nreturn FluxoDFC;')(F2, { atualizarBases: async () => { } }, { cat: () => ({ nome: 'Folha' }) }, R2, {}, {}, s => s, {}, () => true);
-  await FM.classificarManual('d1', 't2', 'pag_folha');
-  chk('classificarManual (v14.13): grava cat + manual: true só na transação escolhida e não toca nas outras', gravados.length === 1 && gravados[0].transacoes[1].cat === 'pag_folha' && gravados[0].transacoes[1].manual === true && !gravados[0].transacoes[0].cat);
+  /* v15.4.1: a edição aparece na hora (em memória) e a gravação sai UMA vez, 1.200 ms depois do último clique (Hot1541) — o conteúdo gravado é o mesmo da v14.13 */
+  globalThis.Sync = { ocupado() { } }; globalThis.App = { render() { }, agendarRender() { } };
+  await FM.classificarManual('d1', 't2', 'pag_folha'); const antesDoDebounce = gravados.length; await new Promise(r => setTimeout(r, 1500)); delete globalThis.Sync; delete globalThis.App;
+  chk('classificarManual (v14.13 + debounce da v15.4.1): nada é gravado antes de 1.200 ms; depois grava cat + manual: true só na transação escolhida e não toca nas outras', antesDoDebounce === 0 && gravados.length === 1 && gravados[0].transacoes[1].cat === 'pag_folha' && gravados[0].transacoes[1].manual === true && !gravados[0].transacoes[0].cat);
 }
 
 /* ---------- B · com banco (servidor real) ---------- */

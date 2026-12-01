@@ -340,27 +340,42 @@ tfoot td{border-top:1.5px solid var(--line);background:#FAFAFD;position:sticky;b
 }
 
 /* v15.4 · Gerador Inteligente de Orçamento 2027 — grade editável */
-.o154-scroll{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;}
-.o154-tb{border-collapse:separate;border-spacing:0;font-size:12px;min-width:1900px;width:100%;}
-.o154-tb th,.o154-tb td{padding:4px 5px;border-bottom:1px solid var(--line-soft);white-space:nowrap;background:#fff;}
-.o154-tb thead th{position:sticky;top:0;z-index:3;background:#F5F6FB;font-size:11px;text-align:center;}
-.o154-tb tfoot td{position:sticky;bottom:0;z-index:3;background:#F5F6FB;font-weight:600;}
-.o154-tb .o154-s1,.o154-tb .o154-s2{position:sticky;z-index:2;text-align:left;overflow:hidden;text-overflow:ellipsis;}
-.o154-tb .o154-s1{left:0;min-width:270px;max-width:270px;} .o154-tb .o154-s2{left:270px;min-width:190px;max-width:190px;box-shadow:2px 0 0 var(--line);}
-.o154-tb thead .o154-s1,.o154-tb thead .o154-s2,.o154-tb tfoot .o154-s1,.o154-tb tfoot .o154-s2{z-index:4;}
-.o154-c{position:relative;min-width:92px;padding:3px 4px 11px !important;}
-.o154-c input{width:84px;padding:3px 5px;font-size:12px;text-align:right;border:1px solid var(--line);border-radius:6px;background:transparent;}
-.o154-c .o154-t{position:absolute;left:6px;bottom:0;font-size:8.5px;font-style:normal;letter-spacing:.2px;opacity:.85;pointer-events:none;}
-.o154-base2026 .o154-t{color:var(--ink-faint);} .o154-contrato{background:var(--blue-soft) !important;} .o154-contrato .o154-t{color:var(--brand-light);}
-.o154-fcx{background:var(--green-soft) !important;} .o154-fcx .o154-t{color:var(--green);} .o154-manual{background:var(--gold-soft) !important;} .o154-manual .o154-t{color:var(--gold-2);}
-.o154-regra .o154-t{color:var(--ink-faint);} .o154-regra input{border-style:dashed;}
-.o154-mh .o154-pc{display:flex;gap:2px;justify-content:center;margin-top:3px;} .o154-mh input{width:34px;font-size:10px;padding:1px 3px;} .o154-mh button{font-size:9px;padding:1px 4px;border:1px solid var(--line);background:#fff;border-radius:4px;cursor:pointer;}
-.o154-ac{min-width:250px;} .o154-pct{width:44px;padding:3px 5px;font-size:12px;border:1px solid var(--line);border-radius:6px;}
-.o154-nm{overflow:hidden;text-overflow:ellipsis;} .o154-bd{margin-top:2px;line-height:1.3;} .o154-nota{cursor:help;color:var(--brand-light);font-weight:700;margin-left:2px;} .o154-sc{margin-right:4px;font-size:10px;padding:1px 6px;border-radius:9px;background:var(--red-soft);color:var(--red);font-weight:600;}
-.o154-cl{margin-right:4px;font-size:10px;font-style:normal;padding:1px 6px;border-radius:9px;background:var(--bg-2);color:var(--ink-soft);}
+/* v15.5 · Grade editável 2027 redesenhada: planilha executiva compacta (uma linha por Conta × Centro, colunas fixas opacas, sem sobreposição) */
+.o154-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 10px;}
+.o154-bar .segmented button{padding:6px 12px;font-size:12.5px;}
+.o154-bar .o154-sp{flex:1;min-width:8px;} .o154-bar .o154-ex{display:flex;gap:6px;align-items:center;} .o154-exl{font-size:12px;font-weight:650;color:var(--ink-soft);margin-right:2px;}
+.o154-scroll{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;position:relative;}
+.o154-tb{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px;width:2044px;min-width:2044px;}
+.o154-tb th,.o154-tb td{padding:0 8px;height:44px;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--line-soft);background:#fff;vertical-align:middle;font-variant-numeric:tabular-nums;}
+.o154-tb thead th{position:sticky;top:0;z-index:3;height:42px;background:#F4F5FA;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-align:center;color:var(--ink);border-bottom:1px solid var(--line);text-transform:uppercase;}
+.o154-tb .o154-s1,.o154-tb .o154-s2{position:sticky;z-index:2;text-align:left;}
+.o154-tb .o154-s1{left:0;width:240px;min-width:240px;max-width:240px;} .o154-tb .o154-s2{left:240px;width:168px;min-width:168px;max-width:168px;box-shadow:2px 0 6px rgba(0,0,0,.06);}
+.o154-tb .o154-tot{position:sticky;right:92px;z-index:2;width:128px;background:#F8F9FC;font-weight:700;text-align:right;box-shadow:-2px 0 6px rgba(0,0,0,.06);}
+.o154-tb .o154-ac{position:sticky;right:0;z-index:2;width:92px;text-align:center;padding:0 4px;}
+.o154-tb thead .o154-s1,.o154-tb thead .o154-s2,.o154-tb thead .o154-tot,.o154-tb thead .o154-ac{z-index:5;background:#F4F5FA;}
+.o154-tb thead .o154-s1,.o154-tb thead .o154-s2{text-align:left;} .o154-tb thead .o154-tot{text-align:right;}
+.o154-tb tfoot td{position:sticky;bottom:0;z-index:3;background:#F4F5FA;font-weight:700;border-top:2px solid var(--line);border-bottom:0;text-align:right;}
+.o154-tb tfoot .o154-s1,.o154-tb tfoot .o154-s2,.o154-tb tfoot .o154-tot,.o154-tb tfoot .o154-ac{z-index:5;background:#F4F5FA;} .o154-tb tfoot .o154-s1,.o154-tb tfoot .o154-s2{text-align:left;}
+.o154-tb tfoot .o154-n{font-weight:500;color:var(--ink-soft);}
+.o154-tb tbody tr.o154-r:hover td{background:#F7F8FD;} .o154-tb tbody tr.o154-r:hover td.o154-tot{background:#F1F3FA;}
+.o154-tb td.o154-c{padding:0 6px;}
+.o154-tb .o154-cc{display:flex;align-items:center;gap:6px;min-width:0;} .o154-tb .o154-nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} .o154-tb .o154-ct{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.o154-tb .o154-in{width:100%;height:30px;padding:0 8px;font-size:12.5px;font-family:inherit;text-align:right;font-variant-numeric:tabular-nums;border:1px solid transparent;border-radius:6px;background:transparent;box-shadow:none;color:var(--ink);transition:none;}
+.o154-tb .o154-in:hover{border-color:var(--line);background:#fff;} .o154-tb .o154-in:focus{border-color:var(--brand-light);background:#fff;box-shadow:0 0 0 2px rgba(61,72,166,.14);}
+.o154-tb .o154-manual .o154-in{border-color:var(--gold);} .o154-tb .o154-in::placeholder{color:#C3C6D6;}
+.o154-sel{flex:none;font-style:normal;font-size:9.5px;font-weight:700;line-height:1;padding:3px 6px;border-radius:9px;background:var(--bg-2);color:var(--ink-soft);letter-spacing:.2px;cursor:help;}
+.o154-sel-contrato{background:var(--blue-soft);color:var(--brand-light);} .o154-sel-fcx{background:var(--green-soft);color:var(--green);} .o154-sel-manual{background:var(--gold-soft);color:var(--gold-2);} .o154-sel-regra{background:#fff;border:1px dashed var(--line);color:var(--ink-faint);padding:2px 5px;}
+.o154-nota{flex:none;cursor:help;color:var(--brand-light);font-weight:700;} .o154-sc{flex:none;cursor:help;width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;background:var(--red-soft);color:var(--red);font-size:10px;font-weight:800;}
+.o154-ib,.o154-hp{border:1px solid var(--line);background:#fff;color:var(--ink-soft);cursor:pointer;padding:0;font-family:inherit;font-weight:700;} .o154-ib{width:34px;height:30px;border-radius:7px;font-size:13px;margin:0 2px;} .o154-ib:hover,.o154-hp:hover{background:var(--blue-soft);border-color:var(--brand-light);color:var(--brand);}
+.o154-hp{width:20px;height:18px;border-radius:5px;font-size:10px;margin-left:5px;vertical-align:1px;}
+.o154-tb .o154-gr td{background:#EEF0F8;font-weight:650;color:var(--ink);text-align:right;} .o154-tb .o154-gr .o154-s1,.o154-tb .o154-gr .o154-s2,.o154-tb .o154-gr .o154-tot,.o154-tb .o154-gr .o154-ac{background:#EEF0F8;}
+.o154-tb .o154-gr .o154-s1{text-align:left;} .o154-gb{display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:0;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--ink);text-align:left;min-width:0;}
+.o154-gb strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;} .o154-gb em{flex:none;font-style:normal;font-weight:500;font-size:11px;color:var(--ink-soft);} .o154-chev{flex:none;width:12px;color:var(--brand-light);}
+.o154-pop{position:fixed;z-index:1000;width:236px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(15,19,56,.18);font-size:12.5px;}
+.o154-pop-t{font-weight:700;color:var(--ink);} .o154-pop-r{display:flex;gap:6px;margin-top:8px;} .o154-pop-r input{height:34px;padding:0 10px;font-size:13px;} .o154-pop-h{margin-top:6px;font-size:11px;color:var(--ink-soft);line-height:1.35;}
 .o154-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;} .o154-leg{margin-top:10px;font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
 .o154-chip{display:inline-flex;gap:8px;align-items:center;padding:4px 10px;border-radius:999px;font-size:11.5px;border:1px solid var(--line);background:#fff;} .o154-chip span{color:var(--ink-soft);}
-.o154-chip.o154-contrato{background:var(--blue-soft) !important;} .o154-chip.o154-fcx{background:var(--green-soft) !important;} .o154-chip.o154-manual{background:var(--gold-soft) !important;}
+.o154-chip.o154-contrato{background:var(--blue-soft);} .o154-chip.o154-fcx{background:var(--green-soft);} .o154-chip.o154-manual{background:var(--gold-soft);border-color:var(--gold);} .o154-chip.o154-regra{border-style:dashed;}
 .o154-pend{margin:8px 0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--gold-soft);border:1px solid var(--gold);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
 .o154-av{margin:6px 0;font-size:12.5px;color:var(--ink-soft);} .o154-av ul{margin:6px 0 0 18px;padding:0;}
 </style>
@@ -3442,7 +3457,7 @@ function orc154Ano(){ return (state.orc154 && state.orc154.anoAlvo) || ORC154.AN
 function orc154Ativo(){ return !!(state.orc154 && state.orc154.geradoEm); }
 function orc154Excluir(){ return [CONTA_REPASSE]; }
 if(!state._orc154f) state._orc154f = { ipca:'0', piso:'0', parciais:'media', obrasRef:false, init:false };
-if(!state._orc154g) state._orc154g = { centro:'', conta:'', origem:'', pag:0, novaConta:'', novoCentro:'' };
+if(!state._orc154g) state._orc154g = { centro:'', conta:'', origem:'', pag:0, novaConta:'', novoCentro:'', visao:'compacta', fechados:{} };
 function orc154FormInit(){
   const f = state._orc154f; if(f.init) return f; f.init = true; const m = state.orc154;
   if(m){ f.ipca = String(m.ipca || 0).replace('.', ','); f.piso = m.piso ? '1' : '0'; f.parciais = m.mesesParciais || 'media'; f.obrasRef = (m.obrasComoHistorico || []).indexOf('4.26.08') >= 0; }
@@ -3506,80 +3521,213 @@ window.orc154AposSaidas = orc154AposSaidas;
 function orc154Abrir(){ goto('manage', 'orcamento'); setTimeout(()=>{ const el = document.getElementById('orc154Panel'); if(el && el.scrollIntoView) el.scrollIntoView({ behavior:'smooth', block:'start' }); }, 60); }
 window.orc154Abrir = orc154Abrir;
 
-/* ---------- grade ---------- */
+/* ---------- grade (v15.5: planilha compacta — uma linha por Conta × Centro, colunas fixas opacas, valores com milhar em pt-BR) ---------- */
+/** Grupos contábeis da visão "Agrupada": mesmas regras por prefixo do código usadas no Painel Analítico (a ordem é fixa). */
+const ORC154_GRUPOS = [
+  { id:'mercadoria', label:'Mercadorias',               regra:c=>/^2\./.test(c) },
+  { id:'pessoal',    label:'Pessoal & encargos',        regra:c=>/^4\.0[1-6]\./.test(c) || /^7\.21\./.test(c) || c === '4.38.17' },
+  { id:'ocupacao',   label:'Ocupação (aluguel, cond.)', regra:c=>/^4\.10\./.test(c) },
+  { id:'impostos',   label:'Parcelamentos fiscais',     regra:c=>/^7\.11\./.test(c) },
+  { id:'expansao',   label:'Obras & investimentos',     regra:c=>/^7\.20\./.test(c) || /^4\.26\./.test(c) },
+  { id:'servicos',   label:'Serviços & TI',             regra:c=>/^4\.(09|38)\./.test(c) },
+  { id:'marketing',  label:'Marketing',                 regra:c=>/^4\.33\./.test(c) },
+  { id:'outros',     label:'Outros',                    regra:()=>true }
+];
+const orc154GrupoMemo = {};
+function orc154GrupoDe(conta){ if(!orc154GrupoMemo[conta]) orc154GrupoMemo[conta] = ORC154_GRUPOS.find(x=>x.regra(ORC154.codConta(conta))).id; return orc154GrupoMemo[conta]; }
+const orc154GrupoRot = id => (ORC154_GRUPOS.find(x=>x.id === id) || {}).label || id;
+function orc154G(){ const g = state._orc154g; if(!g.visao) g.visao = 'compacta'; if(!g.fechados) g.fechados = {}; return g; }
+function orc154Filtradas(){ const g = orc154G(); return ORC154.linhasGrade(state.orcamento, orc154Ano(), { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154); }
+/** redesenha mantendo a posição de rolagem da grade (filtros continuam voltando ao topo, como antes) */
+function orc154Rerender(){ const sc = document.querySelector('.o154-scroll'), l = sc ? sc.scrollLeft : 0, t = sc ? sc.scrollTop : 0; render(); const n = document.querySelector('.o154-scroll'); if(n){ n.scrollLeft = l; n.scrollTop = t; } }
 function orc154Filtro(campo, v){ const g = state._orc154g; g[campo] = v; g.pag = 0; state._orc154Pend = null; render(); }
 function orc154Pag(d){ state._orc154g.pag = Math.max(0, state._orc154g.pag + d); render(); }
+function orc154Visao(v){ const g = orc154G(); g.visao = v === 'grupo' ? 'grupo' : 'compacta'; g.pag = 0; orc154Rerender(); }
+function orc154Grupo(id){ const g = orc154G(); g.fechados[id] = !g.fechados[id]; orc154Rerender(); }
+function orc154GruposTodos(fechar){ const g = orc154G(); ORC154_GRUPOS.forEach(x=>{ g.fechados[x.id] = !!fechar; }); g.pag = 0; orc154Rerender(); }
 window.orc154Filtro = orc154Filtro; window.orc154Pag = orc154Pag;
-function orc154Tip(c){
+
+/* números: exibição "27.000" / "1.234,56" (vazio quando 0); na edição "27000" / "1234,56"; leitura aceita "27.000", "27000", "1.234,56", "R$ 27.000" */
+function orc154Fmt(v){ const x = Number(v) || 0, cent = Math.abs(x - Math.round(x)) > 0.004; return x.toLocaleString('pt-BR', { minimumFractionDigits:cent ? 2 : 0, maximumFractionDigits:2 }); }
+function orc154Num(v){ return Number(v) > 0 ? orc154Fmt(v) : ''; }
+function orc154Raw(v){ return Number(v) > 0 ? String(Number(v)).replace('.', ',') : ''; }
+function orc154Parse(txt){
+  let t = String(txt == null ? '' : txt).replace(/R\$/gi, '').replace(/\s/g, ''); if(t === '') return 0;
+  if(!/^[\d.,]+$/.test(t)) return null;
+  if(t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); else if(/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const x = Number(t); return Number.isFinite(x) && x >= 0 ? x : null;
+}
+const orc154Rot = o => String(ORC154.ROTULO[o] || o).replace(/^\[|\]$/g, '');
+/** tooltip da célula: origem detalhada, ex.: "Contrato + Reajuste · 304 - MAR ABERTO" */
+function orc154Tip(c, centro){
   if(!c) return 'sem valor';
-  let t = ORC154.ROTULO[c.origem];
-  if(c.t && c.f > 0 && Math.abs(c.f - c.v) > 0.004) t += ' · atenção: compromisso do FCX de '+BRL2(c.f)+' não aplicado (célula editada; "Resetar linha" libera)';
+  let t = orc154Rot(c.origem) + ' · ' + (centro || 'sem centro de custo');
+  if(c.t && c.f > 0 && Math.abs(c.f - c.v) > 0.004) t += ' · atenção: compromisso do FCX de '+BRL2(c.f)+' não aplicado (célula editada; ↺ libera a linha)';
   else if(c.origem === 'fcx') t += ' · sobrepõe a projeção de '+BRL2(c.base);
   else if(c.t) t += ' · valor sugerido pelo motor: '+BRL2(c.base);
   return t;
 }
-function orc154CelHtml(c, m){
+function orc154CelHtml(c, m, centro){
   const o = c ? c.origem : 'regra', v = c ? c.v : 0;
-  return `<td class="o154-c o154-${o}"><input type="number" step="0.01" min="0" inputmode="decimal" value="${v ? String(v) : ''}" placeholder="0" title="${fcxEsc152(orc154Tip(c))}" onchange="orc154Edit(this,${m})"><i class="o154-t">${ORC154_ABREV[o]}</i></td>`;
+  return `<td class="o154-c o154-${o}" title="${fcxEsc152(orc154Tip(c, centro))}"><input class="o154-in" type="text" inputmode="decimal" autocomplete="off" value="${orc154Num(v)}" data-v="${v || 0}" placeholder="0" aria-label="${ORC154.MES3[m - 1]}/${orc154Ano()}" onfocus="orc154Foco(this)" onblur="orc154Desfoco(this)" onkeydown="orc154Tecla(event,this)" onchange="orc154Edit(this,${m})"></td>`;
+}
+/** selo discreto da origem predominante da linha (o detalhe por mês fica no tooltip de cada célula) */
+function orc154Selo(r){
+  const n = {}; let tot = 0; r.meses.forEach(c=>{ if(c && c.v > 0){ n[c.origem] = (n[c.origem] || 0) + 1; tot++; } });
+  if(!tot) r.meses.forEach(c=>{ if(c){ n[c.origem] = (n[c.origem] || 0) + 1; } });
+  const ks = Object.keys(n).sort((a, b)=>n[b] - n[a] || (a < b ? -1 : 1)), dom = ks[0] || 'regra', det = ks.map(k=>orc154Rot(k)+': '+n[k]+' mês(es)').join(' · ');
+  return `<i class="o154-sel o154-sel-${dom}" title="${fcxEsc152('Origem predominante da linha — '+(det || 'sem valores'))}">${ORC154_ABREV[dom]}${ks.length > 1 ? '+' : ''}</i>`;
 }
 function orc154LinhaHtml(r){
-  const cl = ORC154_ROT_CLASSE[r.classe], nota = r.nota && r.nota.n ? `<span class="o154-nota" title="${fcxEsc152(r.nota.n)}">ⓘ</span>` : '', sc = r.nota && r.nota.sc ? '<span class="o154-sc">sem contrato ativo</span>' : '';
-  return `<tr data-rk="${fcxEsc152(r.rk)}"><td class="o154-s1" title="${fcxEsc152(r.conta)}"><div class="o154-nm">${fcxEsc152(r.conta)} ${nota}</div>${sc || cl ? '<div class="o154-bd">'+sc+(cl ? '<em class="o154-cl">'+cl+'</em>' : '')+'</div>' : ''}</td><td class="o154-s2" title="${fcxEsc152(r.centro)}">${fcxEsc152(r.centro || '—')}</td>${r.meses.map((c, i)=>orc154CelHtml(c, i + 1)).join('')}<td class="num o154-tot"><strong>${BRL(r.total)}</strong></td><td class="o154-ac"><input class="o154-pct" type="text" inputmode="decimal" placeholder="±%" size="4"> <button class="btn small secondary" onclick="orc154PctLinha(this)">Aplicar</button> <button class="btn small secondary" onclick="orc154Resetar(this)">Resetar linha</button></td></tr>`;
+  const cl = ORC154_ROT_CLASSE[r.classe], sc = r.nota && r.nota.sc, nota = r.nota && r.nota.n ? `<span class="o154-nota" title="${fcxEsc152(r.nota.n)}">ⓘ</span>` : '';
+  const tipConta = [r.conta, cl ? 'regra: '+cl : '', sc ? 'sem contrato ativo' : ''].filter(Boolean).join(' · ');
+  return `<tr class="o154-r" data-rk="${fcxEsc152(r.rk)}"><td class="o154-s1" title="${fcxEsc152(tipConta)}"><div class="o154-cc"><span class="o154-nm">${fcxEsc152(r.conta)}</span>${sc ? '<span class="o154-sc" title="Sem contrato de locação ativo para esta linha">!</span>' : ''}${nota}${orc154Selo(r)}</div></td><td class="o154-s2" title="${fcxEsc152(r.centro || 'sem centro de custo')}"><span class="o154-ct">${fcxEsc152(r.centro || '—')}</span></td>${r.meses.map((c, i)=>orc154CelHtml(c, i + 1, r.centro)).join('')}<td class="o154-tot">${BRL(r.total)}</td><td class="o154-ac"><button class="o154-ib" type="button" title="Ajustar em % (±) todos os meses desta linha" aria-label="Ajustar percentual da linha" onclick="orc154AbrirPct(this)">%</button><button class="o154-ib" type="button" title="Resetar linha: volta ao valor sugerido" aria-label="Resetar linha" onclick="orc154Resetar(this)">↺</button></td></tr>`;
+}
+function orc154GrupoHtml(it){
+  const a = Array(12).fill(0); it.rows.forEach(r=>r.meses.forEach((c, i)=>{ a[i] += c ? c.v : 0; }));
+  return `<tr class="o154-gr" data-g="${it.id}"><td class="o154-s1" title="${fcxEsc152(orc154GrupoRot(it.id))} · ${it.rows.length.toLocaleString('pt-BR')} linha(s)"><button class="o154-gb" type="button" aria-expanded="${it.fechado ? 'false' : 'true'}" onclick="orc154Grupo('${it.id}')"><span class="o154-chev">${it.fechado ? '▸' : '▾'}</span><strong>${fcxEsc152(orc154GrupoRot(it.id))}</strong><em>${it.rows.length.toLocaleString('pt-BR')} linha(s)${it.cont ? ' · continuação' : ''}</em></button></td><td class="o154-s2"></td>${a.map(v=>`<td class="o154-gv">${orc154Num(v)}</td>`).join('')}<td class="o154-tot">${BRL(a.reduce((x, y)=>x + y, 0))}</td><td class="o154-ac"></td></tr>`;
+}
+function orc154Foco(inp){ inp.value = orc154Raw(inp.dataset.v); try{ inp.select(); }catch(e){} }
+function orc154Desfoco(inp){ inp.value = orc154Num(inp.dataset.v); }
+/** Enter / ↓ descem para o mesmo mês da linha seguinte, ↑ sobe, Esc desfaz a digitação */
+function orc154Tecla(ev, inp){
+  const k = ev.key;
+  if(k === 'Escape'){ inp.value = orc154Raw(inp.dataset.v); inp.blur(); return; }
+  if(k !== 'Enter' && k !== 'ArrowDown' && k !== 'ArrowUp') return;
+  ev.preventDefault();
+  const td = inp.closest('td'), tr = td.parentElement, idx = Array.prototype.indexOf.call(tr.children, td), dir = k === 'ArrowUp' ? 'previousElementSibling' : 'nextElementSibling';
+  let t = tr[dir]; while(t && !t.classList.contains('o154-r')) t = t[dir];
+  const alvo = t && t.children[idx] && t.children[idx].querySelector('input');
+  if(alvo) alvo.focus(); else inp.blur();
 }
 function orc154PatchLinha(tr, rk, skip){
   const r = ORC154.linha(state.orcamento, orc154Ano(), rk, state.orc154), tds = tr.querySelectorAll('td.o154-c');
   r.meses.forEach((c, i)=>{
-    const td = tds[i]; if(!td) return; const o = c ? c.origem : 'regra', inp = td.querySelector('input'), t = td.querySelector('.o154-t');
-    td.className = 'o154-c o154-'+o; if(t) t.textContent = ORC154_ABREV[o];
-    if(inp){ if(inp !== skip) inp.value = c && c.v ? String(c.v) : ''; inp.title = orc154Tip(c); }
+    const td = tds[i]; if(!td) return; const o = c ? c.origem : 'regra', inp = td.querySelector('input');
+    td.className = 'o154-c o154-'+o; td.title = orc154Tip(c, r.centro);
+    if(inp){ inp.dataset.v = c ? c.v : 0; if(inp !== skip) inp.value = orc154Num(c ? c.v : 0); }
   });
-  const tot = tr.querySelector('.o154-tot'); if(tot) tot.innerHTML = '<strong>'+BRL(r.total)+'</strong>';
+  const tot = tr.querySelector('.o154-tot'); if(tot) tot.textContent = BRL(r.total);
+  const sel = tr.querySelector('.o154-sel'); if(sel) sel.outerHTML = orc154Selo(r);
   orc154PatchTotais();
 }
 function orc154PatchTotais(){
-  const g = state._orc154g, ano = orc154Ano(), rows = ORC154.linhasGrade(state.orcamento, ano, { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154), tot = Array(12).fill(0);
-  rows.forEach(r=>r.meses.forEach((c, i)=>{ tot[i] += c ? c.v : 0; }));
-  tot.forEach((v, i)=>{ const el = document.getElementById('o154f'+(i + 1)); if(el) el.textContent = BRL(v); });
+  const g = orc154G(), ano = orc154Ano(), rows = orc154Filtradas(), tot = Array(12).fill(0), por = {};
+  rows.forEach(r=>{ const a = por[orc154GrupoDe(r.conta)] || (por[orc154GrupoDe(r.conta)] = Array(12).fill(0)); r.meses.forEach((c, i)=>{ const v = c ? c.v : 0; tot[i] += v; a[i] += v; }); });
+  tot.forEach((v, i)=>{ const el = document.getElementById('o154f'+(i + 1)); if(el) el.textContent = orc154Fmt(v); });
   const ft = document.getElementById('o154ft'); if(ft) ft.textContent = BRL(tot.reduce((a, b)=>a + b, 0));
+  if(g.visao === 'grupo') document.querySelectorAll('tr.o154-gr').forEach(tr=>{
+    const a = por[tr.dataset.g] || Array(12).fill(0); tr.querySelectorAll('td.o154-gv').forEach((td, i)=>{ td.textContent = orc154Num(a[i]); });
+    const t = tr.querySelector('.o154-tot'); if(t) t.textContent = BRL(a.reduce((x, y)=>x + y, 0));
+  });
   const rs = ORC154.resumoGrade(state.orcamento, ano), set = (id, txt)=>{ const el = document.getElementById(id); if(el) el.textContent = txt; };
   set('o154sTotal', BRL(rs.total));
   Object.keys(rs.porOrigem).forEach(k=>set('o154sO_'+k, rs.porOrigem[k].n.toLocaleString('pt-BR')+' · '+BRL(rs.porOrigem[k].v)));
 }
 function orc154Edit(inp, m){
   const tr = inp.closest('tr'), rk = tr && tr.dataset.rk; if(!rk) return;
-  const txt = String(inp.value).trim().replace(',', '.'), v = txt === '' ? 0 : Number(txt);
-  if(!ORC154.editar(state.orcamento, orc154Ano(), m, rk, v)){ showToast('Valor inválido: use um número maior ou igual a zero.'); render(); return; }
+  const v = orc154Parse(inp.value), antes = Number(inp.dataset.v) || 0;
+  if(v === null){ showToast('Valor inválido: use um número maior ou igual a zero (ex.: 27000 ou 27.000,50).'); inp.value = orc154Raw(antes); return; }
+  if(Math.abs(v - antes) < 0.005){ return; } // nada mudou: não trava a célula
+  if(!ORC154.editar(state.orcamento, orc154Ano(), m, rk, v)){ showToast('Valor inválido: use um número maior ou igual a zero.'); inp.value = orc154Raw(antes); return; }
   scheduleAutosave(); orc154PatchLinha(tr, rk, inp);
 }
 function orc154Pct(txt){ const x = Number(String(txt).trim().replace(',', '.')); return String(txt).trim() !== '' && Number.isFinite(x) && x > -100 && x <= 1000 ? x : null; }
-function orc154PctLinha(btn){
-  const tr = btn.closest('tr'), rk = tr && tr.dataset.rk, pct = orc154Pct(tr.querySelector('.o154-pct').value);
-  if(pct === null){ showToast('Informe o percentual (ex.: 5 ou -3,5).'); return; }
+function orc154TrDe(rk){ return Array.prototype.find.call(document.querySelectorAll('tr.o154-r'), t=>t.dataset.rk === rk) || null; }
+/* popover compacto do botão "%": por linha (botão da linha) ou por coluna (botão do cabeçalho do mês) */
+let orc154PopOff = null;
+function orc154FecharPop(){ if(orc154PopOff){ orc154PopOff(); orc154PopOff = null; } const p = document.getElementById('o154Pop'); if(p) p.remove(); }
+function orc154AbrirPct(btn, m){
+  orc154FecharPop(); const tr = btn.closest('tr'), rk = m ? '' : (tr && tr.dataset.rk) || '';
+  const pop = document.createElement('div'); pop.id = 'o154Pop'; pop.className = 'o154-pop no-print'; pop.dataset.m = m || ''; pop.dataset.rk = rk; pop.setAttribute('role', 'dialog');
+  pop.innerHTML = `<div class="o154-pop-t">${m ? 'Coluna '+ORC154.MES3[m - 1]+'/'+orc154Ano()+' · linhas do filtro' : 'Ajustar a linha em %'}</div><div class="o154-pop-r"><input id="o154PopIn" type="text" inputmode="decimal" autocomplete="off" placeholder="±%  (ex.: 5 ou -3,5)"><button class="btn small" type="button" onclick="orc154PopAplicar()">Aplicar</button></div><div class="o154-pop-h">Vale para todos os meses com valor${m ? ' desta coluna (você confirma antes)' : ' da linha'}. As células ajustadas ficam travadas.</div>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect(), w = pop.offsetWidth || 236, h = pop.offsetHeight || 110;
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8))+'px'; pop.style.top = (r.bottom + h + 12 > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6)+'px';
+  const fora = e=>{ if(!pop.contains(e.target) && e.target !== btn) orc154FecharPop(); }, esc = e=>{ if(e.key === 'Escape') orc154FecharPop(); }, t0 = Date.now(), rol = e=>{ if(Date.now() - t0 > 400 && !pop.contains(e.target)) orc154FecharPop(); }; /* ignora o scroll que o próprio clique provoca ao trazer o botão para a tela */ const fi = e=>{ if(!pop.contains(e.target)) orc154FecharPop(); };
+  document.addEventListener('mousedown', fora, true); document.addEventListener('keydown', esc, true); document.addEventListener('scroll', rol, true); document.addEventListener('focusin', fi, true); window.addEventListener('resize', orc154FecharPop);
+  orc154PopOff = ()=>{ document.removeEventListener('mousedown', fora, true); document.removeEventListener('keydown', esc, true); document.removeEventListener('scroll', rol, true); document.removeEventListener('focusin', fi, true); window.removeEventListener('resize', orc154FecharPop); };
+  const inp = document.getElementById('o154PopIn'); inp.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); orc154PopAplicar(); } }); inp.focus();
+}
+function orc154PopAplicar(){
+  const pop = document.getElementById('o154Pop'); if(!pop) return;
+  const inp = document.getElementById('o154PopIn'), pct = orc154Pct(inp.value), m = Number(pop.dataset.m) || 0, rk = pop.dataset.rk;
+  if(pct === null){ showToast('Informe o percentual (ex.: 5 ou -3,5).'); inp.focus(); return; }
+  orc154FecharPop();
+  if(m){ orc154PctColuna(m, pct); return; }
+  const tr = orc154TrDe(rk); if(!tr) return;
   const n = ORC154.ajustarLinhaPct(state.orcamento, orc154Ano(), rk, pct); scheduleAutosave(); orc154PatchLinha(tr, rk); showToast((pct >= 0 ? '+' : '')+String(pct).replace('.', ',')+'% aplicado em '+n+' mês(es) da linha');
 }
 function orc154Resetar(btn){
   const tr = btn.closest('tr'), rk = tr && tr.dataset.rk; if(!rk) return;
   const n = ORC154.resetarLinha(state.orcamento, orc154Ano(), rk, !!(state.orc154 && state.orc154.piso)); scheduleAutosave(); orc154PatchLinha(tr, rk); showToast('Linha resetada: '+n+' célula(s) voltaram ao valor sugerido');
 }
-function orc154PctColuna(m){
-  const el = document.getElementById('o154pc'+m), pct = el ? orc154Pct(el.value) : null;
-  if(pct === null){ showToast('Informe o percentual da coluna (ex.: 5 ou -3,5).'); return; }
-  const g = state._orc154g, n = ORC154.linhasGrade(state.orcamento, orc154Ano(), { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154).length;
-  state._orc154Pend = { m, pct, n }; render();
+function orc154PctColuna(m, pct){
+  if(pct === undefined || pct === null){ showToast('Informe o percentual da coluna (ex.: 5 ou -3,5).'); return; }
+  state._orc154Pend = { m, pct, n:orc154Filtradas().length }; orc154Rerender();
 }
 function orc154ConfirmarColuna(){
-  const p = state._orc154Pend; if(!p) return; const g = state._orc154g;
-  const rks = ORC154.linhasGrade(state.orcamento, orc154Ano(), { centro:g.centro, conta:g.conta, origem:g.origem }, state.orc154).map(r=>r.rk);
-  const n = ORC154.ajustarColunaPct(state.orcamento, orc154Ano(), p.m, rks, p.pct); state._orc154Pend = null; scheduleAutosave(); render(); showToast((p.pct >= 0 ? '+' : '')+String(p.pct).replace('.', ',')+'% aplicado em '+n+' célula(s) de '+ORC154.MES3[p.m - 1]+'/'+orc154Ano());
+  const p = state._orc154Pend; if(!p) return;
+  const rks = orc154Filtradas().map(r=>r.rk);
+  const n = ORC154.ajustarColunaPct(state.orcamento, orc154Ano(), p.m, rks, p.pct); state._orc154Pend = null; scheduleAutosave(); orc154Rerender(); showToast((p.pct >= 0 ? '+' : '')+String(p.pct).replace('.', ',')+'% aplicado em '+n+' célula(s) de '+ORC154.MES3[p.m - 1]+'/'+orc154Ano());
 }
-function orc154CancelarColuna(){ state._orc154Pend = null; render(); }
+function orc154CancelarColuna(){ state._orc154Pend = null; orc154Rerender(); }
 function orc154AddLinha(){
   const g = state._orc154g; if(!g.novaConta){ showToast('Escolha a conta contábil da nova linha.'); return; }
   const r = ORC154.criarLinha(state.orcamento, orc154Ano(), g.novaConta, g.novoCentro || ''); scheduleAutosave();
   g.conta = g.novaConta; g.centro = g.novoCentro || ''; g.origem = ''; g.pag = 0; render(); showToast(r.existia ? 'Essa linha já existia: filtrei a grade nela.' : 'Linha criada com 12 meses em branco — digite os valores.');
 }
-Object.assign(window, { orc154Edit, orc154PctLinha, orc154Resetar, orc154PctColuna, orc154ConfirmarColuna, orc154CancelarColuna, orc154AddLinha });
 function orc154NovaForm(campo, v){ state._orc154g[campo] = v; } window.orc154NovaForm = orc154NovaForm;
+
+/* ---------- exportação da grade (Excel e PDF): sempre as linhas do filtro atual, todas (não só a página), na visão escolhida ---------- */
+function orc154DadosExport(){
+  const g = orc154G(), ano = orc154Ano(), rows = orc154Filtradas(), r2c = n=>Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const soma12 = rs=>{ const t = Array(12).fill(0); rs.forEach(r=>r.meses.forEach((c, i)=>{ t[i] += c ? c.v : 0; })); return t.map(r2c); };
+  const lin = r=>({ tipo:'linha', conta:r.conta, centro:r.centro, v:r.meses.map(c=>c ? c.v : 0), total:r.total });
+  const out = [];
+  if(g.visao === 'grupo'){
+    const por = {}; rows.forEach(r=>{ (por[orc154GrupoDe(r.conta)] || (por[orc154GrupoDe(r.conta)] = [])).push(r); });
+    ORC154_GRUPOS.forEach(x=>{ const rs = por[x.id]; if(!rs) return; const v = soma12(rs); out.push({ tipo:'grupo', rot:x.label+' ('+rs.length.toLocaleString('pt-BR')+' linha(s))', v, total:r2c(v.reduce((a, b)=>a + b, 0)) }); rs.forEach(r=>out.push(lin(r))); });
+  } else rows.forEach(r=>out.push(lin(r)));
+  const v = soma12(rows); out.push({ tipo:'total', rot:'Total do filtro ('+rows.length.toLocaleString('pt-BR')+' linha(s))', v, total:r2c(v.reduce((a, b)=>a + b, 0)) });
+  const f = []; if(g.centro) f.push('Centro de Custo: '+g.centro); if(g.conta) f.push('Conta Contábil: '+g.conta); if(g.origem) f.push('Origem: '+orc154Rot(g.origem));
+  return { ano, rows, linhas:out, meses:ORC154.MES3.map(m=>(m+'/'+String(ano).slice(2)).toUpperCase()), filtros:f.length ? f.join(' · ') : 'sem filtros (todas as linhas)', visao:g.visao === 'grupo' ? 'Agrupada por Grupo Contábil' : 'Compacta (1 linha por conta)' };
+}
+function orc154ExportarXlsx(){
+  if(typeof XLSX === 'undefined'){ showToast('A biblioteca de planilhas não carregou (sem internet?). Use o PDF ou tente de novo.'); return; }
+  const d = orc154DadosExport(); if(!d.rows.length){ showToast('Não há linhas no filtro atual para exportar.'); return; }
+  const aoa = [['Orçamento de Caixa '+d.ano+' · Grade editável'], ['Visão: '+d.visao+' · Filtro: '+d.filtros+' · Gerado em '+new Date().toLocaleString('pt-BR')], [], ['Conta Contábil', 'Centro de Custo'].concat(d.meses, ['Total '+d.ano])];
+  d.linhas.forEach(l=>aoa.push(l.tipo === 'linha' ? [l.conta, l.centro || ''].concat(l.v, [l.total]) : [l.rot, ''].concat(l.v, [l.total])));
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{ wch:46 }, { wch:34 }].concat(Array.from({ length:12 }, ()=>({ wch:13 })), [{ wch:16 }]);
+  for(let r = 4; r < aoa.length; r++) for(let c = 2; c <= 14; c++){ const cel = ws[XLSX.utils.encode_cell({ r, c })]; if(cel && cel.t === 'n') cel.z = '#,##0.00'; }
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Grade '+d.ano);
+  XLSX.writeFile(wb, `orcamento_caixa_${d.ano}_grade_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  showToast('Grade '+d.ano+' exportada para Excel ('+d.rows.length.toLocaleString('pt-BR')+' linhas)');
+}
+function orc154DocumentoPdf(){
+  const d = orc154DadosExport(), e = fcxEsc152, n0 = v=>(Number(v) || 0).toLocaleString('pt-BR', { maximumFractionDigits:0 });
+  const css = `@page{size:A4 landscape;margin:8mm 8mm;} *{box-sizing:border-box;} html,body{margin:0;padding:0;background:#fff;color:#1b1f3b;font-family:Inter,Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+    body{padding:0;} h1{font-size:15pt;margin:0 0 2px;} .sub{font-size:8pt;color:#62667C;margin:0 0 6px;}
+    table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:6.6pt;} thead{display:table-header-group;} tfoot{display:table-footer-group;} tr{break-inside:avoid;page-break-inside:avoid;}
+    th,td{padding:1.6mm 1.2mm;border-bottom:.2mm solid #E4E6F1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} th{background:#F4F5FA;font-weight:700;text-align:right;border-bottom:.4mm solid #C9CDE0;} th.c,td.c{text-align:left;}
+    td.n{text-align:right;font-variant-numeric:tabular-nums;} td.t{font-weight:700;background:#F8F9FC;} tr.g td{background:#EEF0F8;font-weight:700;} tr.tt td{background:#F4F5FA;font-weight:700;border-top:.5mm solid #C9CDE0;} @media screen{body{padding:14px 18px;}}`;
+  const cols = `<colgroup><col style="width:52mm"><col style="width:36mm">${'<col style="width:14.2mm">'.repeat(12)}<col style="width:20mm"></colgroup>`;
+  const corpo = d.linhas.map(l=>l.tipo === 'linha'
+    ? `<tr><td class="c" title="${e(l.conta)}">${e(l.conta)}</td><td class="c">${e(l.centro || '—')}</td>${l.v.map(v=>`<td class="n">${v ? n0(v) : ''}</td>`).join('')}<td class="n t">${n0(l.total)}</td></tr>`
+    : `<tr class="${l.tipo === 'grupo' ? 'g' : 'tt'}"><td class="c" colspan="2">${e(l.rot)}</td>${l.v.map(v=>`<td class="n">${n0(v)}</td>`).join('')}<td class="n t">${n0(l.total)}</td></tr>`).join('');
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Orçamento de Caixa ${d.ano} · Grade</title><style>${css}</style></head><body><h1>Orçamento de Caixa ${d.ano} · Grade editável</h1><div class="sub">Visão: ${e(d.visao)} · Filtro: ${e(d.filtros)} · Valores em R$ (arredondados ao real) · Gerado em ${e(new Date().toLocaleString('pt-BR'))}</div><table>${cols}<thead><tr><th class="c">Conta Contábil</th><th class="c">Centro de Custo</th>${d.meses.map(m=>`<th>${m}</th>`).join('')}<th>Total ${d.ano}</th></tr></thead><tbody>${corpo}</tbody></table></body></html>`;
+}
+function orc154ExportarPdf(){
+  const d = orc154DadosExport(); if(!d.rows.length){ showToast('Não há linhas no filtro atual para exportar.'); return; }
+  const html = orc154DocumentoPdf(), nome = 'Orcamento_Caixa_'+d.ano+'_Grade';
+  const P = window.__embed ? window.parent : null;
+  if(P && P.PainelFCX && P.PainelFCX.imprimirDocumento) return P.PainelFCX.imprimirDocumento('Orçamento de Caixa '+d.ano+' · Grade', html, nome);
+  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;left:-10000px;top:0;width:297mm;height:210mm;border:0;'; document.body.appendChild(f);
+  f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+  setTimeout(()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(err){} setTimeout(()=>f.remove(), 3000); }, 500);
+}
+Object.assign(window, { orc154Edit, orc154Foco, orc154Desfoco, orc154Tecla, orc154AbrirPct, orc154PopAplicar, orc154Resetar, orc154PctColuna, orc154ConfirmarColuna, orc154CancelarColuna, orc154AddLinha, orc154Visao, orc154Grupo, orc154GruposTodos, orc154ExportarXlsx, orc154ExportarPdf, orc154DocumentoPdf, orc154DadosExport, orc154Parse, orc154Fmt });
 
 /** painel "Gerador" + grade, no topo de Gerenciar dados › Orçamento de Caixa */
 function renderOrc154Panel(){
@@ -3598,21 +3746,32 @@ function renderOrc154Panel(){
     ${state._orc154Msg ? `<div class="hint" style="margin-top:10px;font-weight:600;color:var(--brand);">${fcxEsc152(state._orc154Msg)}</div>` : ''}
   </div>`;
   if(!ativo) return form;
-  const todas = ORC154.linhasGrade(state.orcamento, ano, {}, meta), rs = ORC154.resumoGrade(state.orcamento, ano);
-  const rows = ORC154.linhasGrade(state.orcamento, ano, { centro:g.centro, conta:g.conta, origem:g.origem }, meta);
+  const g2 = orc154G(), todas = ORC154.linhasGrade(state.orcamento, ano, {}, meta), rs = ORC154.resumoGrade(state.orcamento, ano);
+  const rows = orc154Filtradas();
   const centros = [...new Set(todas.map(r=>r.centro))].sort(), contas = [...new Set(todas.map(r=>r.conta))].sort();
-  const paginas = Math.max(1, Math.ceil(rows.length / ORC154_PAG)); if(g.pag > paginas - 1) g.pag = paginas - 1;
-  const vis = rows.slice(g.pag * ORC154_PAG, (g.pag + 1) * ORC154_PAG), tot = Array(12).fill(0);
-  rows.forEach(r=>r.meses.forEach((c, i)=>{ tot[i] += c ? c.v : 0; }));
+  const tot = Array(12).fill(0); rows.forEach(r=>r.meses.forEach((c, i)=>{ tot[i] += c ? c.v : 0; }));
+  /* itens da página: linhas simples (visão compacta) ou cabeçalhos de grupo recolhíveis + linhas (visão agrupada) */
+  const porGrupo = {}; let itens;
+  if(g2.visao === 'grupo'){
+    rows.forEach(r=>{ (porGrupo[orc154GrupoDe(r.conta)] || (porGrupo[orc154GrupoDe(r.conta)] = [])).push(r); });
+    itens = []; ORC154_GRUPOS.forEach(x=>{ const rs2 = porGrupo[x.id]; if(!rs2) return; const fechado = !!g2.fechados[x.id]; itens.push({ t:'g', id:x.id, rows:rs2, fechado }); if(!fechado) rs2.forEach(r=>itens.push({ t:'r', r, gid:x.id })); });
+  } else itens = rows.map(r=>({ t:'r', r }));
+  const paginas = Math.max(1, Math.ceil(itens.length / ORC154_PAG)); if(g.pag > paginas - 1) g.pag = paginas - 1;
+  const vis = itens.slice(g.pag * ORC154_PAG, (g.pag + 1) * ORC154_PAG);
+  if(g2.visao === 'grupo' && vis.length && vis[0].t === 'r') vis.unshift({ t:'g', id:vis[0].gid, rows:porGrupo[vis[0].gid], fechado:false, cont:true });
   const sel = (id, rot, lista, cur, fn)=>`<div class="field" style="margin:0;min-width:200px;flex:1;"><label>${rot}</label><select onchange="${fn}(this.value)">${['<option value="">Todos</option>'].concat(lista.map(x=>`<option value="${fcxEsc152(x[0])}" ${cur === x[0] ? 'selected' : ''}>${fcxEsc152(x[1])}</option>`)).join('')}</select></div>`;
   const origens = [['base2026', R.base2026], ['contrato', R.contrato], ['fcx', R.fcx], ['manual', R.manual], ['regra', R.regra]];
   const chips = origens.map(([k, rot])=>`<div class="o154-chip o154-${k}"><b>${rot}</b><span id="o154sO_${k}">${rs.porOrigem[k].n.toLocaleString('pt-BR')} · ${BRL(rs.porOrigem[k].v)}</span></div>`).join('');
   const avisos = (meta.avisos || []).map(a=>`<li>${fcxEsc152(a)}</li>`).join('');
   const pend = state._orc154Pend ? `<div class="o154-pend no-print">Aplicar <strong>${state._orc154Pend.pct >= 0 ? '+' : ''}${String(state._orc154Pend.pct).replace('.', ',')}%</strong> em <strong>${ORC154.MES3[state._orc154Pend.m - 1]}/${ano}</strong> nas <strong>${state._orc154Pend.n.toLocaleString('pt-BR')}</strong> linha(s) do filtro atual? As células ajustadas ficam travadas. <button class="btn small" onclick="orc154ConfirmarColuna()">Confirmar</button> <button class="btn small secondary" onclick="orc154CancelarColuna()">Cancelar</button></div>` : '';
   const addConta = state.config.accounts.map(a=>`<option value="${fcxEsc152(a)}" ${g.novaConta === a ? 'selected' : ''}>${fcxEsc152(a)}</option>`).join(''), addCentro = ['<option value="">(sem centro específico)</option>'].concat(state.config.costCenters.map(c=>`<option value="${fcxEsc152(c)}" ${g.novoCentro === c ? 'selected' : ''}>${fcxEsc152(c)}</option>`)).join('');
-  const head = ORC154.MES3.map((m, i)=>`<th class="o154-mh">${m}/${String(ano).slice(2)}<div class="o154-pc"><input id="o154pc${i + 1}" type="text" inputmode="decimal" placeholder="±%" size="3"><button title="Aplicar % na coluna (linhas do filtro)" onclick="orc154PctColuna(${i + 1})">OK</button></div></th>`).join('');
+  const aa = String(ano).slice(2);
+  const head = ORC154.MES3.map((m, i)=>`<th class="o154-mh">${m}/${aa}<button class="o154-hp no-print" type="button" title="Ajustar em % a coluna ${m}/${aa} (linhas do filtro atual)" aria-label="Ajustar percentual da coluna ${m}/${aa}" onclick="orc154AbrirPct(this,${i + 1})">%</button></th>`).join('');
+  const colgroup = `<colgroup><col style="width:240px"><col style="width:168px">${'<col style="width:118px">'.repeat(12)}<col style="width:128px"><col style="width:92px"></colgroup>`;
+  const barra = `<div class="o154-bar no-print"><div class="segmented" role="group" aria-label="Visão da grade"><button type="button" class="${g2.visao === 'grupo' ? '' : 'active'}" onclick="orc154Visao('compacta')" title="Uma linha por Conta × Centro de Custo">Compacta · 1 linha/conta</button><button type="button" class="${g2.visao === 'grupo' ? 'active' : ''}" onclick="orc154Visao('grupo')" title="Linhas agrupadas por Grupo Contábil, com subtotal e recolhimento">Agrupada por Grupo Contábil</button></div>${g2.visao === 'grupo' ? '<button class="btn small secondary" type="button" onclick="orc154GruposTodos(true)">Recolher grupos</button><button class="btn small secondary" type="button" onclick="orc154GruposTodos(false)">Expandir grupos</button>' : ''}<span class="o154-sp"></span><div class="o154-ex"><span class="o154-exl">Exportar Grade ${ano}</span><button class="btn small secondary" type="button" id="o154ExpXlsx" onclick="orc154ExportarXlsx()" title="Baixa a grade (linhas do filtro atual) em Excel">Excel</button><button class="btn small secondary" type="button" id="o154ExpPdf" onclick="orc154ExportarPdf()" title="Abre a impressão para salvar a grade (linhas do filtro atual) em PDF">PDF</button></div></div>`;
+  const corpo = vis.map(it=>it.t === 'g' ? orc154GrupoHtml(it) : orc154LinhaHtml(it.r)).join('') || '<tr><td colspan="16" class="empty">Nenhuma linha neste filtro.</td></tr>';
   const grade = `<div class="panel" id="orc154Grade">
-    <div class="row-flex" style="margin-bottom:10px;"><div><h2 style="margin-bottom:2px;">Grade editável ${ano}</h2><div class="desc" style="margin:0;">Digite direto na célula (R$) ou use o ajuste rápido em % por linha/coluna. Célula editada fica <strong>travada</strong>: importações e lançamentos futuros não a sobrescrevem; “Resetar linha” devolve a linha ao valor sugerido.</div></div></div>
+    <div class="row-flex" style="margin-bottom:10px;"><div><h2 style="margin-bottom:2px;">Grade editável ${ano}</h2><div class="desc" style="margin:0;">Digite direto na célula (R$, com milhar: <strong>27.000</strong>) ou ajuste em % pelo botão <strong>%</strong> da linha ou do mês. Célula editada fica <strong>travada</strong> (borda dourada): importações e lançamentos futuros não a sobrescrevem; <strong>↺</strong> devolve a linha ao valor sugerido. Passe o mouse sobre um valor para ver a origem.</div></div></div>
     <div class="grid-3" style="margin-bottom:10px;"><div class="stat"><div class="lbl">Orçado ${ano} (total anual)</div><div class="val" id="o154sTotal">${BRL(rs.total)}</div></div><div class="stat"><div class="lbl">Linhas (Conta × Centro)</div><div class="val">${rs.linhas.toLocaleString('pt-BR')}</div></div><div class="stat"><div class="lbl">Gerado em</div><div class="val" style="font-size:15px;">${meta.geradoEm ? fmtDate(meta.geradoEm.slice(0, 10))+' '+meta.geradoEm.slice(11, 16)+' UTC' : '—'}</div></div></div>
     <div class="o154-chips">${chips}</div>
     ${avisos ? `<details class="o154-av" ${(meta.avisos || []).length <= 3 ? 'open' : ''}><summary>${(meta.avisos || []).length} aviso(s) da geração</summary><ul>${avisos}</ul></details>` : ''}
@@ -3621,12 +3780,13 @@ function renderOrc154Panel(){
       ${sel('fa', 'Conta Contábil', contas.map(x=>[x, x]), g.conta, 'orc154FiltroConta')}
       ${sel('fo', 'Origem', origens.map(([k, rot])=>[k, rot]), g.origem, 'orc154FiltroOrigem')}
     </div>
+    ${barra}
     ${pend}
-    <div class="o154-scroll"><table class="o154-tb"><thead><tr><th class="o154-s1">Conta Contábil</th><th class="o154-s2">Centro de Custo</th>${head}<th style="text-align:right;">Total ${ano}</th><th>Linha</th></tr></thead>
-    <tbody>${vis.map(orc154LinhaHtml).join('') || '<tr><td colspan="16" class="empty">Nenhuma linha neste filtro.</td></tr>'}</tbody>
-    <tfoot><tr><td class="o154-s1"><strong>Total do filtro (${rows.length.toLocaleString('pt-BR')} linhas)</strong></td><td class="o154-s2"></td>${tot.map((v, i)=>`<td class="num" id="o154f${i + 1}">${BRL(v)}</td>`).join('')}<td class="num" id="o154ft"><strong>${BRL(tot.reduce((a, b)=>a + b, 0))}</strong></td><td></td></tr></tfoot></table></div>
-    <div class="row-flex no-print" style="margin-top:10px;"><span class="hint">Página ${g.pag + 1} de ${paginas} · ${ORC154_PAG} linhas por página</span><div style="display:flex;gap:8px;"><button class="btn small secondary" ${g.pag <= 0 ? 'disabled' : ''} onclick="orc154Pag(-1)">← anterior</button><button class="btn small secondary" ${g.pag >= paginas - 1 ? 'disabled' : ''} onclick="orc154Pag(1)">próxima →</button></div></div>
-    <div class="o154-leg no-print"><b>Legenda:</b> ${origens.map(([k, rot])=>`<span class="o154-chip o154-${k}">${rot}</span>`).join(' ')}</div>
+    <div class="o154-scroll"><table class="o154-tb" id="o154Tb">${colgroup}<thead><tr><th class="o154-s1">Conta Contábil</th><th class="o154-s2">Centro de Custo</th>${head}<th class="o154-tot">Total ${ano}</th><th class="o154-ac">Ações</th></tr></thead>
+    <tbody>${corpo}</tbody>
+    <tfoot><tr><td class="o154-s1"><strong>Total do filtro</strong> <span class="o154-n">(${rows.length.toLocaleString('pt-BR')} linhas)</span></td><td class="o154-s2"></td>${tot.map((v, i)=>`<td id="o154f${i + 1}">${orc154Fmt(v)}</td>`).join('')}<td class="o154-tot" id="o154ft">${BRL(tot.reduce((a, b)=>a + b, 0))}</td><td class="o154-ac"></td></tr></tfoot></table></div>
+    <div class="row-flex no-print" style="margin-top:10px;"><span class="hint">Página ${g.pag + 1} de ${paginas} · ${ORC154_PAG} ${g2.visao === 'grupo' ? 'itens (grupos + linhas)' : 'linhas'} por página</span><div style="display:flex;gap:8px;"><button class="btn small secondary" ${g.pag <= 0 ? 'disabled' : ''} onclick="orc154Pag(-1)">← anterior</button><button class="btn small secondary" ${g.pag >= paginas - 1 ? 'disabled' : ''} onclick="orc154Pag(1)">próxima →</button></div></div>
+    <div class="o154-leg no-print"><b>Legenda do selo da linha:</b> ${origens.map(([k, rot])=>`<span class="o154-chip o154-${k}">${rot}</span>`).join(' ')} <span class="hint" style="margin-left:6px;">“+” = origens mistas na linha · ! = sem contrato ativo · borda dourada na célula = editado manualmente</span></div>
     <div class="grid-3 no-print" style="margin-top:14px;align-items:end;"><div class="field"><label>Nova linha · conta contábil</label><select onchange="orc154NovaForm('novaConta',this.value)"><option value="">Selecione…</option>${addConta}</select></div><div class="field"><label>Nova linha · centro de custo</label><select onchange="orc154NovaForm('novoCentro',this.value)">${addCentro}</select></div><div class="field"><button class="btn secondary" onclick="orc154AddLinha()">+ adicionar linha na grade</button></div></div>
   </div>`;
   return form + grade;

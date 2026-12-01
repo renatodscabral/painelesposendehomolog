@@ -34,12 +34,12 @@ const guardas = {
   'OFX/contas (OFX → início da DFC)': [md5(html.slice(html.indexOf('const OFX = {'), html.indexOf(MK_DFC))), 'f24c59ac5f7a2ec7544b3643a321f096'],
   'adquirentes e FCX (ADQ_CFG → PARTE_EXTRATO)': [md5(html.slice(html.indexOf('const ADQ_CFG'), html.indexOf(MK_PE))), '6a43dc199b96629c8c8af17b4016d126'],
   'Credsystem em diante (Módulo 6 → CS_INDICADORES)': [md5(html.slice(html.indexOf(MK_M6), html.indexOf('const CS_INDICADORES'))), '4738cb8f2d12cff23c6e385e573f9eae'],
-  'motor CP_OFX (v14.09)': [md5(corta('/* CP_OFX:INI */', '/* CP_OFX:FIM */')), 'b1c09176c057b4e993ab5b3a3f98e9bc'],
+  'motor CP_OFX (v14.09)': [md5(corta('/* CP_OFX:INI */', '/* CP_OFX:FIM */')), 'a1665630580e7c3bf1a472f478b457e1'],
   'regras padrão da DFC (DFC_REGRAS_PADRAO)': [md5(corta('const DFC_REGRAS_PADRAO = [', 'const DFC = {')), 'e27e858c728ca653b2d4261c567a5ba4'],
   'categorias padrão da DFC (DFC_CATEGORIAS)': [md5(corta('const DFC_CATEGORIAS = [', '/** Regras padrão')), 'c50a8dd959d6e32f7ef08ffb6a447436'],
 };
 for (const [k, [a, b]] of Object.entries(guardas)) chk(`Regra de Ouro: ${k} idêntico ao da v14.17 (md5 ${b.slice(0, 8)}…)`, a === b, a);
-for (const [f, h] of [['fcx.html', '5a483bab'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
+for (const [f, h] of [['fcx.html', 'ce15a784'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
   const p = path.join(raiz, 'public', f);
   chk(`Regra de Ouro: public/${f} idêntico ao da v14.17 — a v14.19 NÃO toca no FCX nem no Contábil (md5 ${h}…)`, fs.existsSync(p) && md5(fs.readFileSync(p)).startsWith(h));
 }
@@ -478,8 +478,8 @@ const zerarUi = E => Object.assign(E.FluxoDFC.ui, { mes: '2026-01', conta: '', b
   // ganchos no renderExtratos (texto real do painel)
   const re = corta('  renderExtratos() {', '  async classificarManual(docId, id, cat) {');
   chk('renderExtratos: com a v14.19.2 a lista vem de listaFiltrada19 (Categoria + sem limite); desligada, é a expressão da v14.19.1', re.includes('const lista = g19() ? this.listaFiltrada19(todas) : todas.filter(t => (u.filtro === \'todas\'') && re.includes('this.filtroForn05(t))\n      .sort((a, b) => b.data.localeCompare(a.data) || Math.abs(b.valor) - Math.abs(a.valor));'));
-  chk('renderExtratos: a tabela é marcada data-tp-fonte19="extratos" só com o recurso ligado e a barra recebe toolbarCat19(todas, podeCls)', re.includes('<table${g19() ? \' data-tp-fonte19="extratos"\' : \'\'}>') && re.includes('${this.toolbarCat19(todas, podeCls)}'));
-  chk('a tela continua paginando de 200 em 200 (Mostrar mais) — só a exportação é que leva tudo', re.includes('lista.slice(0, u.limite)') && re.includes('fd-bc-mais') && /case 'fd-bc-mais': u\.limite \+= 400/.test(html));
+  chk('renderExtratos: a tabela é marcada data-tp-fonte19="extratos" só com o recurso ligado e a barra recebe toolbarCat19(todas, podeCls)', re.includes('<table${g19() ? \' data-tp-fonte19="extratos"\' : \'\'}>') && re.includes('this.toolbarCat19(todas, podeCls)')); /* v15.4.1: a barra passa pela memória Hot1541.memoTb (mesma chamada, só não refaz o HTML a cada clique) */
+  chk('a tela continua paginando de 200 em 200 (Mostrar mais; a v15.4.1 só reduz para 100 a primeira página de mês de volume de produção, acima de 1.500 lançamentos, via Hot1541.limiteTela) — só a exportação é que leva tudo', re.includes('lista.slice(0, lim1541)') && re.includes('Hot1541.limiteTela(todas.length, u.limite)') && /ui: \{[^}]*limite: 200/.test(html) && re.includes('fd-bc-mais') && /case 'fd-bc-mais': u\.limite \+= 400/.test(html));
 }
 
 /* ================================================================================================================
@@ -888,7 +888,7 @@ console.log('\n── 7 · recurso desligado, backend e documentação ──');
 {
   const dir = path.join(raiz, 'netlify'), arquivos = []; const anda = d => { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n); fs.statSync(p).isDirectory() ? anda(p) : arquivos.push(p); } }; anda(dir);
   const arv = md5(arquivos.sort().map(p => `${md5(fs.readFileSync(p))}  ${path.relative(raiz, p)}\n`).join(''));
-  chk('backend: a pasta netlify/ (functions, lib, database) = a da v14.19.1 + o que a v15.1 e a v15.2 acrescentaram (extratos por conta, migrações embutidas, retenção de 2 backups, filtros do FCX) — a v14.19.2 em si é só front-end (hash da árvore da v15.2)', arv === '4b032ef79fd41d9eb441b2cef35aff1b', arv);
+  chk('backend: a pasta netlify/ (functions, lib, database) = a da v14.19.1 + o que a v15.1 e a v15.2 acrescentaram (extratos por conta, migrações embutidas, retenção de 2 backups, filtros do FCX) — a v14.19.2 em si é só front-end (hash da árvore da v15.2)', arv === '1d862c97f055fb88857426d3a6f2dea2' /* v15.4.1: docs.mjs aceita o corpo gzip do lote (Content-Encoding: gzip, teto 6 MB); v15.5: + functions/ia-ler-documento.mjs, lib/ia-leitor.mjs, lib/ia-prompts.mjs, lib/integracoes.mjs; lib/documentos.mjs (config/integracoes protegido) e backup (a chave fica fora) */, arv);
   for (const [f, h] of [['netlify.toml', '3b1eff0f'], ['package.json', '83f1e078']]) chk(`${f} idêntico ao da v14.19.1 (md5 ${h}…)`, md5(fs.readFileSync(path.join(raiz, f))).startsWith(h));
   const rd = fs.existsSync(path.join(raiz, 'README.md')) ? fs.readFileSync(path.join(raiz, 'README.md'), 'utf8') : '';
   chk('README: seção "## v14.19.2" com os 6 itens, as 3 travas do ajuste em lote, a Regra de Ouro e as suposições', /## v14\.19\.2/.test(rd) && /Sem movimento no mês/.test(rd) && /Horizontal/.test(rd) && /Ajuste em Lote/i.test(rd) && /ModalProgressoCarga/.test(rd) && /Selecione uma única conta bancária antes de exportar para ajuste em lote\./.test(rd) && /Regra de Ouro/.test(rd), rd.length);

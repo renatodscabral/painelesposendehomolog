@@ -52,7 +52,7 @@ const bancoInicial = { 'esp2:config': JSON.stringify(CONFIG), 'esp2:saidas': JSO
   };
   let { ctx, page } = await abre(bancoInicial);
   const ev = (fn, arg) => page.evaluate(fn, arg);
-  const cel = (rowKey, m) => ev(([k, m]) => { const tr = [...document.querySelectorAll('tr[data-rk]')].find(t => t.dataset.rk === k); if (!tr) return null; const td = tr.querySelectorAll('td.o154-c')[m - 1]; return { v: td.querySelector('input').value, cls: td.className, t: td.querySelector('.o154-t').textContent, tip: td.querySelector('input').title }; }, [rowKey, m]);
+  const cel = (rowKey, m) => ev(([k, m]) => { const tr = [...document.querySelectorAll('tr[data-rk]')].find(t => t.dataset.rk === k); if (!tr) return null; const td = tr.querySelectorAll('td.o154-c')[m - 1]; return { v: (Number(td.querySelector('input').dataset.v) ? td.querySelector('input').dataset.v : ''), disp: td.querySelector('input').value, cls: td.className, tip: td.title }; }, [rowKey, m]);
   const serie = async rowKey => { const out = []; for (let m = 1; m <= 12; m++) { const c = await cel(rowKey, m); out.push(c ? Number(c.v || 0) : null); } return out; };
   const linhaTxt = rowKey => ev(k => { const tr = [...document.querySelectorAll('tr[data-rk]')].find(t => t.dataset.rk === k); return tr ? tr.innerText : null; }, rowKey);
   const sel = (fn, valor) => page.selectOption(`select[onchange="${fn}(this.value)"]`, valor);
@@ -72,7 +72,7 @@ const bancoInicial = { 'esp2:config': JSON.stringify(CONFIG), 'esp2:saidas': JSO
   chk('2 · (b) Obras (R$ 90.000 em 2026): histórico ignorado, R$ 0,00 nos 12 meses, campo livre ("Obras" na linha, célula com origem [Regra automática])', igual(await serie(RK_O), Array(12).fill(0)) && /Obras/.test(await linhaTxt(RK_O)) && (await cel(RK_O, 1)).cls.includes('o154-regra'));
   chk('2 · (c) Acordo de Aluguel: nada vem de 2026; só o lançamento de 2027 do FCX (Mar = 4.500 previsto + 500 efetivo = 5.000), célula marcada [Compromisso Futuro FCX]', igual(await serie(RK_A), [0, 0, 5000, 0, 0, 0, 0, 0, 0, 0, 0, 0]) && (await cel(RK_A, 3)).cls.includes('o154-fcx') && /Compromisso Futuro FCX/.test((await cel(RK_A, 3)).tip));
   chk('2 · (d) aluguel do shopping (loja 005) via Contratos de Locação: R$ 12.000 até Fev e R$ 12.600 (IPCA 5%) a partir de Mar/2027 (mês da data-base), célula [Contrato + Reajuste]', igual(await serie(RK_S), [12000, 12000, ...Array(10).fill(12600)]) && (await cel(RK_S, 4)).cls.includes('o154-contrato'));
-  chk('2 · (d) loja 097 sem contrato ativo: último aluguel pago em 2026 (R$ 7.000) nos 12 meses e o selo visual "sem contrato ativo" na linha', igual(await serie(RK_R), Array(12).fill(7000)) && /sem contrato ativo/.test(await linhaTxt(RK_R)));
+  chk('2 · (d) loja 097 sem contrato ativo: último aluguel pago em 2026 (R$ 7.000) nos 12 meses e o aviso "!" (sem contrato ativo) na linha, com a explicação no tooltip', igual(await serie(RK_R), Array(12).fill(7000)) && await ev(k => { const tr = [...document.querySelectorAll('tr[data-rk]')].find(t => t.dataset.rk === k); const sc = tr && tr.querySelector('.o154-sc'); return !!sc && /Sem contrato/.test(sc.title) && /sem contrato ativo/.test(tr.querySelector('td.o154-s1').title); }, RK_R));
   chk('2 · a célula de projeção da base mostra [Base 2026] e a legenda traz os quatro indicadores pedidos', (await cel(RK_N, 6)).cls.includes('o154-base2026') && await ev(() => { const t = document.getElementById('orc154Grade').innerText; return ['[Base 2026]', '[Contrato + Reajuste]', '[Compromisso Futuro FCX]', '[Editado Manualmente]'].every(x => t.includes(x)); }));
   chk('2 · o Repasse à Credsystem (R$ 500.000) não vira linha de orçamento', await ev(r => ![...document.querySelectorAll('tr[data-rk]')].some(t => t.dataset.rk.startsWith(r)) && !Object.values(state.orcamento).some(mes => Object.keys(mes).some(k => k.startsWith(r))), REP));
   chk('2 · a mensagem do botão informa linhas e total orçado; o resumo e os chips por origem aparecem', await ev(() => /Projeção 2027 gerada e gravada: \d+ linhas · orçado R\$/.test(document.getElementById('orc154Panel').innerText) && ['o154sO_base2026', 'o154sO_contrato', 'o154sO_fcx', 'o154sO_regra'].every(id => !!document.getElementById(id))));
@@ -85,9 +85,9 @@ const bancoInicial = { 'esp2:config': JSON.stringify(CONFIG), 'esp2:saidas': JSO
   const vivoV = (mes, key) => ev(([mes, key]) => { const e = state.orcamento[mes] && state.orcamento[mes][key]; return e && e.p154 ? e.p154.v : null; }, [mes, key]);
   const c4 = await cel(RK_N, 4);
   chk('3 · edição direta: digitar R$ 1.111 em Abr/2027 grava a célula, marca [Editado Manualmente] (travada) e atualiza o total da linha e o total do filtro na hora', c4.v === '1111' && c4.cls.includes('o154-manual') && /Editado Manualmente/.test(c4.tip) && /Editado Manualmente|sugerido pelo motor: R\$ ?910/.test(c4.tip) && (await vivoV('2027-04', RK_N)) === 1111);
-  await page.fill(`tr[data-rk=${JSON.stringify(RK_F)}] .o154-pct`, '10'); await page.click(`tr[data-rk=${JSON.stringify(RK_F)}] button:has-text("Aplicar")`); await sleep(100);
+  await page.click(`tr[data-rk=${JSON.stringify(RK_F)}] button[aria-label="Ajustar percentual da linha"]`); await page.fill('#o154PopIn', '10'); await page.click('#o154Pop button:has-text("Aplicar")'); await sleep(100);
   chk('3 · % rápido por linha: +10% na linha de Marketing × CEO → R$ 11.550 nos 12 meses, todos travados', igual(await serie(RK_F), Array(12).fill(11550)) && (await cel(RK_F, 7)).cls.includes('o154-manual'));
-  await page.click(`tr[data-rk=${JSON.stringify(RK_F)}] button:has-text("Resetar linha")`); await sleep(100);
+  await page.click(`tr[data-rk=${JSON.stringify(RK_F)}] button[aria-label="Resetar linha"]`); await sleep(100);
   chk('3 · "Resetar linha" destrava e devolve ao sugerido: Marketing × CEO volta a R$ 10.500 nos 12 meses, origem [Base 2026]', igual(await serie(RK_F), Array(12).fill(10500)) && (await cel(RK_F, 7)).cls.includes('o154-base2026'));
   await page.fill(inpN(4), '0'); await page.locator(inpN(4)).blur(); await sleep(60);
   chk('3 · digitar 0 numa célula é permitido (vale R$ 0,00, travada)', ['', '0'].includes((await cel(RK_N, 4)).v) && (await vivoV('2027-04', RK_N)) === 0 && (await cel(RK_N, 4)).cls.includes('o154-manual'));
@@ -109,7 +109,7 @@ const bancoInicial = { 'esp2:config': JSON.stringify(CONFIG), 'esp2:saidas': JSO
   chk('4 · filtro por Origem "[Editado Manualmente]" → só a linha com a célula editada (Material × 097)', await linhasVis() === 1 && await ev(k => document.querySelector('tr[data-rk]').dataset.rk === k, RK_N));
   await sel('orc154FiltroOrigem', ''); await sel('orc154FiltroCentro', C97); await sleep(120);
   const antesMar = { n: await cel(RK_N, 3), r: await cel(RK_R, 3) };
-  await page.fill('#o154pc3', '-50'); await page.click('button[onclick="orc154PctColuna(3)"]'); await sleep(120);
+  await page.click('th.o154-mh button[aria-label="Ajustar percentual da coluna Mar/27"]'); await page.fill('#o154PopIn', '-50'); await page.click('#o154Pop button:has-text("Aplicar")'); await sleep(120);
   chk('4 · % por coluna pede confirmação ("Aplicar −50% em Mar/2027 nas 3 linhas do filtro") e nada muda até confirmar', await ev(() => /-50%.*Mar\/2027.*3/s.test(document.querySelector('.o154-pend').innerText)) && (await cel(RK_N, 3)).v === antesMar.n.v);
   await page.click('button[onclick="orc154ConfirmarColuna()"]'); await sleep(150);
   chk('4 · confirmado: −50% em Mar/2027 só nas linhas do filtro (Material 910 → 455; Aluguel 7.000 → 3.500); a linha do shopping (fora do filtro) não muda', (await cel(RK_N, 3)).v === '455' && (await cel(RK_R, 3)).v === '3500' && (await cel(RK_N, 3)).cls.includes('o154-manual'));
@@ -161,7 +161,7 @@ const bancoInicial = { 'esp2:config': JSON.stringify(CONFIG), 'esp2:saidas': JSO
   ({ ctx, page } = await abre(snap));
   const ev2 = (fn, arg) => page.evaluate(fn, arg);
   await ev2(() => goto('manage', 'orcamento')); await sleep(250);
-  const cel2 = (rowKey, m) => ev2(([k, m]) => { const tr = [...document.querySelectorAll('tr[data-rk]')].find(t => t.dataset.rk === k); if (!tr) return null; const td = tr.querySelectorAll('td.o154-c')[m - 1]; return { v: td.querySelector('input').value, cls: td.className }; }, [rowKey, m]);
+  const cel2 = (rowKey, m) => ev2(([k, m]) => { const tr = [...document.querySelectorAll('tr[data-rk]')].find(t => t.dataset.rk === k); if (!tr) return null; const td = tr.querySelectorAll('td.o154-c')[m - 1]; return { v: (Number(td.querySelector('input').dataset.v) ? td.querySelector('input').dataset.v : ''), cls: td.className }; }, [rowKey, m]);
   chk('8 · recarregando a tela com o banco gravado: a grade volta ativa, a edição manual (Abr 1.111) segue travada, a projeção e o Acordo de Mar seguem lá', await ev2(() => !!document.getElementById('orc154Grade')) && (await cel2(RK_N, 4)).v === '1111' && (await cel2(RK_N, 4)).cls.includes('o154-manual') && (await cel2(RK_N, 1)).v === '1260' && (await cel2(RK_A, 3)).v === '5000');
   chk('8 · e o motor continua vivo depois da recarga: novo lançamento futuro em Saídas atualiza a célula (Ago/2027 de Marketing × CEO = 9.999)', await ev2(([a, b]) => FCXAPI.sincronizarSaidas([{ id: 'fut-9', date: '2027-08-20', conta: a, centro: b, valor: 9999, tipo: 'efetivo' }]), [CT_F, CCEO]) === 1 && (await (async () => { await sleep(200); return (await cel2(RK_F, 8)).v === '9999'; })()));
   await page.screenshot({ path: process.env.PRINT_E2E || '/tmp/e2e154_grade.png' });

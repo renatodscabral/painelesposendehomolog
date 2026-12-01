@@ -16,7 +16,7 @@
 import { db } from './db.mjs';
 import { ErroHttp } from './http.mjs';
 import { ambienteAtual } from './ambiente.mjs';
-import { RAIZES_FORA as FORA_ESCOPO, TABELAS, NOMES_TABELAS, resumir } from './backup-escopo-1413.mjs';
+import { RAIZES_FORA as FORA_ESCOPO, DOCS_FORA, TABELAS, NOMES_TABELAS, resumir } from './backup-escopo-1413.mjs';
 
 export const VERSAO_PAINEL = 'v14.13';
 export const FORMATO = 2;                               // v14.13: + tabelas de configuração (notificações, empresas, de-para), destaques e contagens; o formato 1 (só documentos) continua restaurável
@@ -36,7 +36,8 @@ export const MAX_MANUAIS_DIA = 20;                      // contra rajadas que em
 export const INTERVALO_MANUAL_S = 20;
 const CHAVE_TRAVA = 'painel_backup_nuvem';
 const FORA_SQL = RAIZES_FORA.map(r => `'${r}'`).join(', '); // constantes do código: nunca vem texto do usuário para dentro do SQL
-const noEscopo = a => `split_part(${a}.colecao, '/', 1) NOT IN (${FORA_SQL})`;
+const DOCS_FORA_SQL = DOCS_FORA.map(r => `'${r}'`).join(', ');
+const noEscopo = a => `split_part(${a}.colecao, '/', 1) NOT IN (${FORA_SQL}) AND ${a}.caminho NOT IN (${DOCS_FORA_SQL})`; /* v15.5: + segredos (config/integracoes) */
 const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '').trim();
 
 /** Quantos pontos o banco guarda (padrão 60; mínimo 30 = o que a tela lista; máximo 365). Variável opcional BACKUP_NUVEM_RETENCAO.
