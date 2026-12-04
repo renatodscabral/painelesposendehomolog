@@ -1512,6 +1512,15 @@ table.oc-tab td.acts .btn{margin:2px 0;}
 @media (max-width:460px){.pe-kpis{grid-template-columns:1fr;}}
 .pe-tab{font-size:12.5px;} .pe-tab th,.pe-tab td{padding-left:8px;padding-right:8px;} .pe-tab .pe-tl{min-width:130px;white-space:nowrap;} .pe-tab .pe-tl .cell-sub{white-space:nowrap;}
 .pe-tab th{white-space:normal;line-height:1.25;vertical-align:bottom;} .pe-tab td.pe-dest{font-weight:700;color:var(--ink);} .pe-tab .pe-sep{border-left:1px solid var(--line);}
+/* v15.6 · Ponto de Equilíbrio: tabelas virtuais (só as linhas visíveis existem no DOM; cabeçalho, 1ª coluna e Total fixos) */
+.pe-vwrap{position:relative;} .vt-bar{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin:0 0 6px;} .vt-bar .tp-ord{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-soft);} .vt-bar .tp-ord span{white-space:nowrap;} .vt-bar .tp-ord select{max-width:210px;padding:4px 8px;font-size:12.5px;} .vt-bar .tp-dir{min-width:34px;}
+.pe-vt{max-height:min(66vh,620px);overflow:auto;overscroll-behavior:contain;position:relative;} .pe-vt:focus-visible{outline:2px solid var(--pe);outline-offset:-2px;}
+.pe-vt table.pe-vtab{table-layout:fixed;border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;}
+.pe-vt thead th{position:sticky;top:0;z-index:3;background:var(--panel-2);} .pe-vt tfoot td{position:sticky;bottom:0;z-index:3;background:var(--panel-2);}
+.pe-vt tbody td{height:var(--vt-h,56px);box-sizing:border-box;padding-top:3px;padding-bottom:3px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;border-bottom:1px solid var(--line-soft);background:var(--panel);}
+.pe-vt tbody tr.pe-sel td{background:var(--pe-soft);} .pe-vt tbody tr.vt-sp td{padding:0;border:0;height:auto;background:transparent;}
+.pe-vt th.pe-tl,.pe-vt td.pe-tl{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--line);} .pe-vt thead th.pe-tl,.pe-vt tfoot td.pe-tl{z-index:4;}
+.pe-vt th.tp-th{cursor:pointer;} .pe-vt tfoot td{font-weight:700;border-top:2px solid var(--pe);}
 /* v13.52 · Ponto de Equilíbrio: chave de visão, seções (1 · Painel Global | 2 · Dados por loja) */
 .pe-visao{flex-basis:100%;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--panel-2);border:1px solid var(--line);border-radius:14px;}
 .pe-visao button{display:flex;align-items:center;gap:12px;border:0;background:transparent;color:var(--ink-soft);text-align:left;padding:10px 14px;border-radius:11px;cursor:pointer;font:inherit;transition:background .15s,color .15s;}
@@ -1552,6 +1561,8 @@ table.oc-tab td.acts .btn{margin:2px 0;}
 .pe-acoes-fat{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-left:4px solid var(--pe-2);}
 .pe-acoes-fat > div:first-child{display:flex;flex-direction:column;gap:2px;}
 .pe-acoes-bts{gap:8px;flex-wrap:wrap;}
+/* v15.6 · 13º aluguel de Shopping: etiqueta nas linhas afetadas */
+.pe-t13{font-weight:600;color:var(--warn,#9A6700);white-space:normal;}
 .pe-orig{font-weight:600;} .pe-orig-simulacao{color:var(--warn);} .pe-orig-importado,.pe-orig-painel{color:var(--accent);}
 .pe-kpis.pe-k7{grid-template-columns:repeat(4,minmax(0,1fr));}
 .pe-k7 .pe-kpi .v{font-size:20px;}
@@ -1954,11 +1965,14 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const clone = o => o == null ? o : JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/* v15.6 · desempenho: `Number#toLocaleString(locale, opções)` cria um Intl.NumberFormat a CADA chamada (~20–40 µs): uma tabela de 69 lojas × 18 colunas gastava ~60 ms só formatando.
+   Os formatadores agora são criados uma vez e reaproveitados; o resultado é idêntico (toLocaleString é definido como `new Intl.NumberFormat(...).format`). */
+const _nf = new Map(), nfPt = (chave, op) => { let f = _nf.get(chave); if (!f) _nf.set(chave, f = new Intl.NumberFormat('pt-BR', op)); return f; };
 const Fmt = {
-  brl: n => (n == null || n === '' || isNaN(n)) ? '—' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-  brl0: n => (n == null || n === '' || isNaN(n)) ? '—' : Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }),
-  num: (n, d = 0) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }),
-  pct: (n, d = 2) => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }) + '%',
+  brl: n => (n == null || n === '' || isNaN(n)) ? '—' : nfPt('brl', { style: 'currency', currency: 'BRL' }).format(Number(n)),
+  brl0: n => (n == null || n === '' || isNaN(n)) ? '—' : nfPt('brl0', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(Number(n)),
+  num: (n, d = 0) => (n == null || isNaN(n)) ? '—' : nfPt('n' + d, { minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n)),
+  pct: (n, d = 2) => (n == null || isNaN(n)) ? '—' : nfPt('n' + d, { minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n)) + '%',
   data: iso => { if (!iso) return '—'; const [y, m, d] = String(iso).slice(0, 10).split('-'); return d ? `${d}/${m}/${y}` : '—'; },
   dataHora: iso => { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); },
   horas: h => { if (h == null || isNaN(h)) return '—'; const s = h < 0 ? '−' : '+'; const a = Math.abs(h); const hh = Math.floor(a); const mm = Math.round((a - hh) * 60); return `${s}${hh}h${String(mm).padStart(2, '0')}`; },
@@ -4535,7 +4549,7 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.5',
+  BUILD: 'v15.6',
   codigo() { return this.maior(this.BUILD, this.atual()); },
   /** Versão efetiva de um banco: a Homologação roda tudo; Produção/Falco, a base + os recursos já liberados (config/recursos). */
   versaoDoc(doc, homolog = false) { return Object.entries(this.LISTA).filter(([k]) => homolog || doc?.[k]?.ativo).reduce((v, [, r]) => this.maior(v, r.versao), this.BASE); },
@@ -9591,13 +9605,15 @@ const MotorAluguel = {
       const pctLoja = loja ? part.mapa[loja.id] || 0 : 0;
       const vendas = manual != null && manual !== '' ? { valor: Number(manual), origem: 'manual' } : { valor: this.r2(meta * pctLoja / 100), origem: 'rateio', pct: pctLoja, estimada: loja ? part.estimadas.has(loja.id) : true };
       const minimo = Number(c.valor_atual) || 0, pct = Number(c.percentual_faturamento) || 0;
-      const variavel = this.r2(vendas.valor * pct / 100), final = this.r2(Math.max(minimo, variavel));
+      /* v15.6 · 13º aluguel de SHOPPING (visão de CAIXA): o aluguel de dezembro dobra e o 13º é pago em janeiro → janeiro carrega 1 aluguel-base (mínimo vigente) a mais */
+      const t13 = loja?.tipo === 'SHOPPING' && mes.slice(5) === '01' && minimo > 0 && (!c.data_inicio || c.data_inicio <= `${+mes.slice(0, 4) - 1}-12-31`) ? minimo : 0;
+      const variavel = this.r2(vendas.valor * pct / 100), final = this.r2(Math.max(minimo, variavel) + t13);
       // provisões de aluguel já lançadas no FCX para a loja no mês (fora a linha do motor)
       const doCentro = saidasMes.filter(s => (s.centro || '').split('–')[0].trim() === cc.codigo && Object.values(ALUGUEL_CONTAS).includes((s.conta || '').split('–')[0].trim()));
       const motor = doCentro.find(s => String(s.id).startsWith(MOTOR_ALG_PREFIXO)) || null, outras = doCentro.filter(s => s !== motor);
       const provisionado = this.r2(outras.reduce((a, s) => a + (Number(s.valor) || 0), 0));
       const complemento = this.r2(final - provisionado);
-      return { contrato: c, cc, loja, vendas, minimo, pct, variavel, final, acima: pct > 0 && variavel > minimo,
+      return { contrato: c, cc, loja, vendas, minimo, pct, variavel, final, t13, acima: pct > 0 && variavel > minimo,
         fcx: { provisionado, linhas: outras, motor, complemento: complemento > 0.009 ? complemento : 0, sobra: complemento < -0.009 ? -complemento : 0 } };
     }).filter(Boolean).sort((a, b) => (a.cc.nome || '').localeCompare(b.cc.nome || '', 'pt-BR', { numeric: true }));
     const t = k => this.r2(linhas.reduce((a, l) => a + l[k], 0));
@@ -9615,7 +9631,7 @@ const MotorAluguel = {
       let data = l.fcx.motor?.date || l.fcx.linhas.map(s => s.date).sort()[0] || `${r.mes}-05`;
       if (!l.fcx.motor && r.mes === hoje.slice(0, 7) && data < hoje) data = hoje; // provisão nova não nasce vencida
       upserts.push({ id, date: data, conta, centro: this.centroFCX(l.cc, api), tipo: 'previsto', valor: l.fcx.complemento, fornecedor: l.contrato.locador,
-        obs: `Motor de Aluguel (Painel): final ${Fmt.brl(l.final)} = maior entre mínimo ${Fmt.brl(l.minimo)} e ${Fmt.pct(l.pct)} × vendas ${Fmt.brl(l.vendas.valor)}${temOutras ? ` · complemento sobre ${Fmt.brl(l.fcx.provisionado)} já lançados` : ''}` });
+        obs: `Motor de Aluguel (Painel): final ${Fmt.brl(l.final)} = maior entre mínimo ${Fmt.brl(l.minimo)} e ${Fmt.pct(l.pct)} × vendas ${Fmt.brl(l.vendas.valor)}${l.t13 ? ` + 13º Aluguel (Shopping) ${Fmt.brl(l.t13)} (dez pago em janeiro)` : ''}${temOutras ? ` · complemento sobre ${Fmt.brl(l.fcx.provisionado)} já lançados` : ''}` });
     }
     // linhas do motor de contratos que deixaram de existir/ficar ativos
     api.saidas().filter(s => s.date?.startsWith(r.mes) && String(s.id).startsWith(MOTOR_ALG_PREFIXO) && !desejados.has(s.id)).forEach(s => remover.push(s.id));
@@ -9694,7 +9710,7 @@ const ProjecaoOcupacao = {
         <div class="cell-sub">${v.origem === 'manual' ? 'informado para o mês' : !l.loja ? 'loja não encontrada no cadastro' : !l.loja.ativa ? 'loja inativa no cadastro: informe as vendas' : `${Fmt.pct(v.pct || 0, 2)} da meta${v.estimada ? ' (estimada)' : ''}`}</div></td>
       <td class="num">${Fmt.brl(l.minimo)}</td><td class="num">${l.pct ? Fmt.pct(l.pct, 2) : '<span class="hint">só fixo</span>'}</td>
       <td class="num">${l.pct ? `<b style="color:var(${l.acima ? '--warn' : '--ink-soft'})">${Fmt.brl(l.variavel)}</b>` : '<span class="hint">—</span>'}${l.acima ? `<div class="cell-sub" style="color:var(--warn)">+${Fmt.brl(l.variavel - l.minimo)} sobre o mínimo</div>` : ''}</td>
-      <td class="num"><b>${Fmt.brl(l.final)}</b><div class="cell-sub">${l.acima ? '<span class="pill warn">percentual</span>' : 'mínimo'}</div></td>
+      <td class="num"><b>${Fmt.brl(l.final)}</b><div class="cell-sub">${l.acima ? '<span class="pill warn">percentual</span>' : 'mínimo'}</div>${l.t13 ? `<div class="cell-sub pe-t13" title="Inclui 13º Aluguel (Shopping): ${Fmt.brl(l.t13)} — o aluguel dobrado de dezembro é pago em janeiro (visão de caixa)">Inclui 13º Aluguel (Shopping)</div>` : ''}</td>
       <td>${fcx}</td></tr>`;
   },
   montar() {
@@ -14504,6 +14520,16 @@ const FCX = {
 
   /* ---------- API do motor do FCX (exposta pelo iframe) ---------- */
   api() { const w = $('#fcxFrame')?.contentWindow; try { return w && w.FCXAPI && w.FCXAPI.pronto() ? w.FCXAPI : null; } catch { return null; } },
+  /** v15.6 · garante o FCX (iframe) montado e pronto — mesmo sem abrir a tela — e devolve a API (ou null passado o limite). */
+  async garantirApi(ms = 30000) {
+    const t0 = Date.now(); let tentou = false;
+    while (Date.now() - t0 < ms) {
+      const a = this.api(); if (a && a.aplicarVendas156) return a;
+      if (!tentou && $('#fcxHost')) { tentou = true; try { await this.montar(); } catch { } }
+      await new Promise(r => setTimeout(r, 150));
+    }
+    return null;
+  },
   _pronto() { FCX.versao++; if ((App.rota === 'fcx' && this.ui.aba === 'dfc') || (App.rota === 'lojas' && Lojas.ui.visao === 'ocupacao')) App.agendarRender(); MotorAluguel.agendar('FCX carregado'); },
   aoMudar() {
     if (App.rota === 'fcx' && this.ui.aba === 'dfc') App.agendarRender();
@@ -20721,6 +20747,232 @@ const Solicitacoes = {
 window.Solicitacoes = Solicitacoes;
 
 /* =====================================================================
+   v15.6 · IMPORTADOR UNIFICADO DE VENDAS — MOTOR PURO (sem DOM, sem banco: recebe linhas já lidas e devolve dados)
+   ---------------------------------------------------------------------
+   Três formatos de planilha, detectados pelo cabeçalho (qualquer aba, até a linha 15):
+     • DIÁRIO  — FILIAL/Loja + DATA VENDA + VALOR [+ TIPO LOJA, + dia]   (ex.: "VendasPorOperação": 1 linha por loja e dia)
+     • METAS   — Empresa/Loja + META [+ MÊS] [+ REALIZADO]                (ex.: "Metas_12-26": competência inferida do nome do arquivo ou escolhida na tela)
+     • MENSAL  — Código da Loja + Faturamento Realizado [+ Mês]           (formato antigo do "Importar Vendas": segue no fluxo de rascunho de sempre)
+   O diário vira, SOMENTE em memória e só com totais, (a) loja × mês [Ponto de Equilíbrio, cadastro: TIPO LOJA e faturamento médio] e
+   (b) rede × dia [FCX: salesHistory.vendaRede] — as linhas diárias de cada loja são descartadas depois de somadas.
+   Valores trabalham em CENTAVOS inteiros (sem deriva de ponto flutuante) e saem em reais com 2 casas.
+   Dia da semana: 1 = domingo … 7 = sábado (WEEKDAY do Excel, igual à coluna "dia" do arquivo).
+   ===================================================================== */
+const Vendas156 = {
+  TIPOS: ['RUA', 'SHOPPING', 'HIPERMERCADO'],
+  DIAS: ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'],
+  MESES: ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'],
+  SIN: {
+    loja: ['filial', 'loja', 'codigodaloja', 'codigoloja', 'codloja', 'codigo', 'cod', 'empresa', 'nomedaloja', 'unidade'],
+    data: ['datavenda', 'data', 'dtvenda', 'datadavenda'],
+    valor: ['valor', 'faturamento', 'faturamentorealizado', 'vendas', 'vendasrealizadas', 'venda', 'realizado', 'valorvenda', 'valordavenda', 'vlrvenda', 'totalvenda'],
+    tipo: ['tipoloja', 'tipo', 'tipodaloja'],
+    meta: ['meta', 'metacomercial', 'metadevendas', 'metaorcada'],
+    mes: ['mes', 'competencia', 'mesano', 'periodo'],
+    dia: ['dia', 'diadasemana'],
+  },
+  p2: n => String(n).padStart(2, '0'),
+  norm: x => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''),
+  /** Número da planilha: número, "1.234,56", "R$ 1.234,56", "1,234.56", "(1.234,56)" ou "-5". Vazio/texto → null. */
+  num(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    let s = String(v).trim().replace(/R\$\s*/i, '').replace(/\s/g, ''); if (!s) return null;
+    let neg = false; if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+    if (s[0] === '-') { neg = !neg; s = s.slice(1); } else if (s[0] === '+') s = s.slice(1);
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+    else if (/^\d+,\d+$/.test(s)) s = s.replace(',', '.');
+    else if (!/^\d+(\.\d+)?$/.test(s)) return null;
+    const n = Number(s); return isFinite(n) ? (neg ? -n : n) : null;
+  },
+  cents(n) { return Math.round(n * 100 + (n >= 0 ? 1e-7 : -1e-7)); },
+  reais(c) { return Math.round(c) / 100; },
+  /** Data → 'AAAA-MM-DD' (Date do SheetJS, número de série do Excel, 'AAAA-MM-DD…' ou 'DD/MM/AAAA'); inválida → null. */
+  dataISO(v) {
+    const fim = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? `${y}-${this.p2(m)}-${this.p2(d)}` : null; };
+    if (v instanceof Date) { if (isNaN(v)) return null; const d = new Date(v.getTime() + 12 * 36e5); return fim(d.getFullYear(), d.getMonth() + 1, d.getDate()); } // +12 h: absorve os segundos de deriva do SheetJS
+    if (typeof v === 'number') { if (!(v > 20000 && v < 80000)) return null; const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5); return fim(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
+    const s = String(v ?? '').trim(); let m;
+    if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/))) return fim(+m[1], +m[2], +m[3]);
+    if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/))) return fim(+m[3], +m[2], +m[1]);
+    return null;
+  },
+  /** Dia da semana de 'AAAA-MM-DD': 1 = domingo … 7 = sábado. */
+  dow(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 1; },
+  diasNoMes(mk) { const [y, m] = mk.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); },
+  /** "05 - CAMARAGIBE" / "005 - CAMARAGIBE" / "5" / "0912" → { cod: dígitos sem zeros à esquerda, nome }; sem dígitos no início → null. */
+  lojaDe(txt) {
+    const s = String(txt ?? '').trim(); const m = s.match(/^0*(\d+)\s*(?:[-–—:.]\s*)?(.*)$/); if (!m) return null;
+    return { cod: String(Number(m[1])), nome: m[2].replace(/\s+/g, ' ').trim() };
+  },
+  tipoDe(txt) {
+    const t = this.norm(txt).toUpperCase(); if (!t) return '';
+    if (/^SHOP/.test(t) || /MALL/.test(t)) return 'SHOPPING';
+    if (/^HIPER/.test(t)) return 'HIPERMERCADO';
+    if (/^RUA/.test(t)) return 'RUA';
+    return '';
+  },
+
+  /* ---------------- detecção do formato ---------------- */
+  colunas(cab) { const col = {}; (cab || []).forEach((c, i) => { const n = this.norm(c); if (!n) return; for (const [k, lst] of Object.entries(this.SIN)) if (col[k] == null && lst.includes(n)) { col[k] = i; break; } }); return col; },
+  /** rows = matriz (header:1). → { tipo: 'diario' | 'meta' | 'mensal', iCab, col } ou null. */
+  detectar(rows) {
+    for (let i = 0; i < Math.min(15, (rows || []).length); i++) {
+      const col = this.colunas(rows[i]); if (col.loja == null) continue;
+      if (col.data != null && col.valor != null) return { tipo: 'diario', iCab: i, col };
+      if (col.meta != null && col.data == null) return { tipo: 'meta', iCab: i, col };
+      if (col.valor != null && col.data == null) return { tipo: 'mensal', iCab: i, col };
+    }
+    return null;
+  },
+  /** Competência pelo nome do arquivo: "Metas_12-26.xlsx" → '2026-12'; "metas 2026-12", "Meta 12/2026", "dez-26" também. */
+  competenciaDoNome(nome) {
+    const s = String(nome ?? '').replace(/\.[A-Za-z0-9]{2,4}$/, ''); let m;
+    if ((m = s.match(/(?:^|[^0-9])(20\d{2})[-_. \/](0?[1-9]|1[0-2])(?![0-9])/))) return `${m[1]}-${this.p2(+m[2])}`;
+    if ((m = s.match(/(?:^|[^0-9])(0?[1-9]|1[0-2])[-_. \/](20\d{2}|\d{2})(?![0-9])/))) return `${m[2].length === 2 ? '20' + m[2] : m[2]}-${this.p2(+m[1])}`;
+    const AB = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+    if ((m = this.norm(s).match(/(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*?(20\d{2}|\d{2})(?!\d)/))) return `${m[2].length === 2 ? '20' + m[2] : m[2]}-${this.p2(AB.indexOf(m[1]) + 1)}`;
+    return null;
+  },
+  /** Mês de uma célula ("2026-12", "12/2026", Date, série do Excel) → 'AAAA-MM' ou null. */
+  mesDe(v) {
+    if (v == null || v === '') return null;
+    const iso = typeof v === 'string' && /^\d{4}-\d{1,2}$/.test(v.trim()) ? v.trim() + '-01' : (typeof v === 'string' && /^\d{1,2}\/\d{4}$/.test(v.trim()) ? '01/' + v.trim() : v);
+    const d = this.dataISO(iso); return d ? d.slice(0, 7) : null;
+  },
+
+  /* ---------------- leitura: DIÁRIO ---------------- */
+  /** Soma por loja × mês e por data da rede. Linhas repetidas (loja + data) são SOMADAS (e avisadas): um arquivo "por operação" pode ter várias por dia. */
+  lerDiario(rows, det = this.detectar(rows)) {
+    if (!det || det.tipo !== 'diario') throw new Error('não encontrei o cabeçalho do arquivo diário (Filial + Data da Venda + Valor).');
+    const { col } = det, lojas = new Map(), redeC = {}, crit = [], cont = { invalidas: 0, negativas: 0, zeros: 0, repetidas: 0, semTipo: 0, tipoConflito: 0, vazias: 0 };
+    const vistos = new Set(); let lidas = 0, ok = 0, totalC = 0, de = null, ate = null;
+    const avisa = (nivel, linha, msg) => { if (crit.length < 400) crit.push({ nivel, linha, msg }); };
+    for (let i = det.iCab + 1; i < rows.length; i++) {
+      const r = rows[i] || [], linha = i + 1, bruto = r[col.valor], cell = r[col.loja];
+      if ((cell == null || cell === '') && (r[col.data] == null || r[col.data] === '') && (bruto == null || bruto === '')) { cont.vazias++; continue; }
+      lidas++;
+      const lj = this.lojaDe(cell), iso = this.dataISO(r[col.data]), n = this.num(bruto);
+      if (!lj) { cont.invalidas++; avisa('erro', linha, `loja sem código numérico (“${String(cell ?? '').slice(0, 40)}”)`); continue; }
+      if (!iso) { cont.invalidas++; avisa('erro', linha, `data inválida (“${String(r[col.data] ?? '').slice(0, 30)}”)`); continue; }
+      if (n == null) { cont.invalidas++; avisa('erro', linha, `valor inválido (“${String(bruto ?? '').slice(0, 30)}”)`); continue; }
+      const c = this.cents(n), mk = iso.slice(0, 7);
+      if (c < 0) { cont.negativas++; avisa('aviso', linha, `venda negativa (${this.fmt(n)}) na loja ${lj.cod} em ${this.br(iso)}: somada ao mês (devolução/estorno)`); }
+      else if (c === 0) { cont.zeros++; avisa('aviso', linha, `venda zerada na loja ${lj.cod} em ${this.br(iso)}`); }
+      const chv = lj.cod + '|' + iso; if (vistos.has(chv)) { cont.repetidas++; avisa('aviso', linha, `loja ${lj.cod} repetida em ${this.br(iso)}: valores somados`); } vistos.add(chv);
+      let L = lojas.get(lj.cod); if (!L) lojas.set(lj.cod, L = { cod: lj.cod, nome: lj.nome, tipos: {}, mesesC: {}, dias: new Set() });
+      if (lj.nome && !L.nome) L.nome = lj.nome;
+      const tp = col.tipo != null ? this.tipoDe(r[col.tipo]) : ''; if (tp) L.tipos[tp] = (L.tipos[tp] || 0) + 1; else cont.semTipo++;
+      L.mesesC[mk] = (L.mesesC[mk] || 0) + c; if (c > 0) L.dias.add(iso);
+      redeC[iso] = (redeC[iso] || 0) + c; totalC += c; ok++;
+      if (!de || iso < de) de = iso; if (!ate || iso > ate) ate = iso;
+    }
+    const out = [];
+    for (const L of [...lojas.values()].sort((a, b) => Number(a.cod) - Number(b.cod))) {
+      const ts = Object.entries(L.tipos).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), tipo = ts[0]?.[0] || '';
+      if (ts.length > 1) { cont.tipoConflito++; avisa('aviso', null, `loja ${L.cod}: mais de um TIPO LOJA no arquivo (${ts.map(([t, k]) => `${t} ${k}×`).join(', ')}); valeu o mais frequente (${tipo})`); }
+      const meses = {}; Object.keys(L.mesesC).sort().forEach(mk => { meses[mk] = this.reais(L.mesesC[mk]); });
+      out.push({ cod: L.cod, nome: L.nome, tipo, meses, total: this.reais(Object.values(L.mesesC).reduce((a, x) => a + x, 0)), dias: L.dias.size });
+    }
+    const rede = {}; Object.keys(redeC).sort().forEach(d => { rede[d] = this.reais(redeC[d]); });
+    const mesesTot = {}; out.forEach(L => Object.entries(L.meses).forEach(([mk, v]) => { mesesTot[mk] = (mesesTot[mk] || 0) + this.cents(v); })); Object.keys(mesesTot).forEach(mk => { mesesTot[mk] = this.reais(mesesTot[mk]); });
+    return { tipo: 'diario', lidas, processadas: ok, vazias: cont.vazias, contagens: cont, criticas: crit, lojas: out, rede, mesesTotais: mesesTot, dias: Object.keys(rede).length, de, ate, total: this.reais(totalC) };
+  },
+
+  /* ---------------- leitura: METAS ---------------- */
+  /** Meta por loja de um mês. A competência vem da coluna MÊS (por linha), senão de `o.competencia` (tela) ou do nome do arquivo. Célula META vazia = loja sem meta (listada, não gravada). */
+  lerMetas(rows, o = {}, det = this.detectar(rows)) {
+    if (!det || det.tipo !== 'meta') throw new Error('não encontrei o cabeçalho de metas (Empresa/Loja + META).');
+    const { col } = det, comp = o.competencia || this.competenciaDoNome(o.nomeArquivo) || null, crit = [], cont = { invalidas: 0, repetidas: 0, vazias: 0, semMes: 0 };
+    const avisa = (nivel, linha, msg) => { if (crit.length < 400) crit.push({ nivel, linha, msg }); };
+    const porMes = {}, vazios = [], realizados = {}, vistos = new Map(); let lidas = 0;
+    for (let i = det.iCab + 1; i < rows.length; i++) {
+      const r = rows[i] || [], linha = i + 1, cell = r[col.loja];
+      if ((cell == null || cell === '') && (r[col.meta] == null || r[col.meta] === '')) { cont.vazias++; continue; }
+      const lj = this.lojaDe(cell); if (!lj) { cont.vazias++; continue; } // totais e subtítulos ("TOTAL", "REGIONAL …") não têm código
+      lidas++;
+      const mk = col.mes != null && r[col.mes] != null && r[col.mes] !== '' ? this.mesDe(r[col.mes]) : comp;
+      if (!mk) { cont.semMes++; avisa('erro', linha, col.mes != null ? `mês inválido (“${String(r[col.mes]).slice(0, 20)}”)` : 'competência não informada (nem no nome do arquivo)'); continue; }
+      const bruto = r[col.meta], n = this.num(bruto);
+      if (col.valor != null) { const rv = this.num(r[col.valor]); if (rv != null && rv >= 0) (realizados[mk] ||= {})[lj.cod] = { cod: lj.cod, nome: lj.nome, valor: this.reais(this.cents(rv)), linha }; }
+      if (bruto == null || bruto === '') { vazios.push({ cod: lj.cod, nome: lj.nome, mes: mk, linha }); avisa('aviso', linha, `loja ${lj.cod} ${lj.nome} sem meta (célula vazia): não será gravada`); continue; }
+      if (n == null || n < 0) { cont.invalidas++; avisa('erro', linha, `meta inválida (“${String(bruto).slice(0, 30)}”) na loja ${lj.cod}`); continue; }
+      const chv = mk + '|' + lj.cod; if (vistos.has(chv)) { cont.repetidas++; avisa('aviso', linha, `loja ${lj.cod} repetida em ${mk}: vale a última linha`); const M = porMes[mk]; M.itens.splice(M.itens.findIndex(x => x.cod === lj.cod), 1); }
+      const it = { cod: lj.cod, nome: lj.nome, meta: this.reais(this.cents(n)), linha }; vistos.set(chv, it);
+      (porMes[mk] ||= { itens: [], total: 0 }).itens.push(it);
+    }
+    Object.values(porMes).forEach(M => { M.total = this.reais(M.itens.reduce((a, x) => a + this.cents(x.meta), 0)); });
+    const meses = Object.keys(porMes).sort();
+    return { tipo: 'meta', competencia: meses.length === 1 ? meses[0] : comp, meses, porMes, vazios, realizados, lidas, contagens: cont, criticas: crit, total: this.reais(meses.reduce((a, mk) => a + this.cents(porMes[mk].total), 0)), itens: meses.length === 1 ? porMes[meses[0]].itens : meses.flatMap(mk => porMes[mk].itens) };
+  },
+
+  /* ---------------- carga inicial embutida (mesmo formato de saída da leitura) ---------------- */
+  /** VENDAS156_CARGA: { lojas:[{c, n, t, m:[centavos Jan..Nov]}], rede:[[AAAA-MM-DD, centavos]], metas:{ mes, itens:[[cod, nome, centavos]], vazios:[cod] }, fonte } → { diario, metas }. */
+  desdeCarga(k) {
+    const ano = (k.metas?.mes || '2026-12').slice(0, 4), lojas = (k.lojas || []).map(l => { const meses = {}; (l.m || []).forEach((c, i) => { if (c) meses[`${ano}-${this.p2(i + 1)}`] = this.reais(c); }); return { cod: String(Number(l.c)), nome: l.n, tipo: l.t, meses, total: this.reais((l.m || []).reduce((a, x) => a + x, 0)), dias: 0 }; });
+    const rede = {}; (k.rede || []).forEach(([d, c]) => { rede[d] = this.reais(c); });
+    const de = Object.keys(rede).sort()[0] || null, ate = Object.keys(rede).sort().pop() || null, mesesTot = {};
+    lojas.forEach(L => Object.entries(L.meses).forEach(([mk, v]) => { mesesTot[mk] = (mesesTot[mk] || 0) + this.cents(v); })); Object.keys(mesesTot).forEach(mk => { mesesTot[mk] = this.reais(mesesTot[mk]); });
+    const mk = k.metas?.mes, itens = (k.metas?.itens || []).map(([c, n, v]) => ({ cod: String(Number(c)), nome: n, meta: this.reais(v), linha: null }));
+    return {
+      diario: { tipo: 'diario', lidas: k.fonte?.linhas || 0, processadas: k.fonte?.linhas || 0, vazias: 0, contagens: {}, criticas: [], lojas, rede, mesesTotais: mesesTot, dias: Object.keys(rede).length, de, ate, total: this.reais(lojas.reduce((a, L) => a + this.cents(L.total), 0)), carga: true },
+      metas: mk ? { tipo: 'meta', competencia: mk, meses: [mk], porMes: { [mk]: { itens, total: this.reais(itens.reduce((a, x) => a + this.cents(x.meta), 0)) } }, vazios: (k.metas.vazios || []).map(c => ({ cod: String(Number(c)), nome: '', mes: mk, linha: null })), realizados: {}, lidas: itens.length, contagens: {}, criticas: [], total: this.reais(itens.reduce((a, x) => a + this.cents(x.meta), 0)), itens, carga: true } : null,
+    };
+  },
+
+  /* ---------------- curva real por dia da semana e pesos diários ---------------- */
+  /** rede = { 'AAAA-MM-DD': R$ }. Peso do dia da semana = média das vendas daquele dia (só dias com venda > 0) ÷ soma das 7 médias. */
+  curvaSemanal(rede) {
+    const soma = Array(8).fill(0), n = Array(8).fill(0); let de = null, ate = null, dias = 0;
+    for (const [iso, v] of Object.entries(rede || {})) { const x = Number(v); if (!(x > 0)) continue; const d = this.dow(iso); soma[d] += this.cents(x); n[d]++; dias++; if (!de || iso < de) de = iso; if (!ate || iso > ate) ate = iso; }
+    const media = soma.map((s, i) => n[i] ? s / n[i] : 0), tot = media.slice(1).reduce((a, x) => a + x, 0);
+    if (!tot) return null;
+    return { pesos: media.slice(1).map(m => m / tot), medias: media.slice(1).map(m => this.reais(m)), dias: n.slice(1), base: { de, ate, dias }, fonte: 'vendaRede' };
+  },
+  /** Pesos de cada dia do mês ('AAAA-MM') pela curva: peso[dia] = curva[dia da semana] ÷ soma do mês. Seis casas; o resíduo fecha 100% exato no maior dia. */
+  pesosDoMes(mk, curva) {
+    const n = this.diasNoMes(mk), cru = []; let S = 0;
+    for (let d = 1; d <= n; d++) { const w = curva.pesos[this.dow(`${mk}-${this.p2(d)}`) - 1]; cru.push(w); S += w; }
+    const out = {}, arr = cru.map(w => Math.round(w / S * 1e6) / 1e6); let soma = arr.reduce((a, x) => a + x, 0);
+    const iMax = arr.indexOf(Math.max(...arr)); arr[iMax] = Math.round((arr[iMax] + (1 - soma)) * 1e6) / 1e6;
+    arr.forEach((w, i) => { out[i + 1] = w; }); return out;
+  },
+  /** Meses 'AAAA-MM' de `de` até `ate` (inclusive). */
+  meses(de, ate) { const out = []; let [y, m] = de.split('-').map(Number); const [y2, m2] = ate.split('-').map(Number); while (y < y2 || (y === y2 && m <= m2)) { out.push(`${y}-${this.p2(m)}`); if (++m > 12) { m = 1; y++; } } return out; },
+
+  /* ---------------- fechamento do ano e projeção do ano seguinte ---------------- */
+  /** 12 meses de uma loja: realizado do histórico ({ 'AAAA-MM': {valor}|número }) ou, sem realizado, a meta orçada ({ 'MM': R$ }). */
+  mesesAno(hist, metas, ano) {
+    return Array.from({ length: 12 }, (_, i) => {
+      const mm = this.p2(i + 1), h = hist?.[`${ano}-${mm}`], hv = Number(h && typeof h === 'object' ? h.valor : h), mv = Number(metas?.[mm]);
+      if (hv > 0) return { mm, v: hv, fonte: 'realizado' };
+      if (mv > 0) return { mm, v: mv, fonte: 'meta' };
+      return { mm, v: null, fonte: null };
+    });
+  },
+  fechamentoLoja(meses) {
+    let real = 0, meta = 0, nReal = 0, nMeta = 0;
+    meses.forEach(x => { if (x.fonte === 'realizado') { real += this.cents(x.v); nReal++; } else if (x.fonte === 'meta') { meta += this.cents(x.v); nMeta++; } });
+    return { real: this.reais(real), meta: this.reais(meta), total: this.reais(real + meta), nReal, nMeta };
+  },
+  /** Projeção do ano seguinte mês a mês: mesmo mês do ano fechado × (1 + pct/100); mês sem dado usa a média dos meses com dado × (1 + pct/100). */
+  projetar(meses, pct) {
+    const f = 1 + (Number(pct) || 0) / 100, com = meses.filter(x => x.v > 0), media = com.length ? com.reduce((a, x) => a + x.v, 0) / com.length : 0;
+    return meses.map(x => ({ mm: x.mm, v: this.reais(this.cents((x.v > 0 ? x.v : media) * f)), fonte: x.v > 0 ? 'proj156' : (media ? 'proj156-media' : null) })).map(x => x.v > 0 ? x : { mm: x.mm, v: null, fonte: null });
+  },
+
+  /* ---------------- casamento com o cadastro (para a prévia e a gravação) ---------------- */
+  /** lojas = cadastro [{id, codigo, nome, tipo, ativa}] ; oficial = CodLoja.oficial. */
+  casar(cod, lojas, oficial) { const c = oficial(cod); return c ? (lojas.find(l => oficial(l.codigo || l.id) === c) || null) : null; },
+  fmt: n => Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
+  br: iso => iso.split('-').reverse().join('/'),
+};
+/* ---- fim v15.6 · motor do importador de vendas ---- */
+/* v15.6 · CARGA INICIAL: o consolidado dos dois arquivos (vendas diárias 02/01–30/11/2026 e metas de dezembro). Só totais: lojas {c: código, n: nome, t: TIPO LOJA, m: centavos de jan a nov}, rede {data, centavos} e metas {centavos}. Aplicada só pelo botão "Carga inicial" (com prévia). */
+const VENDAS156_CARGA = {"v":1,"fonte":{"vendas":"VendasPorOperação.xlsx","linhas":18949,"metas":"Metas_12-26.xlsx","geradoEm":"2026-12-02"},"lojas":[{"c":"05","n":"CAMARAGIBE","t":"RUA","m":[80823401,71808220,78136376,79283362,114216805,116036221,96335575,109580856,91424893,98894407,109500449]},{"c":"06","n":"ABREU E LIMA","t":"RUA","m":[29692104,24057475,27369584,32188834,44838478,50747289,36738042,43358039,36441065,39028916,45232652]},{"c":"07","n":"CASA AMARELA","t":"RUA","m":[61177847,56159473,57206582,63349395,90065204,94403249,63125319,83840011,72060219,76988935,81487263]},{"c":"08","n":"SHOP BOA VISTA","t":"SHOPPING","m":[78739907,61581192,70936775,69037580,98789025,105731001,82001003,96958452,82715991,88339100,111144976]},{"c":"09","n":"MIX MATEUS - CASA FORTE","t":"HIPERMERCADO","m":[42680512,38849554,41461085,40632354,54496073,52377946,42771446,52298548,36811680,34444590,40991269]},{"c":"12","n":"SHOP RECIFE","t":"SHOPPING","m":[28543876,0,0,0,0,0,0,0,0,79029855,121771301]},{"c":"13","n":"PAULISTA","t":"RUA","m":[58031859,46643930,48312947,52382971,71177786,77738030,61054945,69294435,61363572,65765811,75275006]},{"c":"14","n":"SHOP TACARUNA I","t":"SHOPPING","m":[78760188,59400307,66446425,66297675,102090989,104762709,77023636,92544122,72908507,81821533,115762580]},{"c":"15","n":"SHOP GUARARAPES","t":"SHOPPING","m":[110146283,84042420,102497034,94391187,154474319,146993688,123363881,149091718,120630651,132504866,163265005]},{"c":"16","n":"MIX MATEUS - PEIXINHOS","t":"HIPERMERCADO","m":[28352615,24294154,26713022,27331447,41153326,42993519,30231030,35537005,30468157,33378076,31371344]},{"c":"17","n":"MIX MATEUS BOA VIAGEM","t":"HIPERMERCADO","m":[12275644,10607492,12783392,11599170,17431160,16904581,12699317,15179260,8803443,0,0]},{"c":"18","n":"SHOP PATTEO","t":"SHOPPING","m":[43292803,32557047,41909904,36065069,56044079,52872397,44435851,47851226,41732397,44592884,58659535]},{"c":"19","n":"PRAZERES","t":"RUA","m":[51250145,49047568,51627171,52383021,72342640,80810365,59594222,67036694,59495072,64381524,74891970]},{"c":"20","n":"RUA DA PALMA","t":"RUA","m":[57781025,43532201,47771774,50204294,65860796,80097563,60443606,62105094,56212763,60107098,79245446]},{"c":"21","n":"GOIANA","t":"RUA","m":[19190647,17550860,18084598,19279168,24491735,24427233,18572350,25274078,19136736,21659712,25524682]},{"c":"23","n":"NORTH SHOP CARUARU","t":"SHOPPING","m":[53722209,42515612,46565648,51505200,71393243,60650342,53169666,69143527,52031896,54264467,67961749]},{"c":"24","n":"CENTRO DUQUE DE CAXIAS","t":"RUA","m":[30657673,19137826,21245897,18991534,31490562,42250467,31199170,31807690,29963155,33926925,40889151]},{"c":"25","n":"CONDE DA BOA VISTA","t":"RUA","m":[14906987,10433204,9563091,5332170,0,0,0,0,0,0,0]},{"c":"26","n":"MACAIBA","t":"RUA","m":[17323922,14984658,15271777,13922307,24096559,22594502,20405389,24031112,20403684,22057066,23824957]},{"c":"27","n":"MANGABEIRA-RUA","t":"RUA","m":[18836999,14337453,15077646,16162161,23003508,27927509,18761596,22209926,18608341,20862317,20060298]},{"c":"28","n":"ES SPORTS MANAIRA","t":"SHOPPING","m":[23864190,17814045,21524586,22905794,27108115,17895510,19985420,28759251,16906267,20770913,27095585]},{"c":"29","n":"CARUARU CENTRO II","t":"RUA","m":[68382795,66203207,64579702,75123359,98945802,107883993,82243976,86464303,80748035,84810111,91042414]},{"c":"30","n":"PALMARES (PE)","t":"RUA","m":[26803474,24028544,24736595,26920236,32412389,32118561,27910862,28414932,29259037,28218579,28735421]},{"c":"31","n":"ES SPORTS RIOMAR","t":"SHOPPING","m":[25253393,18530133,26524682,25459976,30623401,22804406,23658160,23526915,19602943,23204800,26060532]},{"c":"32","n":"SHOP DIFUSORA","t":"SHOPPING","m":[52653252,45572904,55819998,53560356,75817204,73197980,56942330,72388927,57771042,60703536,65775125]},{"c":"33","n":"CENTRO NATAL","t":"RUA","m":[30268727,24748774,28407843,26722291,39224211,40602624,38480029,36807216,32238902,34041961,37643489]},{"c":"34","n":"MIX MATEUS-PETROLINA","t":"HIPERMERCADO","m":[0,0,0,28898,45560078,37650928,32544836,35548764,29986019,26853898,27954573]},{"c":"35","n":"SHOP MIDWAY MALL","t":"SHOPPING","m":[155083392,126411385,130207146,130909515,173433148,165053291,160267787,185392560,139809021,151272313,176420777]},{"c":"36","n":"NATAL SHOPPING","t":"SHOPPING","m":[49318221,38858911,41404562,42770256,55740346,51753908,50463123,56986047,44577567,47317924,54333560]},{"c":"37","n":"MIX MATEUS-JUAZEIRO","t":"HIPERMERCADO","m":[0,0,0,0,7861973,29842387,20691615,20954061,19418747,18591970,18075690]},{"c":"38","n":"BEBERIBE","t":"RUA","m":[51193608,49558105,51971472,52245047,83810900,87691806,58606726,74513803,65035215,65731385,69807950]},{"c":"39","n":"BEZERROS","t":"RUA","m":[0,0,0,0,26551031,21186342,16305326,16672735,12638881,14824518,15799925]},{"c":"40","n":"BIG AV RECIFE","t":"HIPERMERCADO","m":[36921051,37756300,40345640,40430137,60090588,56472868,39113656,55211271,44184766,44463482,47443108]},{"c":"41","n":"VITORIA STO ANTAO","t":"RUA","m":[36863354,28943194,29958337,29976376,43338251,54368176,35823299,37287437,36073569,41162292,42756466]},{"c":"42","n":"CABO STO AGOSTINHO","t":"RUA","m":[73319863,67425173,65518345,74415984,96734267,103886225,84261441,95679914,90523074,93059886,102002926]},{"c":"43","n":"CARUARU CENTRO I","t":"RUA","m":[53828456,37721524,38876011,43778109,59391191,62037847,45463618,50129756,38766684,48991124,55954259]},{"c":"44","n":"ES SPORTS NATAL SHOPPING","t":"SHOPPING","m":[0,0,0,0,0,0,16008143,35301612,36471263,32173288,36626839]},{"c":"45","n":"JABOATAO VELHO","t":"RUA","m":[68201605,55894430,61416663,65985930,95305109,105543523,79422929,92356443,81606376,83785258,88082737]},{"c":"46","n":"ES SPORTS SHOP BOA VISTA","t":"SHOPPING","m":[0,0,0,0,0,0,7068195,41676902,12953641,10651834,12275244]},{"c":"47","n":"ES SPORTS PATIO MACEIO","t":"SHOPPING","m":[0,0,0,0,0,0,0,0,11573211,18781925,18565535]},{"c":"48","n":"SHOP PATIO MACEIO","t":"SHOPPING","m":[0,0,0,0,0,0,0,0,44368801,51516092,49826233]},{"c":"49","n":"NORTH SHOP NATAL","t":"SHOPPING","m":[113238864,100335908,106013173,101304185,147936091,136003391,130552901,151652005,121556859,136662369,152198482]},{"c":"50","n":"SHOP MANAIRA","t":"SHOPPING","m":[60060733,42249462,46574724,45071363,59596005,54067664,27766828,26044960,52318372,60037272,66844327]},{"c":"51","n":"MACEIO CENTRO","t":"RUA","m":[0,0,0,0,0,0,0,0,0,0,69021028]},{"c":"53","n":"CARPINA","t":"RUA","m":[22190270,21017950,17759643,22160866,27987954,33667961,22804281,25086444,26253035,23528750,26942862]},{"c":"54","n":"SHOP COSTA DOURADA","t":"SHOPPING","m":[51125215,44174200,48242794,48195730,66151394,62405916,52313959,65919594,52955539,53745761,70389782]},{"c":"55","n":"LIMOEIRO","t":"RUA","m":[24696638,19489570,16779730,17900015,25111006,27349316,19103437,23136519,21272595,23119382,24607320]},{"c":"56","n":"IPOJUCA","t":"RUA","m":[33994581,31473403,31302008,34645535,41602576,46070984,36890200,42993568,42736358,39931104,41173344]},{"c":"57","n":"SAO LOURENCO","t":"RUA","m":[27215496,21454275,25409399,27121783,35882276,37663769,30790861,35155411,30222561,31753310,38570467]},{"c":"58","n":"SANTA CRUZ","t":"RUA","m":[29782150,22346282,23675893,24475802,34237805,35815371,30434470,36126536,30902236,32348916,36172624]},{"c":"59","n":"NORTE SHOPPING - NATAL","t":"SHOPPING","m":[0,0,0,0,0,0,0,0,0,0,32593782]},{"c":"60","n":"GRAVATA","t":"RUA","m":[33851524,24920822,24432034,27813716,36393228,42160319,30913218,38124993,34682926,31770314,37351316]},{"c":"61","n":"SURUBIM","t":"RUA","m":[28911399,23831950,22298856,25202153,30644725,28277421,24622057,27702662,25013103,27038123,28345581]},{"c":"63","n":"SHOP IGARASSU","t":"SHOPPING","m":[37490673,35149566,39140717,39366007,56571965,60347877,42402339,53667898,51125153,50313607,55513250]},{"c":"64","n":"ESPOSENDE E ES PETROLINA","t":"SHOPPING","m":[0,0,0,0,0,0,0,0,0,7975532,64744184]},{"c":"72","n":"CAVALEIRO","t":"RUA","m":[36508920,30274994,34769297,35118754,53446769,61766879,41788178,52734663,45395708,45288312,58718280]},{"c":"74","n":"SHOP RIO MAR","t":"SHOPPING","m":[61743256,45862663,52478374,49910989,72342633,71383231,58868001,70238843,52513338,49838819,64596849]},{"c":"75","n":"ALECRIM","t":"RUA","m":[66064324,64194756,57210471,58150560,84386205,88193024,76126578,86478221,73890014,83661275,92759666]},{"c":"77","n":"ARCOVERDE","t":"RUA","m":[39472998,29516012,30385508,33239407,43722068,51447641,37252073,40683592,38062369,41196537,43387348]},{"c":"78","n":"VITORIA SHOPPING","t":"SHOPPING","m":[35699572,29073258,37189282,37184913,49298270,43620170,42746444,46600595,37488536,37986345,41318777]},{"c":"80","n":"SALGUEIRO","t":"SHOPPING","m":[33314125,30158367,25837563,27731309,38863707,36528390,34806173,38643037,34530168,34685773,37225379]},{"c":"82","n":"PESQUEIRA","t":"RUA","m":[20916211,20716116,18328395,24475580,29624554,28011033,21958455,23583870,25112244,22791296,26563796]},{"c":"83","n":"SHOP MANGABEIRA","t":"SHOPPING","m":[81813691,60123997,68255089,63635172,97874507,92096867,71377108,84536482,73900758,77526323,97130247]},{"c":"91","n":"PARNAMIRIM","t":"RUA","m":[42859052,43204982,38834820,40596918,57425103,57202302,53371515,55550820,44831546,54216517,59393664]},{"c":"92","n":"AFOGADOS","t":"RUA","m":[44129062,38184549,46326002,47273725,67486522,78993201,50925374,61870799,53976527,57507922,61115038]},{"c":"93","n":"MIX MATEUS-CASA CAIADA","t":"HIPERMERCADO","m":[26897138,24038045,25097803,26031045,36938579,34746719,27660674,36688439,28068092,29703799,34415826]},{"c":"94","n":"BAYEUX","t":"RUA","m":[19031840,15102846,18046103,16011502,25053784,30111437,20964509,25677509,18160026,21353599,21691451]},{"c":"95","n":"GARANHUNS","t":"RUA","m":[49389926,39648570,43117825,45634277,58978473,53196398,53540882,57681803,54542628,59358445,60455314]},{"c":"96","n":"SHOP NORTH WAY","t":"SHOPPING","m":[39789929,36529988,37499887,39218598,59600075,57535537,45604008,57382560,44599549,51786525,62483921]}],"rede":[["2026-01-02",82669264],["2026-01-03",88663550],["2026-01-04",43945870],["2026-01-05",86922464],["2026-01-06",86854927],["2026-01-07",99404606],["2026-01-08",94991519],["2026-01-09",98316269],["2026-01-10",120986954],["2026-01-11",50284822],["2026-01-12",83208177],["2026-01-13",85860511],["2026-01-14",85294193],["2026-01-15",84111516],["2026-01-16",92577828],["2026-01-17",122209064],["2026-01-18",49823545],["2026-01-19",83560112],["2026-01-20",85494861],["2026-01-21",89014799],["2026-01-22",91421807],["2026-01-23",97850394],["2026-01-24",134258057],["2026-01-25",59100871],["2026-01-26",97824853],["2026-01-27",93620389],["2026-01-28",84331154],["2026-01-29",88246544],["2026-01-30",113031579],["2026-01-31",154449115],["2026-02-01",65438598],["2026-02-02",131941457],["2026-02-03",106214763],["2026-02-04",91907079],["2026-02-05",92543029],["2026-02-06",100112433],["2026-02-07",136482863],["2026-02-08",60116702],["2026-02-09",94701760],["2026-02-10",86307974],["2026-02-11",78392334],["2026-02-12",82943821],["2026-02-13",91037350],["2026-02-14",86367507],["2026-02-15",26073532],["2026-02-16",20156155],["2026-02-17",20069955],["2026-02-18",55653793],["2026-02-19",71897323],["2026-02-20",82785008],["2026-02-21",118386761],["2026-02-22",44841435],["2026-02-23",66700614],["2026-02-24",62092750],["2026-02-25",67421358],["2026-02-26",75955114],["2026-02-27",94586914],["2026-02-28",142951424],["2026-03-01",55659141],["2026-03-02",84794081],["2026-03-03",77711162],["2026-03-04",78996876],["2026-03-05",83385654],["2026-03-06",78764137],["2026-03-07",148730419],["2026-03-08",65905178],["2026-03-09",83059955],["2026-03-10",85348552],["2026-03-11",75015437],["2026-03-12",75192157],["2026-03-13",83653869],["2026-03-14",134212341],["2026-03-15",57646101],["2026-03-16",66931320],["2026-03-17",69141517],["2026-03-18",71114648],["2026-03-19",66654334],["2026-03-20",78478594],["2026-03-21",116943913],["2026-03-22",47912408],["2026-03-23",62256250],["2026-03-24",62720992],["2026-03-25",65334939],["2026-03-26",65278808],["2026-03-27",74945027],["2026-03-28",113628775],["2026-03-29",47114344],["2026-03-30",64833611],["2026-03-31",73913160],["2026-04-01",62230714],["2026-04-02",95720895],["2026-04-03",32679455],["2026-04-04",126219613],["2026-04-05",41177645],["2026-04-06",72511049],["2026-04-07",66222913],["2026-04-08",79055389],["2026-04-09",91273451],["2026-04-10",102600081],["2026-04-11",155210907],["2026-04-12",51003395],["2026-04-13",81241373],["2026-04-14",72560551],["2026-04-15",85174102],["2026-04-16",83096099],["2026-04-17",91457003],["2026-04-18",140230064],["2026-04-19",56066941],["2026-04-20",101025849],["2026-04-21",54442360],["2026-04-22",69191852],["2026-04-23",65809892],["2026-04-24",81983792],["2026-04-25",127231807],["2026-04-26",50671140],["2026-04-27",68052933],["2026-04-28",68121145],["2026-04-29",86661525],["2026-04-30",110117132],["2026-05-01",17784467],["2026-05-02",150917190],["2026-05-03",74344588],["2026-05-04",105547748],["2026-05-05",108394712],["2026-05-06",124465513],["2026-05-07",148609506],["2026-05-08",209735775],["2026-05-09",397112158],["2026-05-10",154621477],["2026-05-11",100874010],["2026-05-12",78707475],["2026-05-13",89353204],["2026-05-14",87547626],["2026-05-15",105574898],["2026-05-16",168282996],["2026-05-17",66722876],["2026-05-18",84715946],["2026-05-19",85207014],["2026-05-20",92001208],["2026-05-21",83753899],["2026-05-22",97024144],["2026-05-23",148912802],["2026-05-24",62128883],["2026-05-25",79867246],["2026-05-26",77551020],["2026-05-27",81823820],["2026-05-28",91663664],["2026-05-29",119784672],["2026-05-30",177347785],["2026-05-31",76182243],["2026-06-01",100676792],["2026-06-02",102412617],["2026-06-03",108753988],["2026-06-04",112225540],["2026-06-05",160939544],["2026-06-06",202950946],["2026-06-07",91113351],["2026-06-08",118337425],["2026-06-09",125652857],["2026-06-10",147462648],["2026-06-11",171816305],["2026-06-12",226107691],["2026-06-13",178406498],["2026-06-14",84087074],["2026-06-15",106867907],["2026-06-16",112540362],["2026-06-17",124720272],["2026-06-18",133498954],["2026-06-19",132391979],["2026-06-20",203245022],["2026-06-21",95479051],["2026-06-22",158861032],["2026-06-23",147821117],["2026-06-24",29697477],["2026-06-25",74119491],["2026-06-26",82395931],["2026-06-27",105100240],["2026-06-28",49513072],["2026-06-29",44923755],["2026-06-30",86852866],["2026-07-01",90335468],["2026-07-02",94832504],["2026-07-03",102858387],["2026-07-04",152888636],["2026-07-05",31507423],["2026-07-06",91511648],["2026-07-07",100901551],["2026-07-08",103062258],["2026-07-09",102211688],["2026-07-10",113179662],["2026-07-11",146120281],["2026-07-12",63370009],["2026-07-13",93589941],["2026-07-14",89979618],["2026-07-15",94411395],["2026-07-16",99270034],["2026-07-17",102639532],["2026-07-18",128546943],["2026-07-19",52306619],["2026-07-20",82623559],["2026-07-21",75918577],["2026-07-22",86332691],["2026-07-23",81609432],["2026-07-24",99476197],["2026-07-25",140423124],["2026-07-26",56358707],["2026-07-27",78558415],["2026-07-28",79466874],["2026-07-29",84739040],["2026-07-30",88751795],["2026-07-31",104990030],["2026-08-01",171563051],["2026-08-02",79246793],["2026-08-03",93792998],["2026-08-04",104507431],["2026-08-05",122707575],["2026-08-06",142729330],["2026-08-07",200064672],["2026-08-08",339625354],["2026-08-09",128330056],["2026-08-10",99094183],["2026-08-11",88714384],["2026-08-12",87187443],["2026-08-13",85888878],["2026-08-14",97225573],["2026-08-15",157645158],["2026-08-16",62047886],["2026-08-17",80523279],["2026-08-18",62975088],["2026-08-19",80504275],["2026-08-20",82540378],["2026-08-21",100608238],["2026-08-22",147272979],["2026-08-23",59802942],["2026-08-24",77166394],["2026-08-25",77340233],["2026-08-26",75174082],["2026-08-27",77603400],["2026-08-28",132554556],["2026-08-29",162831242],["2026-08-30",64084949],["2026-08-31",93823665],["2026-09-01",105175208],["2026-09-02",105688705],["2026-09-03",107464986],["2026-09-04",133490661],["2026-09-05",196449945],["2026-09-06",76893253],["2026-09-07",53292390],["2026-09-08",101177177],["2026-09-09",98248583],["2026-09-10",105360424],["2026-09-11",113116830],["2026-09-12",163590132],["2026-09-13",68202360],["2026-09-14",87403993],["2026-09-15",90303110],["2026-09-16",92328408],["2026-09-17",90951745],["2026-09-18",98801802],["2026-09-19",151391823],["2026-09-20",61136767],["2026-09-21",75090376],["2026-09-22",81946747],["2026-09-23",81588132],["2026-09-24",86044271],["2026-09-25",103319696],["2026-09-26",143749368],["2026-09-27",57917024],["2026-09-28",73865083],["2026-09-29",76386005],["2026-09-30",89460519],["2026-10-01",98348210],["2026-10-02",124463970],["2026-10-03",166868635],["2026-10-04",37349718],["2026-10-05",97055615],["2026-10-06",102953747],["2026-10-07",110579764],["2026-10-08",118720190],["2026-10-09",146462811],["2026-10-10",219752690],["2026-10-11",97585662],["2026-10-12",98708577],["2026-10-13",94168732],["2026-10-14",94995222],["2026-10-15",110732556],["2026-10-16",117106317],["2026-10-17",153463416],["2026-10-18",63465411],["2026-10-19",41918658],["2026-10-20",92896271],["2026-10-21",96030630],["2026-10-22",94238115],["2026-10-23",105883909],["2026-10-24",134987067],["2026-10-25",32948661],["2026-10-26",69270199],["2026-10-27",73013048],["2026-10-28",76705406],["2026-10-29",89594731],["2026-10-30",125034265],["2026-10-31",152798895],["2026-11-01",69304889],["2026-11-02",60360471],["2026-11-03",87588291],["2026-11-04",96874587],["2026-11-05",109220122],["2026-11-06",138515519],["2026-11-07",201476856],["2026-11-08",88405251],["2026-11-09",119007963],["2026-11-10",116086154],["2026-11-11",118141224],["2026-11-12",116099791],["2026-11-13",129364248],["2026-11-14",204257711],["2026-11-15",89415471],["2026-11-16",106916906],["2026-11-17",107250684],["2026-11-18",126691360],["2026-11-19",135606486],["2026-11-20",144488853],["2026-11-21",220813097],["2026-11-22",89734824],["2026-11-23",114817985],["2026-11-24",113373690],["2026-11-25",123408300],["2026-11-26",132858308],["2026-11-27",204404392],["2026-11-28",255272143],["2026-11-29",119894143],["2026-11-30",145212207]],"metas":{"mes":"2026-12","itens":[["05","CAMARAGIBE",243000000],["06","ABREU E LIMA",128000000],["07","CASA AMARELA",224000000],["08","SHOP BOA VISTA",224000000],["09","MIX MATEUS - CASA FORTE",90000000],["12","SHOP RECIFE",260000000],["13","PAULISTA",180000000],["14","SHOP TACARUNA I",242000000],["15","SHOP GUARARAPES",330000000],["16","MIX MATEUS - PEIXINHOS",88000000],["18","SHOP PATTEO",120000000],["19","PRAZERES",200000000],["20","RUA DA PALMA",207000000],["21","GOIANA",73000000],["23","NORTH SHOP CARUARU",120000000],["24","CENTRO DUQUE DE CAXIAS",106000000],["26","MACAIBA",46000000],["27","MANGABEIRA-RUA",57000000],["28","ES SPORTS MANAIRA",44000000],["29","CARUARU CENTRO II",190000000],["30","PALMARES (PE)",80000000],["31","ES SPORTS RIOMAR",40000000],["32","SHOP DIFUSORA",120000000],["33","CENTRO NATAL",85000000],["34","MIX MATEUS-PETROLINA",60000000],["35","SHOP MIDWAY MALL",315000000],["36","NATAL SHOPPING",97000000],["37","MIX MATEUS-JUAZEIRO",38000000],["38","BEBERIBE",190000000],["39","BEZERROS",31000000],["40","BIG AV RECIFE",107000000],["41","VITORIA STO ANTAO",94000000],["42","CABO STO AGOSTINHO",232000000],["43","CARUARU CENTRO I",116000000],["44","ES SPORTS NATAL SHOPPING",60000000],["45","JABOATAO VELHO",225000000],["46","ES SPORTS SHOP BOA VISTA",20000000],["47","ES SPORTS PATIO MACEIO",30000000],["48","SHOP PATIO MACEIO",100000000],["49","NORTH SHOP NATAL",285000000],["50","SHOP MANAIRA",135000000],["51","MACEIO CENTRO",140000000],["53","CARPINA",71000000],["54","SHOP COSTA DOURADA",158000000],["55","LIMOEIRO",56000000],["56","IPOJUCA",100000000],["57","SAO LOURENCO",87000000],["58","SANTA CRUZ",73000000],["59","NORTE SHOPPING - NATAL",80000000],["60","GRAVATA",76000000],["61","SURUBIM",64000000],["63","SHOP IGARASSU",123000000],["64","ESPOSENDE E ES PETROLINA",140000000],["72","CAVALEIRO",140000000],["74","SHOP RIO MAR",150000000],["75","ALECRIM",202000000],["77","ARCOVERDE",86000000],["78","VITORIA SHOPPING",92000000],["80","SALGUEIRO",63000000],["82","PESQUEIRA",60000000],["83","SHOP MANGABEIRA",185000000],["91","PARNAMIRIM",128000000],["92","AFOGADOS",157000000],["93","MIX MATEUS-CASA CAIADA",70000000],["94","BAYEUX",58000000],["95","GARANHUNS",122000000],["96","SHOP NORTH WAY",133000000]],"vazios":["17","52","62","65"]}};
+
+/* =====================================================================
    v13.50 · MÓDULO 9 — PONTO DE EQUILÍBRIO (simulador executivo · Financeiro & Caixa)
    v13.52 · layout em duas seções e só dados reais:
      Seção 1 · PAINEL GLOBAL — Taxas Globais (%) [imposto, CMV, lucro desejado] | Despesas Globais para Rateio (R$/mês)
@@ -20755,6 +21007,73 @@ const PE_CORES = { /* paleta categórica validada (dataviz): claro / escuro */
   escuro: { meta: '#199e70', receita: '#9085e9', peTot: '#d95926', peOp: '#3987e5', folha: '#9085e9', ocup: '#d95926', util: '#3987e5', rfix: '#c98500', mkt: '#199e70' },
 };
 const mm2 = m => String(m).padStart(2, '0');
+
+/** v15.6 · TABELA VIRTUAL: só as linhas visíveis (+ margem) existem no DOM; o resto vira dois espaçadores de altura calculada.
+ *  Cabeçalho, 1ª coluna e Total ficam fixos; ordenação e exportação trabalham sobre TODAS as linhas (o modelo), não só as desenhadas.
+ *  o: { id, rotulo, cab:[{r, h?, c, w, t:'num'|'txt', k:(x)=>chave, ord?:false}], tr:(x, i)=>'<tr>…</tr>', h, margem, barra, ordem, aoOrdenar(ord), exportar(vt) } */
+class VTabela {
+  constructor(o) { this.o = { h: 56, margem: 6, barra: true, ...o }; this.L = []; this.idx = []; this.a = 0; this.b = -1; this.ord = o.ordem || null; this._raf = 0; this._h = (VTabela._hm && VTabela._hm[o.id]) || 0; /* altura da linha já medida nesta sessão: evita desenhar a janela duas vezes a cada abertura */ }
+  esqueleto() {
+    const o = this.o, ords = o.cab.map((c, i) => c.ord === false ? '' : `<option value="${i}">${esc(c.r)}</option>`).join('');
+    const bar = o.barra ? `<div class="vt-bar no-print"><label class="tp-ord"><span>Ordenar por</span><select aria-label="Ordenar por coluna"><option value="">Ordem original</option>${ords}</select></label><button type="button" class="btn ghost sm tp-dir" aria-label="Inverter a ordem" title="Inverter a ordem" disabled>▲</button><button type="button" class="btn sm tp-exp">Gerar Relatório / Exportar</button></div>` : '';
+    return `<div class="pe-vwrap" data-vt="${o.id}">${bar}<div class="tbl-wrap pe-vt" tabindex="0" role="region" aria-label="${esc(o.rotulo || '')}" style="--vt-h:${o.h}px"><table class="pe-tab pe-vtab nolabel" data-tp="nao" data-rt94="off" aria-rowcount="2"><colgroup>${o.cab.map(c => `<col style="width:${c.w}px">`).join('')}</colgroup><thead><tr></tr></thead><tbody></tbody><tfoot></tfoot></table></div></div>`;
+  }
+  montar(host) {
+    this.destruir(); this.host = host; host.innerHTML = this.esqueleto();
+    const q = s => host.querySelector(s); this.w = q('.pe-vt'); this.t = q('table'); this.tb = q('tbody'); this.tf = q('tfoot'); this.th = q('thead tr'); this.sel = q('.vt-bar select'); this.dir = q('.tp-dir');
+    this.w.addEventListener('scroll', () => { if (this._raf) return; this._raf = requestAnimationFrame(() => { this._raf = 0; this.janela(); }); }, { passive: true });
+    this.t.addEventListener('click', e => { const th = e.target.closest && e.target.closest('th.tp-th'); if (th) this.ordenar(+th.dataset.i); });
+    this.t.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('th.tp-th')) { e.preventDefault(); e.target.click(); } });
+    if (this.sel) {
+      this.sel.addEventListener('change', () => { if (this.sel.value === '') this.ordenar(null); else this.ordenar(+this.sel.value, this.ord?.dir || 'asc'); });
+      this.dir.addEventListener('click', () => { if (this.ord) this.ordenar(this.ord.col, this.ord.dir === 'asc' ? 'desc' : 'asc'); });
+      q('.tp-exp').addEventListener('click', () => this.o.exportar?.(this));
+    }
+    if (window.ResizeObserver) { this._ro = new ResizeObserver(() => this.janela()); this._ro.observe(this.w); }
+    this.cabecalho(); return this;
+  }
+  destruir() { try { this._ro?.disconnect(); } catch { } this._ro = null; if (this._raf) cancelAnimationFrame(this._raf); this._raf = 0; }
+  vivo() { return !!this.host && this.host.isConnected && this.host.firstElementChild?.dataset.vt === this.o.id; }
+  cabecalho() {
+    const o = this.o, h = o.cab.map((c, i) => `<th class="${c.c || ''} ${c.ord === false ? '' : 'tp-th'}" ${c.ord === false ? '' : `data-i="${i}" tabindex="0" aria-sort="none" title="Ordenar por ${esc(c.r)}"`}>${c.h || esc(c.r)}</th>`).join('');
+    if (this._cab !== h) { this._cab = h; this.th.innerHTML = h; this._pintaCab(); }
+  }
+  _pintaCab() { const e = this.ord; this.th.querySelectorAll('th.tp-th').forEach(th => th.setAttribute('aria-sort', e && +th.dataset.i === e.col ? (e.dir === 'asc' ? 'ascending' : 'descending') : 'none')); if (this.sel) { this.sel.value = e ? String(e.col) : ''; this.dir.disabled = !e; this.dir.textContent = e && e.dir === 'desc' ? '▼' : '▲'; } }
+  ordenar(col, dir) {
+    if (col == null) this.ord = null;
+    else { const c = this.o.cab[col]; if (!c || c.ord === false) return; const igual = this.ord && this.ord.col === col; this.ord = { col, dir: dir || (igual && this.ord.dir === 'asc' ? 'desc' : 'asc') }; }
+    this.o.aoOrdenar?.(this.ord); this.reordenar(); this.w.scrollTop = 0; this.janela(true);
+  }
+  reordenar() {
+    const n = this.L.length, e = this.ord; this.idx = Array.from({ length: n }, (_, i) => i);
+    if (e && this.o.cab[e.col]) {
+      const c = this.o.cab[e.col], m = e.dir === 'asc' ? 1 : -1, ks = this.L.map(x => c.k(x)), col = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+      this.idx.sort((i, j) => { const x = ks[i], y = ks[j]; if (x == null && y == null) return i - j; if (x == null) return 1; if (y == null) return -1; const r = typeof x === 'string' || typeof y === 'string' ? col.compare(String(x), String(y)) : x < y ? -1 : x > y ? 1 : 0; return r ? r * m : i - j; }); // vazios sempre no fim
+    }
+    this._pintaCab();
+  }
+  /** troca o modelo (todas as linhas) e o rodapé (Total); mantém a posição de rolagem */
+  definir(linhas, rodape) {
+    this.L = linhas; this.t.setAttribute('aria-rowcount', linhas.length + 2); this.cabecalho(); this.reordenar(); this.tf.innerHTML = rodape || ''; this.janela(true);
+  }
+  janela(forcar) {
+    const o = this.o, w = this.w; if (!w || !this.tb) return; const H = this._h || o.h, n = this.idx.length;
+    const topo = w.scrollTop, vis = Math.max(1, Math.ceil((w.clientHeight || 600) / H)), v0 = Math.max(0, Math.floor(topo / H) - 1), v1 = Math.min(n, v0 + vis + 2);
+    if (!forcar && this.b >= 0 && v0 >= this.a && v1 <= this.b) return; // as linhas visíveis já estão desenhadas
+    const a = Math.max(0, v0 - o.margem), b = Math.min(n, v1 + o.margem), sp = h => h > 0 ? `<tr class="vt-sp" aria-hidden="true"><td colspan="${o.cab.length}" style="height:${h}px"></td></tr>` : '';
+    let html = sp(a * H); for (let k = a; k < b; k++) html += o.tr(this.L[this.idx[k]], k); html += sp((n - b) * H);
+    this.tb.innerHTML = html; this.a = a; this.b = b; this.desenhadas = b - a;
+    if (!this._med && b > a) { this._med = true; const tr = this.tb.querySelector('tr:not(.vt-sp)'), h = tr && tr.getBoundingClientRect().height; if (h && Math.abs(h - H) > 0.6) { this._h = h; (VTabela._hm = VTabela._hm || {})[o.id] = h; this.janela(true); } } // mede a altura real da linha uma vez
+  }
+  /** linhas na ordem atual (TODAS, não só as desenhadas) como texto, para exportar */
+  dadosExport() {
+    const o = this.o, t = document.createElement('table'), txt = td => TabelaPro.txt(td, true);
+    t.innerHTML = '<tbody>' + this.idx.map((i, k) => o.tr(this.L[i], k)).join('') + '</tbody>';
+    const linhas = [...t.rows].map(tr => [...tr.cells].map(txt)), fim = [...this.tf.rows].map(tr => [...tr.cells].map(txt)), e = this.ord, c = e && o.cab[e.col];
+    return { cab: o.cab.map(c => c.r), kinds: o.cab.map(c => c.t || 'txt'), linhas: linhas.concat(fim), ordem: c ? `${c.r} ${e.dir === 'asc' ? '▲ (crescente)' : '▼ (decrescente)'}` : 'ordem original da tela', total: linhas.length + fim.length };
+  }
+}
+window.VTabela = VTabela;
 
 /** Ponte RH → Gestão de Lojas / Ponto de Equilíbrio: folha EXATA do mês (salário vigente no mês, pelo histórico) + encargos. */
 const FolhaLoja = {
@@ -20840,12 +21159,18 @@ const FolhaLoja = {
 
 const PontoEquilibrio = {
   COL: 'pe_simulador',
-  ui: { ano: null, mes: null, periodo: 'mes', semestre: 1, loja: '', base: 'mes', rascunho: null, rascAno: null, sujo: false, aberto: { rateio: true, integ: false, como: false } },
-  _charts: {}, _rev: 0, _memo: {},
+  ui: { ano: null, mes: null, periodo: 'mes', semestre: 1, loja: '', base: 'mes', visaoAluguel: 'competencia', ordem: null, rascunho: null, rascAno: null, sujo: false, aberto: { rateio: true, integ: false, como: false } },
+  _charts: {}, _rev: 0, _revMes: {}, _revMesT: 0, _memo: {}, _h: new Map(),
   podeVer() { return Auth.can('pe.ver'); },
   /* v13.53 · desempenho: cálculos memorizados pela versão dos dados (lojas, RH, contratos, parâmetros) + revisão do rascunho.
      Digitar num parâmetro só recalcula e repinta os resultados (cards, tabela, gráficos) — os campos não são redesenhados. */
-  chaveDados() { return ['lojas', 'funcionarios', 'salarios', FolhaLoja.COL_FOLHAS, 'config', 'contratos_locacao', this.COL, 'lojas_faturamento'].map(c => Repo.versao(c)).join('.') + '|' + this.ui.ano + '|' + this.ui.base + '|' + this._rev; },
+  chaveDados() { return this.chaveBase() + '|' + this.ui.base + '|' + this.ui.visaoAluguel + '|' + this._rev + '|' + this._revMesT; },
+  /** v15.6 · CACHE SELETIVO: o que não depende dos parâmetros digitados (folha do RH, ocupação, utilidades) só é refeito quando muda o BANCO ou o ANO —
+   *  digitar um parâmetro de um mês (global.MM.*) invalida apenas o cálculo desse mês (_revMes), nunca as 69 lojas × 12 meses de folha e ocupação. */
+  chaveBase() { return ['lojas', 'funcionarios', 'salarios', FolhaLoja.COL_FOLHAS, 'config', 'contratos_locacao', this.COL, 'lojas_faturamento'].map(c => Repo.versao(c)).join('.') + '|' + this.ui.ano; },
+  chaveRH() { return this.chaveBase() + '|' + this.params().reajusteFolha; },
+  chaveOcup() { return Repo.versao('lojas') + '.' + Repo.versao('contratos_locacao') + '|' + this.ui.ano + '|' + this.ui.visaoAluguel; },
+  chaveMes(mes) { const mm = mm2(mes); return this.chaveBase() + '|' + this.ui.base + '|' + this.ui.visaoAluguel + '|' + this._rev + '|' + (this.media() ? this._revMesT : (this._revMes[mm] || 0)); },
   /** v13.65 · correção em homologação (Recursos): ativa na Homologação; na Produção/Falco depois de "Liberar Versão em Produção". */
   v65() { return typeof Recursos !== 'undefined' && Recursos.ativo('pe_v1365'); },
   /** v13.68.1 · sem importação o realizado fica R$ 0; a média do cadastro só entra com "Usar média cadastral para lojas sem importação". */
@@ -20857,13 +21182,14 @@ const PontoEquilibrio = {
     const chave = k => { const t = String(k).trim(); let m; if (/^\d{1,2}$/.test(t)) return Number(t); if ((m = t.match(/^(\d{4})-(\d{1,2})$/))) return m[1] === ano ? Number(m[2]) : null; if ((m = t.match(/^(\d{1,2})\/(\d{4})$/))) return m[2] === ano ? Number(m[1]) : null; const i = MES.indexOf(t.slice(0, 3).toLowerCase()); return i >= 0 ? i + 1 : null; };
     Object.values(obj || {}).forEach(meses => { if (!meses || typeof meses !== 'object') return; Object.keys(meses).forEach(k => { const n = chave(k); if (!n || n > 12) return; const kk = mm2(n); if (kk !== k) { if (meses[kk] == null || meses[kk] === '') meses[kk] = meses[k]; delete meses[k]; } }); });
   },
-  memo(nome, k, fn) { const e = this._memo[nome]; if (e && e.k === k) return e.v; const v = fn(); this._memo[nome] = { k, v }; return v; },
-  memoMapa(nome, base, k, fn) { let e = this._memo[nome]; if (!e || e.base !== base) e = this._memo[nome] = { base, m: new Map() }; if (e.m.has(k)) return e.m.get(k); const v = fn(); e.m.set(k, v); return v; },
+  /* v15.6 · memória de 2 posições por nome: a chave atual e a ANTERIOR (a troca 2026 ↔ 2027 volta ao cálculo já feito, sem recalcular folha/ocupação de 69 lojas × 12 meses). A chave continua sendo a única fonte de verdade: mudou algum insumo → chave nova → recalcula. */
+  memo(nome, k, fn) { const e = this._memo[nome]; if (e) { if (e.k === k) return e.v; const o = e.prev; if (o && o.k === k) { this._memo[nome] = { k: o.k, v: o.v, prev: { k: e.k, v: e.v } }; return o.v; } } const v = fn(); this._memo[nome] = { k, v, prev: e ? { k: e.k, v: e.v } : null }; return v; },
+  memoMapa(nome, base, k, fn) { let e = this._memo[nome]; if (!e || e.base !== base) { const o = e && e.prev; e = this._memo[nome] = (o && o.base === base) ? { base: o.base, m: o.m, prev: { base: e.base, m: e.m } } : { base, m: new Map(), prev: e ? { base: e.base, m: e.m } : null }; } if (e.m.has(k)) return e.m.get(k); const v = fn(); if (e.m.size >= 96) e.m.clear(); e.m.set(k, v); return v; },
   podeEditar() { return Auth.can('pe.editar'); },
   media() { return this.ui.base === 'media'; },
 
   /* ---------------- fontes de dados (sempre o banco do painel) ---------------- */
-  lojas() { return Repo.todos('lojas').filter(l => l.ativa !== false).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))); },
+  lojas() { const k = Repo.versao('lojas'), e = this._lj; if (e && e.k === k) return e.v; const v = Repo.todos('lojas').filter(l => l.ativa !== false).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))); this._lj = { k, v }; return v; }, // v15.6: memorizada
   rotulo(l) { return `${CodLoja.oficial(l.codigo || l.id) || l.codigo} · ${l.nome}`; },
   /** Custos próprios da loja (não dependem da chave de visão): Gestão de Lojas · despesas fixas e ocupação. */
   utilidades(l) { return this.memoMapa('util', Repo.versao('lojas') + '.' + Repo.versao('contratos_locacao') + '.' + Repo.prontas.has('contratos_locacao'), l.id, () => this._utilidades(l)); },
@@ -20883,7 +21209,7 @@ const PontoEquilibrio = {
   anoAtual() { return new Date().getFullYear(); },
   futuro(ano, mes) { const h = new Date(), a = h.getFullYear(); return ano > a || (ano === a && mes > h.getMonth() + 1); },
   reajusteFolha(ano) { const v = ano === this.ui.ano ? this.params().reajusteFolha : this.docAno(ano)?.reajusteFolha; return v === '' || v == null || isNaN(Number(v)) ? 5 : Number(v); },
-  folhaInfo(ano, mes) { this.params(); return this.memoMapa('folhaProj', this.chaveDados(), `${ano}-${mes}`, () => this._folhaInfo(ano, mes)); },
+  folhaInfo(ano, mes) { return this.memoMapa('folhaProj', this.chaveRH(), `${ano}-${mes}`, () => this._folhaInfo(ano, mes)); },
   _folhaInfo(ano, mes) {
     const ref = `${ano}-${mm2(mes)}`, real = FolhaLoja.realMes(ano, mes);
     if (real) return { fonte: 'folha', ref, mapa: real, fator: 1 };
@@ -20898,13 +21224,27 @@ const PontoEquilibrio = {
     return { fonte: 'cadastro', ref, mapa: FolhaLoja.mapaMes(ano, mes), fator: 1 };
   },
   /** Ocupação da loja no mês (aluguel, condomínio, fundo e depósito), com o reajuste anual nos anos futuros. */
-  ocupacaoMes(l, mes) { return this.memoMapa('ocupProj', this.chaveDados(), l.id + '|' + mes, () => this._ocupacaoMes(l, mes)); },
-  _ocupacaoMes(l, mes) {
-    const u = this.utilidades(l), ano = this.ui.ano, a0 = this.anoAtual(), rj = Lojas.reajusteAluguel(l);
+  ocupacaoMes(l, mes) { return this.memoMapa('ocupProj', this.chaveOcup(), l.id + '|' + mes, () => this._ocupacaoMes(l, mes)); },
+  /** etiqueta "Inclui 13º Aluguel (Shopping)" (e o valor) nas linhas que carregam o 13º no período */
+  tag13(x) { return x.t13 > 0 ? `<div class="cell-sub pe-t13" title="Inclui 13º Aluguel (Shopping): ${Fmt.brl(x.t13)} — visão ${this.ui.visaoAluguel === 'caixa' ? 'Caixa: o 13º de dezembro é pago em janeiro' : 'Competência: dezembro paga o aluguel em dobro'}">Inclui 13º Aluguel (Shopping)</div>` : ''; },
+  /** Ocupação-base (sem 13º) da loja num (ano, mês): reajuste anual nos anos futuros. */
+  _ocupBase(l, ano, mes) {
+    const u = this.utilidades(l), a0 = this.anoAtual(), rj = Lojas.reajusteAluguel(l);
     if (ano <= a0 || !rj.pct) return { ...u, rj, fatorOcup: 1, reajustes: 0 };
     const n = (ano - a0 - 1) + (mes >= (rj.mes || 1) ? 1 : 0), f = Math.pow(1 + rj.pct / 100, n), r2 = v => Math.round((Number(v) || 0) * f * 100) / 100;
     const o = { aluguel: r2(u.aluguel), condominio: r2(u.condominio), fundo: r2(u.fundo), deposito: r2(u.deposito) };
     return { ...u, ...o, ocupacao: o.aluguel + o.condominio + o.fundo + o.deposito, rj, fatorOcup: f, reajustes: n };
+  },
+  /** v15.6 · 13º aluguel só de loja de SHOPPING (tipo do cadastro): 1 aluguel-base a mais por ano, só sobre o aluguel (condomínio, fundo e depósito não dobram). */
+  ehShopping(l) { return /SHOPPING|SHOP\b|MALL/.test(String(l?.tipo || '').toUpperCase()); },
+  /** Competência (DRE/PE): dezembro paga o aluguel em dobro. Caixa (PE financeiro): dezembro é normal e janeiro paga o 13º do dezembro anterior. */
+  _ocupacaoMes(l, mes) {
+    const ano = this.ui.ano, m = Number(mes), o = this._ocupBase(l, ano, m);
+    if (!this.ehShopping(l) || !(o.aluguel > 0)) return o;
+    const caixa = this.ui.visaoAluguel === 'caixa', t13 = caixa ? (m === 1 ? this._ocupBase(l, ano - 1, 12).aluguel : 0) : (m === 12 ? o.aluguel : 0);
+    if (!(t13 > 0)) return o;
+    const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+    return { ...o, aluguel: r2(o.aluguel + t13), ocupacao: r2(o.ocupacao + t13), t13: r2(t13), t13visao: caixa ? 'caixa' : 'competencia' };
   },
   docAno(ano) { return Repo.get(this.COL, String(ano)); },
   /** Rascunho de parâmetros do ano (o que está na tela; gravado só no "Salvar"). */
@@ -20915,7 +21255,7 @@ const PontoEquilibrio = {
     const d = this.docAno(ano) || {}, m0 = d.mc || {}, num = v => (v === '' || v == null || isNaN(Number(v))) ? null : Number(v);
     const pad = Object.fromEntries(PE_TAXAS.map(([k, , v]) => [k, v]));
     const mc = { imposto: num(m0.imposto ?? m0.impostos) ?? pad.imposto, cmv: num(m0.cmv) ?? pad.cmv, taxas: num(m0.taxas) ?? pad.taxas, comissoes: num(m0.comissoes) ?? pad.comissoes, lucro: num(m0.lucro) ?? pad.lucro }; // padrões (v13.50 gravava "impostos")
-    const p = { mc, rateio: { ...(d.rateio || {}) }, fat: clone(d.fat || {}), fatOrigem: clone(d.fatOrigem || {}), global: clone(d.global || {}), reajusteFolha: num(d.reajusteFolha) ?? 5, rateioAuto: !!d.rateioAuto }; // v13.59: rateio automático // v13.55: dissídio anual da folha (padrão 5%)
+    const p = { mc, rateio: { ...(d.rateio || {}) }, fat: clone(d.fat || {}), fatOrigem: clone(d.fatOrigem || {}), global: clone(d.global || {}), reajusteFolha: num(d.reajusteFolha) ?? 5, rateioAuto: !!d.rateioAuto, meta: clone(d.meta || {}), crescimento: num(d.crescimento) ?? undefined, crescLoja: clone(d.crescLoja || {}) }; // v13.59: rateio automático // v13.55: dissídio anual da folha (padrão 5%)
     if (v65) { this.normalizarMeses(p.fat); this.normalizarMeses(p.fatOrigem); }
     if (!Object.keys(p.rateio).length) p.rateio = this.rateioSugerido(p);
     u.rascunho = p; u.rascAno = ano; u.rascVer = Repo.versao(this.COL); u.sujo = false; this._rev++; return p;
@@ -20926,6 +21266,7 @@ const PontoEquilibrio = {
      lojas de MAIOR resto (empate: a de maior faturamento) — a diferença de arredondamento nunca deixa despesa sem rateio. */
   baseRateio(l, p = this.params()) {
     const f = p.fat?.[l.id] || {}, vs = Object.values(f).map(Number).filter(v => isFinite(v) && v > 0);
+    if (!vs.length && this.ui.ano === this.ANO_BASE156 + 1) { const sr = this.proj156Serie(l, p), pj = Array.from({ length: 12 }, (_, i) => { const x = sr?.s[i]; return x && x.v > 0 ? x.v : 0; }).filter(v => v > 0); /* v15.6: UMA projeção por loja (antes: 12, uma por mês) */ if (pj.length) return { v: pj.reduce((a, x) => a + x, 0) / pj.length, fonte: 'projecao', meses: pj.length }; } // v15.6: base do rateio de 2027 = projeção do fechamento 2026
     return vs.length ? { v: vs.reduce((a, x) => a + x, 0) / vs.length, fonte: 'realizado', meses: vs.length } : { v: Math.max(0, Number(l.faturamentoMedio) || 0), fonte: 'cadastro', meses: 0 };
   },
   maiorResto(pesos, total = 10000) { // pesos: [[id, peso]] → {id: centésimos inteiros} somando exatamente `total`
@@ -20946,8 +21287,73 @@ const PontoEquilibrio = {
     const v = this.params().fat?.[l.id]?.[mm2(mes)];
     if (v != null && v !== '') return { v: Number(v) || 0, fonte: 'informado', origem: this.params().fatOrigem?.[l.id]?.[mm2(mes)] || 'manual' }; // v13.54: manual · painel · importado · simulacao
     if (this.v65()) { const h = Repo.get('lojas_faturamento', l.id)?.meses?.[`${this.ui.ano}-${mm2(mes)}`]; if (h && Number(h.valor) > 0) return { v: Number(h.valor), fonte: 'informado', origem: 'importado' }; } // v13.65: histórico do Importar Realizado (mesma chave AAAA-MM)
+    const mt = this.params().meta?.[l.id]?.[mm2(mes)]; if (Number(mt) > 0) return { v: Number(mt), fonte: 'informado', origem: 'meta' }; // v15.6: meta orçada do mês (Importar Metas): vale quando ainda não há realizado
+    const pj = this.proj156(l, mes); if (pj) return { v: pj.v, fonte: 'informado', origem: 'proj156', g: pj.g }; // v15.6: ano seguinte ao fechado = mesmo mês do fechamento × (1 + crescimento)
     if (Number(l.faturamentoMedio) && this.usaMedia()) return { v: Number(l.faturamentoMedio), fonte: 'media' };
     return { v: 0, fonte: 'vazio' };
+  },
+  /* ---------------- v15.6 · fechamento do ano-base e projeção do ano seguinte ---------------- */
+  ANO_BASE156: 2026,
+  /** Fechamento do ano-base de TODAS as lojas com histórico ou meta (inclui inativas e sem cadastro): realizado do histórico; onde não há realizado, a meta orçada ({loja:{MM:R$}} em pe_simulador/<ano>.meta). */
+  base156() {
+    return this.memo('base156', this.chaveBase(), () => {
+      const A = this.ANO_BASE156, metas = this.docAno(A)?.meta || {}, ids = new Set([...Repo.todos('lojas_faturamento').map(x => x.id), ...Object.keys(metas)]), out = new Map();
+      ids.forEach(id => { const meses = Vendas156.mesesAno(Repo.get('lojas_faturamento', id)?.meses, metas[id], A), fech = Vendas156.fechamentoLoja(meses); if (fech.total > 0) out.set(id, { id, meses, fech }); });
+      return out;
+    });
+  },
+  /** % de crescimento da loja no ano projetado: o da loja, senão o global, senão 0. (No ano projetado vale o rascunho da tela; nos outros anos, o salvo.) */
+  cresc156(id, pp) { const p = this.ui.ano === this.ANO_BASE156 + 1 ? (pp || this.params()) : (this.docAno(this.ANO_BASE156 + 1) || {}), n = v => (v === '' || v == null || isNaN(Number(v))) ? null : Number(v); return n(p.crescLoja?.[id]) ?? n(p.crescimento) ?? 0; },
+  /** Faturamento projetado de uma loja num mês do ano seguinte ao fechado (só quando a loja tem fechamento do ano-base). */
+  proj156Serie(l, pp) {
+    if (this.ui.ano !== this.ANO_BASE156 + 1) return null;
+    const b = this.base156().get(l.id); if (!b) return null;
+    /* pp = rascunho ainda em montagem (params() → rateioSugerido → baseRateio): usa-o direto, sem chamar params() de novo (evita recursão) nem guardar na memória */
+    const g = this.cresc156(l.id, pp);
+    return { g, s: pp ? Vendas156.projetar(b.meses, g) : this.memo('proj156|' + l.id, this.chaveDados(), () => Vendas156.projetar(b.meses, g)) };
+  },
+  proj156(l, mes, pp) {
+    const r = this.proj156Serie(l, pp); if (!r) return null;
+    const x = r.s[mes - 1];
+    return x && x.v > 0 ? { v: x.v, g: r.g, fonte: x.fonte } : null;
+  },
+  /** Painel "Fechamento projetado": realizado + meta orçada do ano-base (todas as lojas e só as ativas) e a projeção do ano seguinte das lojas ativas. */
+  fechamento156() {
+    return this.memo('fech156', this.chaveDados(), () => {
+      const A = this.ANO_BASE156, base = this.base156(), ativos = new Set(this.lojas().map(l => l.id)), c = Vendas156.cents.bind(Vendas156);
+      const acc = () => ({ real: 0, meta: 0, n: 0 }), tot = acc(), at = acc(), mesesReal = new Set(), mesesMeta = new Set(); let proj = 0, projBase = 0;
+      base.forEach(b => {
+        tot.real += c(b.fech.real); tot.meta += c(b.fech.meta); tot.n++;
+        b.meses.forEach((m, i) => { if (m.fonte === 'realizado') mesesReal.add(i + 1); else if (m.fonte === 'meta') mesesMeta.add(i + 1); });
+        if (ativos.has(b.id)) { at.real += c(b.fech.real); at.meta += c(b.fech.meta); at.n++; const g = this.cresc156(b.id); projBase += c(b.fech.total); Vendas156.projetar(b.meses, g).forEach(x => { if (x.v > 0) proj += c(x.v); }); }
+      });
+      if (!tot.n) return null;
+      const R = v => Vendas156.reais(v);
+      return { ano: A, real: R(tot.real), meta: R(tot.meta), total: R(tot.real + tot.meta), n: tot.n, ativas: { real: R(at.real), meta: R(at.meta), total: R(at.real + at.meta), n: at.n }, mesesReal: [...mesesReal].sort((a, b) => a - b), mesesMeta: [...mesesMeta].sort((a, b) => a - b), proj: R(proj), projBase: R(projBase) };
+    });
+  },
+  /** texto de uma lista de meses: contíguos → "Jan–Nov"; senão "3 meses" */
+  rotMeses156(ms, ano) { const a = String(ano).slice(2); if (!ms.length) return '—'; const seq = ms.every((m, i) => i === 0 || m === ms[i - 1] + 1); return ms.length === 1 ? `${PE_MESES[ms[0] - 1]}/${a}` : seq ? `${PE_MESES[ms[0] - 1]}–${PE_MESES[ms.at(-1) - 1]}/${a}` : `${ms.length} meses de ${ano}`; },
+  fechHtml() {
+    const u = this.ui, A = this.ANO_BASE156; if (u.ano !== A && u.ano !== A + 1) return '';
+    const f = this.fechamento156(); if (!f) return u.ano === A ? Vendas156Painel.cargaHtml() : '';
+    const n0 = Fmt.brl0, n2 = Fmt.brl, card = (k, v, d, cls = '') => `<div class="pe-kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`, a2 = String(A).slice(2);
+    const gG = this.cresc156(''), pg = Number.isFinite(gG) ? gG : 0, lj = f.ativas.n;
+    const metaTxt = f.mesesMeta.length ? `<span class="pill neutral pe-meta156" title="Nestes meses ainda não há realizado: vale a meta orçada importada">${this.rotMeses156(f.mesesMeta, A).replace(/\/\d+$/, '/' + a2)}: Meta orçada</span>` : '';
+    if (u.ano === A) {
+      const gP = this.docAno(A + 1)?.crescimento, gTxt = gP != null && gP !== '' ? `${Fmt.num(Number(gP), 1)}%` : '0% (sem crescimento informado)';
+      return `<div class="panel pe-fech" id="peFechBox"><div class="pe-fech-h"><div><b>Fechamento projetado ${A}</b> ${metaTxt}</div><span class="hint">Realizado importado + meta orçada onde ainda não há realizado · ${f.n} loja(s) com histórico (${lj} ativa(s) no Ponto de Equilíbrio)</span></div>
+        <div class="pe-kpis pe-k4">${card('Realizado ' + this.rotMeses156(f.mesesReal, A), n2(f.real), `${f.n} loja(s) · vendas do histórico de faturamento`)}
+          ${card((f.mesesMeta.length ? this.rotMeses156(f.mesesMeta, A) : 'Meta') + ' · meta orçada', n2(f.meta), f.mesesMeta.length ? 'soma das metas importadas (lojas sem meta ficam de fora)' : 'sem meta importada')}
+          ${card('Fechamento projetado ' + A, n2(f.total), `realizado + meta orçada · ${lj ? n0(f.ativas.total) + ' nas ' + lj + ' lojas ativas' : ''}`, 'pe-fech-tot')}
+          ${card('Projeção ' + (A + 1), n2(f.proj), `lojas ativas · fechamento × (1 + crescimento: ${gTxt}) · altere em ${A + 1}`)}</div></div>`;
+    }
+    const ed = this.podeEditar(), p = this.params(), v = p.crescimento ?? '', var27 = f.projBase ? (f.proj / f.projBase - 1) * 100 : null;
+    return `<div class="panel pe-fech" id="peFechBox"><div class="pe-fech-h"><div><b>Projeção ${u.ano} · base: fechamento ${A}</b> ${metaTxt}</div><span class="hint">Cada loja: mesmo mês do fechamento ${A} × (1 + crescimento). Vazio = 0%. Lojas sem fechamento ${A} usam a média cadastral (quando ligada).</span></div>
+      <div class="pe-kpis pe-k4">${card('Fechamento ' + A, n2(f.total), `${f.n} loja(s) · ${lj} ativa(s): ${n0(f.ativas.total)}`)}
+        <div class="pe-kpi pe-cresc156"><div class="k"><label for="pe_crescimento">% Crescimento Faturamento Bruto (vs. Realizado/Fechamento ${A})</label></div><div class="v"><input type="number" step="0.1" min="-100" max="1000" class="pe-in" id="pe_crescimento" data-a="pe-in" data-k="crescimento" value="${v}" placeholder="0" ${ed ? '' : 'disabled'}> <span class="pe-pct">%</span></div><div class="d">global · ajuste por loja na tabela “Rateio parametrizado e faturamento”</div></div>
+        ${card('Projeção ' + u.ano, n2(f.proj), `soma dos 12 meses das lojas ativas`)}
+        ${card('Variação sobre ' + A, var27 == null ? '—' : (var27 >= 0 ? '+' : '−') + Fmt.pct(Math.abs(var27), 1), `projeção ÷ fechamento das lojas ativas (${n0(f.projBase)})`)}</div></div>`;
   },
 
   /* ---------------- Painel Global (taxas % e despesas R$ para rateio) ---------------- */
@@ -20973,7 +21379,7 @@ const PontoEquilibrio = {
   },
 
   /* ---------------- motor de cálculo ---------------- */
-  calcMes(mes) { this.params(); return this.memoMapa('mes', this.chaveDados(), mes, () => this._calcMes(mes)); },
+  calcMes(mes) { this.params(); return this.memoMapa('mes', this.chaveMes(mes), mes, () => this._calcMes(mes)); },
   _calcMes(mes) {
     const g = this.painelEfetivo(mes), mc = Math.max(0, 1 - PE_DEDUCOES.reduce((a, k) => a + (Number(g[k]) || 0), 0) / 100), L = (Number(g.lucro) || 0) / 100, rat = this.rateioEfetivo();
     const linhas = this.lojas().map(l => {
@@ -20989,12 +21395,16 @@ const PontoEquilibrio = {
     const ms = u.semestre === 1 ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12];
     return ms.filter(m => this.lojas().some(l => this.fat(l, m).v > 0));
   },
-  calcular() { this.params(); const u = this.ui; return this.memo('calc', [this.chaveDados(), u.periodo, u.semestre, u.mes, u.loja].join('|'), () => this._calcular()); },
+  /** v15.6 · memória por competência e cenário: cada (mês | semestre) calculado fica guardado até o banco/parâmetros mudarem; trocar de mês, de semestre ou de loja não recalcula. */
+  calcular() {
+    this.params(); const u = this.ui, c = this.memoMapa('calc', this.chaveDados(), [u.periodo, u.semestre, u.mes].join('|'), () => this._calcular());
+    return u.loja ? (c._sel?.id === u.loja ? c._sel.c : (c._sel = { id: u.loja, c: { ...c, sel: c.linhas.find(x => x.id === u.loja) || c.rede } }).c) : c;
+  },
   _calcular() {
     const ms = this.mesesDoPeriodo(), por = new Map(), mcs = [], Ls = [], g = Object.fromEntries(PE_DESPESAS.map(([k]) => [k, 0]));
     ms.forEach(m => { const cm = this.calcMes(m); mcs.push(cm.mc); Ls.push(cm.L); PE_DESPESAS.forEach(([k]) => { g[k] += Number(cm.g[k]) || 0; }); cm.linhas.forEach(x => {
-      const a = por.get(x.id) || { l: x.l, id: x.id, s: x.s, R: 0, mcV: 0, lucroV: 0, folhaSal: 0, folhaEnc: 0, pessoas: 0, agua: 0, energia: 0, iptu: 0, ocupacao: 0, cp: 0, rOp: 0, rMk: 0, rNop: 0, fonteR: new Set(), origens: new Set() };
-      if (x.origem) a.origens.add(x.origem); a.R += x.R; a.mcV += x.mcV; a.lucroV += x.lucroV; a.folhaSal += x.folha.salarios; a.folhaEnc += x.folha.encargos; a.pessoas = Math.max(a.pessoas, x.folha.pessoas); a.agua += x.util.agua; a.energia += x.util.energia; a.iptu += x.util.iptu; a.ocupacao += x.util.ocupacao;
+      const a = por.get(x.id) || { l: x.l, id: x.id, s: x.s, R: 0, mcV: 0, lucroV: 0, folhaSal: 0, folhaEnc: 0, pessoas: 0, agua: 0, energia: 0, iptu: 0, ocupacao: 0, t13: 0, cp: 0, rOp: 0, rMk: 0, rNop: 0, fonteR: new Set(), origens: new Set() };
+      if (x.origem) a.origens.add(x.origem); a.R += x.R; a.mcV += x.mcV; a.lucroV += x.lucroV; a.folhaSal += x.folha.salarios; a.folhaEnc += x.folha.encargos; a.pessoas = Math.max(a.pessoas, x.folha.pessoas); a.agua += x.util.agua; a.energia += x.util.energia; a.iptu += x.util.iptu; a.ocupacao += x.util.ocupacao; a.t13 += x.util.t13 || 0;
       a.cp += x.cp; a.rOp += x.rOp; a.rMk += x.rMk; a.rNop += x.rNop; a.fonteR.add(x.fonteR); por.set(x.id, a);
     }); });
     const med = xs => xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : 0, mc0 = med(mcs), L0 = med(Ls);
@@ -21009,7 +21419,7 @@ const PontoEquilibrio = {
         folga: mc && fixTot && a.R ? a.R / (fixTot / mc) - 1 : null, folha: a.folhaSal + a.folhaEnc, utilTot: a.agua + a.energia }; };
     const linhas = [...por.values()].map(fin);
     const soma = k => linhas.reduce((t, x) => t + (x[k] || 0), 0);
-    let rede = fin({ id: '', l: { nome: 'Rede' }, ...Object.fromEntries(['s', 'R', 'mcV', 'lucroV', 'folhaSal', 'folhaEnc', 'pessoas', 'agua', 'energia', 'iptu', 'ocupacao', 'cp', 'rOp', 'rMk', 'rNop'].map(k => [k, soma(k)])), fonteR: new Set(linhas.flatMap(x => [...x.fonteR])), origens: new Set(linhas.flatMap(x => [...x.origens])) });
+    let rede = fin({ id: '', l: { nome: 'Rede' }, ...Object.fromEntries(['s', 'R', 'mcV', 'lucroV', 'folhaSal', 'folhaEnc', 'pessoas', 'agua', 'energia', 'iptu', 'ocupacao', 't13', 'cp', 'rOp', 'rMk', 'rNop'].map(k => [k, soma(k)])), fonteR: new Set(linhas.flatMap(x => [...x.fonteR])), origens: new Set(linhas.flatMap(x => [...x.origens])) });
     if (this.v65()) { // v13.65: a Rede soma SÓ o realizado informado/importado (sem estimativa pela média); sem nenhum realizado no período → zerado
       const comR = linhas.filter(x => x.realizado), somaR = k => comR.reduce((t, x) => t + (x[k] || 0), 0);
       rede = fin({ id: '', l: { nome: 'Rede' }, ...Object.fromEntries(['s', 'folhaSal', 'folhaEnc', 'pessoas', 'agua', 'energia', 'iptu', 'ocupacao', 'cp', 'rOp', 'rMk', 'rNop'].map(k => [k, soma(k)])), R: somaR('R'), mcV: somaR('mcV'), lucroV: somaR('lucroV'),
@@ -21017,7 +21427,7 @@ const PontoEquilibrio = {
       rede.cobertura = { com: comR.length, total: linhas.length }; rede.projetado = comR.some(x => x.projetado); rede.projetadas = comR.filter(x => x.projetado).length;
     }
     rede.contagem = { meta: linhas.filter(x => x.status === 'meta').length, pe: linhas.filter(x => x.status === 'pe').length, abaixo: linhas.filter(x => x.status === 'abaixo').length, sem: linhas.filter(x => x.status === 'sem').length };
-    const sel = this.ui.loja ? linhas.find(x => x.id === this.ui.loja) || rede : rede;
+    const sel = rede;
     const somaPct = Math.round(Object.values(this.rateioEfetivo()).reduce((a, v) => a + Math.round((Number(v) || 0) * 100), 0)) / 100; // em centésimos: sem erro de ponto flutuante
     return { meses: ms, mc: rede.mc, L: rede.L, despesas: g, linhas, rede, sel, somaPct };
   },
@@ -21058,12 +21468,18 @@ const PontoEquilibrio = {
         <button role="radio" aria-checked="${!this.media()}" class="${this.media() ? '' : 'on'}" data-a="pe-base" data-v="mes"><span class="pe-vd" aria-hidden="true"></span><span><b>Parâmetros Mensais</b><small>Usando os dados do mês</small></span></button></div>`;
     const filtros = `<div class="pe-filtros panel">${visao}
         <div class="field"><label class="lbl" for="peAno">Ano</label><select id="peAno" data-a="pe-ano">${anos.map(a => `<option ${a === u.ano ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
+        <div class="field"><span class="lbl" title="Lojas de Shopping pagam 13º aluguel: na Competência (DRE) dezembro paga o aluguel em dobro; no Caixa o 13º sai em janeiro do ano seguinte.">Aluguel (13º Shopping)</span><div class="seg" id="peVisaoAlu" role="radiogroup" aria-label="Visão do 13º aluguel de Shopping"><button role="radio" aria-checked="${u.visaoAluguel !== 'caixa'}" class="${u.visaoAluguel !== 'caixa' ? 'on' : ''}" data-a="pe-alu" data-v="competencia" title="Competência (PE/DRE): o aluguel de dezembro das lojas de Shopping vale em dobro">Competência</button><button role="radio" aria-checked="${u.visaoAluguel === 'caixa'}" class="${u.visaoAluguel === 'caixa' ? 'on' : ''}" data-a="pe-alu" data-v="caixa" title="Caixa (PE financeiro): o 13º aluguel de dezembro é pago em janeiro do ano seguinte">Caixa</button></div></div>
         <div class="field"><span class="lbl">Período</span><div class="seg"><button class="${u.periodo === 'mes' ? 'on' : ''}" data-a="pe-periodo" data-v="mes">Por mês</button><button class="${u.periodo === 'semestre' ? 'on' : ''}" data-a="pe-periodo" data-v="semestre">Por semestre</button></div></div>
         <div class="field"><label class="lbl" for="peLoja">Por loja</label><select id="peLoja" data-a="pe-loja"><option value="">Rede · todas as lojas</option>${lojas.map(l => `<option value="${l.id}" ${l.id === u.loja ? 'selected' : ''}>${esc(this.rotulo(l))}</option>`).join('')}</select></div>
-        <div class="pe-meses" role="tablist" aria-label="${u.periodo === 'mes' ? 'Mês' : 'Semestre'}">${u.periodo === 'mes'
-          ? PE_MESES.map((r, i) => { const m = i + 1, tem = lojas.some(l => this.fat(l, m).fonte === 'informado') || PE_DESPESAS.some(([k]) => this.valorGlobal(m, k)); return `<button role="tab" aria-selected="${m === u.mes}" class="${m === u.mes ? 'on' : ''} ${tem ? 'tem' : ''}" data-a="pe-mes" data-v="${m}">${r}</button>`; }).join('')
-          : [1, 2].map(k => `<button role="tab" aria-selected="${k === u.semestre}" class="${k === u.semestre ? 'on' : ''}" data-a="pe-sem" data-v="${k}">${k}º semestre</button>`).join('')}</div></div>`;
-    return `<div class="pe-root">${head}${filtros}<div id="peAvisos">${this.avisosHtml(c)}</div>${this.renderPainelGlobal(c, perTxt)}${this.renderLojas(c, perTxt)}</div>`;
+        <div class="pe-meses" id="peMeses" data-modo="${u.periodo}" data-mut94="off" role="tablist" aria-label="${u.periodo === 'mes' ? 'Mês' : 'Semestre'}">${this.mesesHtml()}</div></div>`;
+    return `<div class="pe-root">${head}${filtros}<div id="peAvisos" data-mut94="off">${this.avisosHtml(c)}</div>${this.renderPainelGlobal(c, perTxt)}${this.renderLojas(c, perTxt)}</div>`;
+  },
+  /** v15.6 · pílulas de mês/semestre; o "tem dados" de cada mês (12 × lojas) fica memorizado */
+  temMeses() { const lojas = this.lojas(); return this.memo('temMes', this.chaveDados(), () => PE_MESES.map((_, i) => lojas.some(l => this.fat(l, i + 1).fonte === 'informado') || PE_DESPESAS.some(([k]) => this.valorGlobal(i + 1, k)))); },
+  mesesHtml() {
+    const u = this.ui, tem = this.temMeses();
+    return u.periodo === 'mes' ? PE_MESES.map((r, i) => { const m = i + 1; return `<button role="tab" aria-selected="${m === u.mes}" class="${m === u.mes ? 'on' : ''} ${tem[i] ? 'tem' : ''}" data-a="pe-mes" data-v="${m}">${r}</button>`; }).join('')
+      : [1, 2].map(k => `<button role="tab" aria-selected="${k === u.semestre}" class="${k === u.semestre ? 'on' : ''}" data-a="pe-sem" data-v="${k}">${k}º semestre</button>`).join('');
   },
   perTxt(c) { const u = this.ui; return u.periodo === 'mes' ? `${PE_MESES[u.mes - 1]}/${u.ano}` : `${u.semestre}º semestre/${u.ano}${c.meses.length ? ` · ${c.meses.length} ${c.meses.length === 1 ? 'mês' : 'meses'} com faturamento` : ''}`; },
   avisosHtml(c) {
@@ -21090,9 +21506,13 @@ const PontoEquilibrio = {
   },
   /** Seção 1 · Painel Global: Taxas Globais (%) | Despesas Globais para Rateio (R$/mês) + cards de resumo. */
   renderPainelGlobal(c, perTxt) {
+    const media = this.media();
+    return `<section class="pe-secao ${media ? 'pe-media' : ''}" id="peGlob" aria-labelledby="peS1"><div id="peGlobCorpo" data-mut94="off">${this.globalCorpo(c, perTxt)}</div><div id="peCardsG" data-mut94="off">${this.cardsGlobal(c, perTxt)}</div><div id="peFech" data-mut94="off">${this.fechHtml()}</div></section>`;
+  },
+  globalCorpo(c, perTxt) {
     const u = this.ui, media = this.media(), editaMes = !media && u.periodo === 'mes', mm = mm2(u.mes), med = this.mediaAno(), r2 = v => v == null ? '' : Math.round(v * 100) / 100;
     const irMensal = cls => `<button type="button" class="btn sm pe-ir-mensal ${cls || ''}" data-a="pe-base" data-v="mes"><span aria-hidden="true">🔒</span> Ir para visão Mensal para editar</button>`;
-    const trava = campo => `<div class="pe-lockf" title="Média do ano (somente leitura) · use “Ir para visão Mensal para editar”">${campo}<span class="pe-lock" aria-hidden="true">🔒</span></div>`; // v13.53
+    const trava = campo => `<div class="pe-lockf" title="Média do ano (somente leitura) · use “Ir para visão Mensal para editar”">${campo}<span class="pe-lock" aria-hidden="true">🔒</span></div>`;
     const nota = media ? `Visão <b>Parâmetros Globais</b>: valores = média do ano ${u.ano} (taxas: meses informados; despesas: ${med.mesesDespesas} ${med.mesesDespesas === 1 ? 'mês preenchido' : 'meses preenchidos'}). Os campos ficam travados 🔒 — para editar, vá para a visão <b>Mensal</b>.`
       : u.periodo === 'mes' ? `Visão <b>Parâmetros Mensais</b>: valores de <b>${PE_MESES[u.mes - 1]}/${u.ano}</b>. Taxa vazia herda o último mês informado (ou o padrão).` : 'Visão <b>Parâmetros Mensais</b> por semestre: cada mês usa os próprios valores. Escolha <b>Por mês</b> para editar.';
     const campoT = ([k, r]) => {
@@ -21103,14 +21523,14 @@ const PontoEquilibrio = {
     const campoD = ([k, r]) => media
       ? `<div class="field"><label class="lbl" for="pe_global_${mm}_${k}">${r}</label>${trava(this.inp(`global.${mm}.${k}`, r2(med.v[k]), { dis: true }))}<span class="hint">média anual</span></div>`
       : `<div class="field"><label class="lbl" for="pe_global_${mm}_${k}">${r}</label>${this.inp(`global.${mm}.${k}`, editaMes ? this.valorGlobal(u.mes, k) : '', { dis: !editaMes })}<span class="hint">${editaMes ? `média anual: ${Fmt.brl0(med.v[k])}` : '—'}</span></div>`;
-    return `<section class="pe-secao ${media ? 'pe-media' : ''}" aria-labelledby="peS1"><div class="pe-secao-h"><div><span class="pe-num">1</span><h2 id="peS1">Painel Global</h2><p class="sub">${nota}</p>${media ? irMensal('pe-ir-dest') : ''}</div>${this.salvarHtml()}</div>
+    return `<div class="pe-secao-h"><div><span class="pe-num">1</span><h2 id="peS1">Painel Global</h2><p class="sub">${nota}</p>${media ? irMensal('pe-ir-dest') : ''}</div>${this.salvarHtml()}</div>
       <div class="pe-global">
         <div class="panel pe-gcol"><div class="pe-gcol-h"><h3>Taxas Globais (%)</h3>${media ? irMensal() : ''}</div><p class="hint">Percentuais sobre a venda; imposto, CMV, taxas de cartão e comissões são deduzidos na margem de contribuição.</p><div class="form-grid pe-g1">${PE_TAXAS.map(campoT).join('')}</div></div>
         <div class="panel pe-gcol"><div class="pe-gcol-h"><h3>Despesas Globais para Rateio (R$/mês)</h3>${media ? irMensal() : ''}</div><p class="hint">Distribuídas às lojas pelo % de representatividade de vendas.</p>
           <div class="form-grid pe-g2">${PE_FIXOS.map(campoD).join('')}</div><h4 class="pe-h4">Despesas variáveis com rateio</h4><div class="form-grid pe-g2">${PE_VAR_RATEIO.map(campoD).join('')}</div></div></div>
       <div class="panel pe-proj"><div class="pe-proj-campo"><h3>Parâmetros da Folha · projeção</h3><div class="field"><label class="lbl" for="pe_reajusteFolha">Reajuste/Dissídio Anual da Folha (%)</label>${this.inp('reajusteFolha', this.params().reajusteFolha, { attrs: 'max="100" placeholder="5"' })}<span class="hint">vale para ${u.ano} · padrão 5,0% · aplicado sobre a folha do mesmo mês do ano anterior</span></div></div>
         <div id="peProjInfo" class="pe-proj-info">${this.projInfoHtml()}</div></div>
-      <div id="peCardsG">${this.cardsGlobal(c, perTxt)}</div></section>`;
+      `;
   },
   /** v13.55 · de onde vêm a folha e a ocupação do período (importada · projetada · cadastro) — repintado ao digitar. */
   rotRef(ref) { const [a, m] = String(ref).split('-'); return `${PE_MESES[Number(m) - 1]}/${a}`; },
@@ -21196,68 +21616,147 @@ const PontoEquilibrio = {
   },
   /** v13.54 · status visual (Meta × Realizado). */
   badge(st) { const B = { meta: ['🟢', 'Meta Atingida', 'ok'], pe: ['🟡', 'Acima do P.E. (Sem Meta)', 'warn'], abaixo: ['🔴', 'Abaixo do P.E. (Prejuízo)', 'bad'], sem: ['⚪', 'Sem realizado', 'neutral'] }[st] || ['⚪', 'Sem realizado', 'neutral']; return `<span class="pill ${B[2]} pe-st pe-st-${st}"><span aria-hidden="true">${B[0]}</span> ${B[1]}</span>`; },
-  ORIGEM: { manual: '', painel: 'do painel', importado: 'importado', simulacao: 'simulação' },
-  tabelaLojas(c, perTxt) {
-    const u = this.ui;
-    const n = v => v == null || isNaN(v) ? '—' : Fmt.num(v, 0), folga = x => x.folga == null ? '—' : (x.folga >= 0 ? '+' : '−') + Fmt.pct(Math.abs(x.folga * 100), 1);
-    const lin = x => `<tr class="${x.id && x.id === u.loja ? 'pe-sel' : ''}"><td class="pe-tl"><b>${x.id ? 'Loja ' + esc(CodLoja.oficial(x.l.codigo || x.l.id) || x.l.codigo) : 'Rede'}</b>${x.id ? `<div class="cell-sub">${esc(x.l.nome)}</div>` : ''}${x.fonteR.has('media') && !this.v681() ? ' <span class="hint" title="Sem realizado: média do cadastro (estimativa)">*</span>' : ''}</td>
+  ORIGEM: { manual: '', painel: 'do painel', importado: 'importado', simulacao: 'simulação', meta: 'meta orçada', proj156: 'projeção · fechamento ' + (2026) + ' + crescimento' },
+  /** v15.6 · uma linha do demonstrativo (a mesma marcação serve à tabela clássica — telas estreitas — e à virtual) */
+  linhaDemo(x, vt, k) {
+    const u = this.ui, n = v => v == null || isNaN(v) ? '—' : Fmt.num(v, 0), folga = x => x.folga == null ? '—' : (x.folga >= 0 ? '+' : '−') + Fmt.pct(Math.abs(x.folga * 100), 1);
+    return `<tr class="${x.id && x.id === u.loja ? 'pe-sel' : ''}"${vt ? ` aria-rowindex="${k + 2}"` : ''}><td class="pe-tl"><b>${x.id ? 'Loja ' + esc(CodLoja.oficial(x.l.codigo || x.l.id) || x.l.codigo) : 'Rede'}</b>${x.id ? `<div class="cell-sub">${esc(x.l.nome)}</div>` : ''}${x.fonteR.has('media') && !this.v681() ? ' <span class="hint" title="Sem realizado: média do cadastro (estimativa)">*</span>' : ''}</td>
         <td class="num"><b>${n(x.R)}</b>${this.v681() && x.fonteR.has('media') ? '<div class="cell-sub pe-proj">(projetado por média)</div>' : ''}${[...(x.id ? x.origens : [])].filter(o => this.ORIGEM[o]).map(o => `<div class="cell-sub pe-orig pe-orig-${o}">${this.ORIGEM[o]}</div>`).join('')}</td><td class="num pe-dest">${n(x.meta)}</td><td class="num">${x.ating == null ? '—' : Fmt.pct(x.ating * 100, 1)}</td><td class="num ${x.desvio == null ? '' : x.desvio < 0 ? 'neg' : 'pos'}">${x.desvio == null ? '—' : (x.desvio >= 0 ? '+' : '−') + n(Math.abs(x.desvio))}</td><td>${this.badge(x.status)}</td>
         <td class="num pe-sep">${n(x.peOp)}</td><td class="num">${n(x.peTot)}</td><td class="num ${x.folga != null && x.folga < 0 ? 'neg' : 'pos'}">${folga(x)}</td><td class="num ${x.livre < 0 ? 'neg' : 'pos'}"><b>${n(x.livre)}</b></td>
-        <td class="num pe-sep">${Fmt.pct(x.s * 100, 1)}</td><td class="num">${n(x.mcV)}</td><td class="num">${n(x.folha)}</td><td class="num">${n(x.utilTot)}</td><td class="num">${n(x.iptu)}</td><td class="num">${n(x.ocupacao)}</td><td class="num">${n(x.rOp + x.rMk)}</td><td class="num">${n(x.rNop)}</td></tr>`;
-    const tabela = `<div class="panel"><div class="row between"><h2>Demonstrativo por loja · ${perTxt}</h2><span class="hint">valores em R$ · Painel Global: ${this.media() ? 'média do ano' : 'dados do mês'}</span></div>
-        <div class="tbl-wrap"><table class="pe-tab"><thead><tr><th>Loja</th><th class="num">Faturamento Realizado</th><th class="num">Meta c/ lucro</th><th class="num">% Atingimento</th><th class="num">Desvio (R$)</th><th>Status</th><th class="num pe-sep">P.E. Operac.</th><th class="num">P.E. Total</th><th class="num">Folga</th><th class="num">Margem livre</th><th class="num pe-sep">Rateio %</th><th class="num">Marg. contrib.</th><th class="num">Folha + enc.</th><th class="num">Água + energia</th><th class="num">IPTU</th><th class="num" title="Aluguel + condomínio + fundo de promoção + depósito extra">Ocupação + depósito</th><th class="num">Rateio sede + mkt</th><th class="num">Rateio capex / não op.</th></tr></thead>
-        <tbody>${c.linhas.map(lin).join('')}</tbody><tfoot>${lin(c.rede)}</tfoot></table></div></div>`;
-    return tabela;
+        <td class="num pe-sep">${Fmt.pct(x.s * 100, 1)}</td><td class="num">${n(x.mcV)}</td><td class="num">${n(x.folha)}</td><td class="num">${n(x.utilTot)}</td><td class="num">${n(x.iptu)}</td><td class="num">${n(x.ocupacao)}${this.tag13(x)}</td><td class="num">${n(x.rOp + x.rMk)}</td><td class="num">${n(x.rNop)}</td></tr>`;
   },
-  rateioTotal(c) { const u = this.ui, editaMes = u.periodo === 'mes'; return `<tr><td>Total</td><td class="num ${Math.abs(c.somaPct - 100) > 0.05 ? 'neg' : 'pos'}"><b>${Fmt.pct(c.somaPct, 2)}</b></td><td class="num">${editaMes ? Fmt.brl0(this.lojas().reduce((a, l) => a + this.fat(l, u.mes).v, 0)) : ''}</td></tr>`; },
+  /** colunas do demonstrativo: rótulo, classe, largura (px), tipo e chave de ordenação */
+  cabDemo() {
+    const ST = { meta: 0, pe: 1, abaixo: 2, sem: 3 };
+    return [{ r: 'Loja', c: 'pe-tl', w: 150, t: 'txt', k: x => x.id ? String(CodLoja.oficial(x.l.codigo || x.l.id) || x.l.codigo) : null },
+      { r: 'Faturamento Realizado', c: 'num', w: 128, t: 'num', k: x => x.R }, { r: 'Meta c/ lucro', c: 'num', w: 112, t: 'num', k: x => x.meta }, { r: '% Atingimento', c: 'num', w: 98, t: 'num', k: x => x.ating },
+      { r: 'Desvio (R$)', c: 'num', w: 112, t: 'num', k: x => x.desvio }, { r: 'Status', c: '', w: 196, t: 'txt', k: x => ST[x.status] },
+      { r: 'P.E. Operac.', c: 'num pe-sep', w: 112, t: 'num', k: x => x.peOp }, { r: 'P.E. Total', c: 'num', w: 108, t: 'num', k: x => x.peTot }, { r: 'Folga', c: 'num', w: 82, t: 'num', k: x => x.folga }, { r: 'Margem livre', c: 'num', w: 112, t: 'num', k: x => x.livre },
+      { r: 'Rateio %', c: 'num pe-sep', w: 86, t: 'num', k: x => x.s }, { r: 'Marg. contrib.', c: 'num', w: 112, t: 'num', k: x => x.mcV }, { r: 'Folha + enc.', c: 'num', w: 106, t: 'num', k: x => x.folha }, { r: 'Água + energia', c: 'num', w: 100, t: 'num', k: x => x.utilTot },
+      { r: 'IPTU', c: 'num', w: 84, t: 'num', k: x => x.iptu }, { r: 'Ocupação + depósito', c: 'num', w: 112, t: 'num', k: x => x.ocupacao }, { r: 'Rateio sede + mkt', c: 'num', w: 112, t: 'num', k: x => x.rOp + x.rMk }, { r: 'Rateio capex / não op.', c: 'num', w: 122, t: 'num', k: x => x.rNop }];
+  },
+  tabelaLojas(c, perTxt) {
+    const th = this.cabDemo().map((x, i) => `<th class="${/num/.test(x.c) ? 'num ' : ''}${/pe-sep/.test(x.c) ? 'pe-sep' : ''}"${x.r === 'Ocupação + depósito' ? ' title="Aluguel + condomínio + fundo de promoção + depósito extra"' : ''}>${esc(x.r)}</th>`).join('');
+    return `<div class="panel"><div class="row between"><h2>Demonstrativo por loja · ${perTxt}</h2><span class="hint">valores em R$ · Painel Global: ${this.media() ? 'média do ano' : 'dados do mês'}</span></div>
+        <div class="tbl-wrap"><table class="pe-tab"><thead><tr>${th}</tr></thead>
+        <tbody>${c.linhas.map(x => this.linhaDemo(x)).join('')}</tbody><tfoot>${this.linhaDemo(c.rede)}</tfoot></table></div></div>`;
+  },
+  /** v15.6 · demonstrativo em tabela VIRTUAL (telas largas): painel com título + janela de linhas */
+  vtModo() { return window.innerWidth > 900; },
+  _vt: {},
+  painelDemoVT(perTxt) { return `<div class="panel"><div class="row between"><h2 id="peDemoTit">Demonstrativo por loja · ${perTxt}</h2><span class="hint" id="peDemoHint">valores em R$ · Painel Global: ${this.media() ? 'média do ano' : 'dados do mês'}</span></div><div id="peVTdemo" data-mut94="off"></div></div>`; },
+  exportarVT(vt, titulo) { const d = vt.dadosExport(); TabelaPro.abrirExportarDados({ titulo, cab: d.cab, kinds: d.kinds, linhas: d.linhas, filtros: TabelaPro.filtros(), ordem: d.ordem, total: d.total }); },
+  /** redesenha o demonstrativo: virtual em tela larga; clássico (cartões no celular) em tela estreita */
+  pintarTabela(c, per) {
+    const box = document.getElementById('peTabela'); if (!box) return;
+    if (!this.vtModo()) { if (this._vt.demo) { this._vt.demo.destruir(); this._vt.demo = null; box._pe = null; } if (this.put('peTabela', this.tabelaLojas(c, per))) UI.rotularTabelas(box); return; }
+    let vt = this._vt.demo;
+    if (!vt || !vt.vivo() || !document.getElementById('peVTdemo')) {
+      box.innerHTML = this.painelDemoVT(per); box._pe = null;
+      this.ui.ordem ||= {}; const tit = () => `Ponto de Equilíbrio · Demonstrativo por loja · ${this.perTxt(this.calcular())}`;
+      vt = this._vt.demo = new VTabela({ id: 'demo', rotulo: 'Demonstrativo por loja', cab: this.cabDemo(), h: 58, tr: (x, k) => this.linhaDemo(x, true, k), barra: !!g99(), ordem: this.ui.ordem.demo || null,
+        aoOrdenar: o => { this.ui.ordem.demo = o; }, exportar: v => this.exportarVT(v, tit()) }).montar(document.getElementById('peVTdemo'));
+    }
+    const t = document.getElementById('peDemoTit'); if (t) t.textContent = `Demonstrativo por loja · ${per}`; const h = document.getElementById('peDemoHint'); if (h) h.textContent = `valores em R$ · Painel Global: ${this.media() ? 'média do ano' : 'dados do mês'}`;
+    vt.definir(c.linhas, this.linhaDemo(c.rede));
+  },
+  rateioTotal(c) { const u = this.ui, editaMes = u.periodo === 'mes'; return `<tr><td>Total</td><td class="num ${Math.abs(c.somaPct - 100) > 0.05 ? 'neg' : 'pos'}"><b>${Fmt.pct(c.somaPct, 2)}</b></td><td class="num">${editaMes ? Fmt.brl0(this.lojas().reduce((a, l) => a + this.fat(l, u.mes).v, 0)) : ''}</td>${u.ano === this.ANO_BASE156 + 1 && this.base156().size > 0 ? '<td></td>' : ''}</tr>`; },
   /** Seção 2 · Dados por loja: cards da seleção, gráficos, demonstrativo, rateio/faturamento e dados integrados. */
   renderLojas(c, perTxt) {
-    const u = this.ui, s = c.sel, n0 = Fmt.brl0, lojas = this.lojas(), mm = mm2(u.mes), editaMes = u.periodo === 'mes';
+    const u = this.ui, lojas = this.lojas(), editaMes = u.periodo === 'mes';
     const nomeSel = u.loja ? this.rotulo(lojas.find(l => l.id === u.loja) || { nome: '' }) : 'Rede (todas as lojas)';
     const ed = this.podeEditar(), bloqMes = editaMes ? '' : 'disabled title="Escolha Por mês"';
     const acoes = `<div class="panel pe-acoes-fat"><div><b id="peAcoesTit">Faturamento Realizado · ${editaMes ? `${PE_MESES[u.mes - 1]}/${u.ano}` : 'escolha um mês'}</b><span class="hint">Informe na tabela de rateio, ou carregue em lote:</span></div>
-        ${ed ? `<div class="row pe-acoes-bts"><button class="btn sec" data-a="pe-fat-painel" ${bloqMes}><span aria-hidden="true">⟳</span> Puxar do Painel</button><button class="btn" data-a="pe-realizado" title="Planilha padrão: mês/ano na célula A1 (ex.: META MÊS 09/2026), lojas na coluna A a partir da linha 6 e vendas do ano na coluna D"><span aria-hidden="true">⇪</span> Importar Realizado (.xlsx)</button><button class="btn sec" data-a="pe-fat-importar" ${bloqMes}><span aria-hidden="true">⇪</span> Importar Vendas (.xlsx)</button><button class="btn sec" data-a="pe-fat-meta" ${bloqMes}><span aria-hidden="true">🎯</span> Preencher com a Meta (Simulação)</button></div>` : '<span class="hint">Somente leitura.</span>'}${this.v681() ? `<label class="check pe-usar-media"><input type="checkbox" data-a="pe-usar-media" ${u.usarMedia ? 'checked' : ''}><span>Usar média cadastral para lojas sem importação</span></label>` : ''}</div>`;
-    const graficos = `<div class="pe-graf" id="peGraf">${this.grafTextos(c).map(([id, t, sub, aria], k) => `<div class="panel"><div class="pe-gh" id="peGh${k}">${this.grafHead(t, sub)}</div><div class="chart-box pe-cb"><canvas id="${id}" role="img" aria-label="${esc(aria)}"></canvas></div></div>`).join('')}</div>`;
-    const p = this.params(), auto = !!p.rateioAuto, rat = this.rateioEfetivo();
-    const rateio = `<p class="hint" style="margin:0 0 10px">O <b>% de representatividade de vendas</b> fatia as despesas do Painel Global (sede, capex, saídas não operacionais e marketing). ${editaMes ? `Faturamento de <b>${PE_MESES[u.mes - 1]}/${u.ano}</b>.` : 'Escolha <b>Por mês</b> para editar o faturamento.'} A chave de visão do topo não altera estes valores.</p>
+        ${ed ? `<div class="row pe-acoes-bts"><button class="btn sec" data-a="pe-fat-painel" ${bloqMes}><span aria-hidden="true">⟳</span> Puxar do Painel</button><button class="btn" data-a="pe-realizado" title="Planilha padrão: mês/ano na célula A1 (ex.: META MÊS 09/2026), lojas na coluna A a partir da linha 6 e vendas do ano na coluna D"><span aria-hidden="true">⇪</span> Importar Realizado (.xlsx)</button><button class="btn sec" data-a="pe-fat-importar" title="Vendas diárias por loja, metas do mês ou o formato mensal (Código da Loja + Faturamento): o painel reconhece pelo cabeçalho. Aceita 2 arquivos de uma vez."><span aria-hidden="true">⇪</span> Importar Vendas (.xlsx)</button><button class="btn sec" data-a="pe-fat-meta" ${bloqMes}><span aria-hidden="true">🎯</span> Preencher com a Meta (Simulação)</button></div>` : '<span class="hint">Somente leitura.</span>'}${this.v681() ? `<label class="check pe-usar-media"><input type="checkbox" data-a="pe-usar-media" ${u.usarMedia ? 'checked' : ''}><span>Usar média cadastral para lojas sem importação</span></label>` : ''}</div>`;
+    const graficos = `<div class="pe-graf" id="peGraf" data-mut94="off">${this.grafTextos(c).map(([id, t, sub, aria], k) => `<div class="panel"><div class="pe-gh" id="peGh${k}">${this.grafHead(t, sub)}</div><div class="chart-box pe-cb"><canvas id="${id}" role="img" aria-label="${esc(aria)}"></canvas></div></div>`).join('')}</div>`;
+    return `<section class="pe-secao" aria-labelledby="peS2"><div class="pe-secao-h"><div><span class="pe-num">2</span><h2 id="peS2">Dados por loja</h2><p class="sub" id="peS2sub">${esc(nomeSel)} · ${perTxt}</p></div></div>
+      ${acoes}<div id="peKpis" data-mut94="off">${this.kpisLoja(c, perTxt)}</div>${graficos}<div id="peTabela" data-mut94="off">${this.vtModo() ? '' : this.tabelaLojas(c, perTxt)}</div>
+      ${this.secao('rateio', 'Rateio parametrizado e faturamento', 'Representatividade de vendas e faturamento por loja', () => this.corpoRateio(c))}
+      ${this.secao('integ', 'Dados integrados (Gestão de Lojas e RH)', 'Água, energia, IPTU, ocupação e folha das lojas', () => this.corpoInteg())}
+      ${this.renderComo()}</section>`;
+  },
+  /** v15.6 · seções recolhíveis preguiçosas: o corpo só é montado (e atualizado) quando a seção está aberta */
+  secao(k, titulo, sub, corpo) {
+    const ab = this.ui.aberto[k];
+    return `<div class="panel pe-sec ${ab ? 'aberta' : ''}" id="peSec_${k}"><button class="pe-sec-h" data-a="pe-sec" data-v="${k}" aria-expanded="${ab}"><span><b>${titulo}</b><small>${sub}</small></span><i aria-hidden="true">${ab ? '−' : '+'}</i></button>${ab ? `<div class="pe-sec-c" id="peSecC_${k}" data-mut94="off">${typeof corpo === 'function' ? corpo() : corpo}</div>` : ''}</div>`;
+  },
+  /** corpo da seção "Rateio parametrizado e faturamento" (tabela editável: fica completa no DOM para o Tab percorrer os campos) */
+  corpoRateio(c) {
+    const u = this.ui, lojas = this.lojas(), mm = mm2(u.mes), editaMes = u.periodo === 'mes', p = this.params(), auto = !!p.rateioAuto, rat = this.rateioEfetivo(), cres = u.ano === this.ANO_BASE156 + 1 && this.base156().size > 0;
+    return `<p class="hint" style="margin:0 0 10px">O <b>% de representatividade de vendas</b> fatia as despesas do Painel Global (sede, capex, saídas não operacionais e marketing). ${editaMes ? `Faturamento de <b>${PE_MESES[u.mes - 1]}/${u.ano}</b>.` : 'Escolha <b>Por mês</b> para editar o faturamento.'} A chave de visão do topo não altera estes valores.</p>
       ${this.podeEditar() ? `<div class="pe-rat-acoes"><button class="btn sec sm" data-a="pe-sugerir" ${auto ? 'disabled title="O recálculo automático já mantém o % em dia"' : ''}>Sugerir % pela média de faturamento das lojas</button>
         <label class="check pe-rat-auto"><input type="checkbox" data-a="pe-rateio-auto" ${auto ? 'checked' : ''}><span>Recalcular % de rateio automaticamente ao alterar/importar faturamentos</span></label></div>` : ''}
       <p class="hint" style="margin:6px 0 10px">Sugestão = média do Faturamento Realizado informado em ${u.ano} (ou a média do cadastro, para loja sem realizado), fechando em exatamente 100,00% pelo método do maior resto.${auto ? ' <b>Recálculo automático ligado:</b> a tabela acompanha cada faturamento digitado, importado, puxado do painel ou simulado e cada mudança da média no cadastro da loja.' : ''}</p>
-      <div class="tbl-wrap"><table class="pe-tab-in"><thead><tr><th>Loja</th><th class="num">% representatividade</th><th class="num">Faturamento Realizado ${editaMes ? PE_MESES[u.mes - 1] : ''} (R$)</th></tr></thead><tbody>
-      ${lojas.map(l => { const f = this.fat(l, u.mes); return `<tr><td>${esc(this.rotulo(l))}</td><td class="num">${this.inp('rateio.' + l.id, auto ? rat[l.id] : p.rateio?.[l.id], { dis: auto, attrs: 'max="100" aria-label="Representatividade ' + esc(l.nome) + '"' + (auto ? ' title="Calculado automaticamente"' : '') })}</td><td class="num">${editaMes ? this.inp(`fat.${l.id}.${mm}`, p.fat?.[l.id]?.[mm], { attrs: `placeholder="${f.fonte === 'media' ? 'média ' + Fmt.num(f.v, 0) : ''}" aria-label="Faturamento Realizado ${esc(l.nome)}"` }) + (f.origem && this.ORIGEM[f.origem] ? `<div class="cell-sub pe-orig pe-orig-${f.origem}">${this.ORIGEM[f.origem]}</div>` : '') : '<span class="hint">—</span>'}</td></tr>`; }).join('')}
-      </tbody><tfoot id="peRatTot">${this.rateioTotal(c)}</tfoot></table></div>
-`;
-    const integ = `<p class="hint" style="margin:0 0 10px">Buscados automaticamente (não mudam com a chave de visão): água, energia e IPTU da aba <b>Despesas fixas</b> da Gestão de Lojas (média mensal); aluguel, condomínio e fundo (o maior entre contrato do Módulo 3 e cadastro) e depósito extra do cadastro — carregáveis em lote por <b>Importar Ocupação (.xlsx)</b>; folha do <b>RH</b>: a <b>folha importada</b> do mês (salário contratual por CPF) ou, sem ela, o cadastro (salário vigente no mês, pelo histórico) + encargos dos Parâmetros da folha. Meses futuros sem folha usam a do mesmo mês do ano anterior + o dissídio; anos futuros reajustam a ocupação no aniversário do contrato (valores abaixo já reajustados).</p>
-      <div class="tbl-wrap"><table class="pe-tab"><thead><tr><th>Loja</th><th class="num">Água</th><th class="num">Energia</th><th class="num">IPTU</th><th class="num">Aluguel</th><th class="num">Condomínio</th><th class="num">Fundo promoção</th><th class="num">Depósito extra</th><th class="num">Reajuste aluguel</th><th class="num">Pessoas</th><th class="num">Salários ${PE_MESES[u.mes - 1]}</th><th class="num">Encargos</th><th class="num">Folha total</th></tr></thead><tbody>
-      ${lojas.map(l => { const ut = this.ocupacaoMes(l, u.mes), f = this.folha(l, u.mes), rj = ut.rj || {}; return `<tr><td>${esc(this.rotulo(l))}${ut.faltam?.length ? ` <span class="pill warn" title="Sem valor cadastrado">sem ${ut.faltam.map(x => ({ agua: 'água', energia: 'energia', iptu: 'IPTU' })[x]).join(', ')}</span>` : ''}</td><td class="num">${Fmt.brl0(ut.agua)}</td><td class="num">${Fmt.brl0(ut.energia)}</td><td class="num">${Fmt.brl0(ut.iptu)}</td><td class="num">${Fmt.brl0(ut.aluguel)}</td><td class="num">${Fmt.brl0(ut.condominio)}</td><td class="num">${Fmt.brl0(ut.fundo)}</td><td class="num">${Fmt.brl0(ut.deposito)}</td>
-        <td class="num">${rj.pct ? `${Fmt.num(rj.pct, 1)}% · ${rj.mes ? PE_MESES[rj.mes - 1] : 'Jan*'}${ut.fatorOcup > 1 ? `<div class="cell-sub">× ${Fmt.num(ut.fatorOcup, 4)} em ${PE_MESES[u.mes - 1]}</div>` : ''}` : '<span class="hint">—</span>'}</td>
-        <td class="num">${f.pessoas}${f.semSalario ? ` <span class="pill warn" title="Colaboradores sem salário cadastrado">${f.semSalario} sem salário</span>` : ''}</td><td class="num">${Fmt.brl0(f.salarios)}</td><td class="num">${Fmt.brl0(f.encargos)}</td><td class="num"><b>${Fmt.brl0(f.total)}</b></td></tr>`; }).join('')}</tbody></table></div>`;
-    return `<section class="pe-secao" aria-labelledby="peS2"><div class="pe-secao-h"><div><span class="pe-num">2</span><h2 id="peS2">Dados por loja</h2><p class="sub" id="peS2sub">${esc(nomeSel)} · ${perTxt}</p></div></div>
-      ${acoes}<div id="peKpis">${this.kpisLoja(c, perTxt)}</div>${graficos}<div id="peTabela">${this.tabelaLojas(c, perTxt)}</div>
-      ${this.secao('rateio', 'Rateio parametrizado e faturamento', 'Representatividade de vendas e faturamento por loja', rateio)}
-      ${this.secao('integ', 'Dados integrados (Gestão de Lojas e RH)', 'Água, energia, IPTU, ocupação e folha das lojas', integ)}
-      ${this.renderComo()}</section>`;
+      <div class="tbl-wrap"><table class="pe-tab-in"><thead><tr><th>Loja</th><th class="num">% representatividade</th><th class="num">Faturamento Realizado ${editaMes ? PE_MESES[u.mes - 1] : ''} (R$)</th>${cres ? `<th class="num" title="Crescimento sobre o fechamento ${this.ANO_BASE156}: vazio = usa o global (${Fmt.num(this.cresc156(''), 1)}%)">Cresc. ${u.ano} (%)</th>` : ''}</tr></thead><tbody>
+      ${lojas.map(l => { const f = this.fat(l, u.mes); return `<tr><td>${esc(this.rotulo(l))}</td><td class="num">${this.inp('rateio.' + l.id, auto ? rat[l.id] : p.rateio?.[l.id], { dis: auto, attrs: 'max="100" aria-label="Representatividade ' + esc(l.nome) + '"' + (auto ? ' title="Calculado automaticamente"' : '') })}</td><td class="num">${editaMes ? this.inp(`fat.${l.id}.${mm}`, p.fat?.[l.id]?.[mm], { attrs: `placeholder="${f.fonte === 'media' ? 'média ' + Fmt.num(f.v, 0) : (f.origem === 'meta' || f.origem === 'proj156') ? Fmt.num(f.v, 0) : ''}" aria-label="Faturamento Realizado ${esc(l.nome)}"` }) + (f.origem && this.ORIGEM[f.origem] ? `<div class="cell-sub pe-orig pe-orig-${f.origem}">${this.ORIGEM[f.origem]}</div>` : '') : '<span class="hint">—</span>'}</td>${cres ? `<td class="num">${this.base156().has(l.id) ? `<input type="number" step="0.1" min="-100" max="1000" class="pe-in" id="pe_crescLoja_${l.id.replace(/[^\w]/g, '_')}" data-a="pe-in" data-k="crescLoja.${l.id}" value="${p.crescLoja?.[l.id] ?? ''}" placeholder="${Fmt.num(this.cresc156(''), 1)}" ${this.podeEditar() ? '' : 'disabled'} aria-label="Crescimento ${esc(l.nome)}">` : '<span class="hint" title="Sem fechamento 2026">—</span>'}</td>` : ''}</tr>`; }).join('')}
+      </tbody><tfoot id="peRatTot">${this.rateioTotal(c)}</tfoot></table></div>`;
   },
-  secao(k, titulo, sub, corpo) {
-    const ab = this.ui.aberto[k];
-    return `<div class="panel pe-sec ${ab ? 'aberta' : ''}"><button class="pe-sec-h" data-a="pe-sec" data-v="${k}" aria-expanded="${ab}"><span><b>${titulo}</b><small>${sub}</small></span><i aria-hidden="true">${ab ? '−' : '+'}</i></button>${ab ? `<div class="pe-sec-c">${corpo}</div>` : ''}</div>`;
+  /** corpo da seção "Dados integrados": texto + tabela virtual (preenchida por pintarInteg) */
+  corpoInteg() {
+    return `<p class="hint" style="margin:0 0 10px">Buscados automaticamente (não mudam com a chave de visão): água, energia e IPTU da aba <b>Despesas fixas</b> da Gestão de Lojas (média mensal); aluguel, condomínio e fundo (o maior entre contrato do Módulo 3 e cadastro) e depósito extra do cadastro — carregáveis em lote por <b>Importar Ocupação (.xlsx)</b>; folha do <b>RH</b>: a <b>folha importada</b> do mês (salário contratual por CPF) ou, sem ela, o cadastro (salário vigente no mês, pelo histórico) + encargos dos Parâmetros da folha. Meses futuros sem folha usam a do mesmo mês do ano anterior + o dissídio; anos futuros reajustam a ocupação no aniversário do contrato (valores abaixo já reajustados).</p><div id="peVTinteg"></div>`;
   },
-  renderComo() {
-    return this.secao('como', 'Como calculamos', 'Fórmulas do simulador', `<ul class="pe-formulas">
+  cabInteg() {
+    const mes = PE_MESES[this.ui.mes - 1], N = v => v;
+    return [{ r: 'Loja', c: 'pe-tl', w: 230, t: 'txt', k: x => String(CodLoja.oficial(x.l.codigo || x.l.id) || x.l.codigo) }, { r: 'Água', c: 'num', w: 92, t: 'num', k: x => x.ut.agua }, { r: 'Energia', c: 'num', w: 92, t: 'num', k: x => x.ut.energia }, { r: 'IPTU', c: 'num', w: 92, t: 'num', k: x => x.ut.iptu },
+      { r: 'Aluguel', c: 'num', w: 104, t: 'num', k: x => x.ut.aluguel }, { r: 'Condomínio', c: 'num', w: 104, t: 'num', k: x => x.ut.condominio }, { r: 'Fundo promoção', c: 'num', w: 104, t: 'num', k: x => x.ut.fundo }, { r: 'Depósito extra', c: 'num', w: 104, t: 'num', k: x => x.ut.deposito },
+      { r: 'Reajuste aluguel', c: 'num', w: 150, t: 'txt', k: x => x.ut.rj?.pct ?? null }, { r: 'Pessoas', c: 'num', w: 100, t: 'num', k: x => x.f.pessoas }, { r: 'Salários ' + mes, c: 'num', w: 112, t: 'num', k: x => x.f.salarios }, { r: 'Encargos', c: 'num', w: 100, t: 'num', k: x => x.f.encargos }, { r: 'Folha total', c: 'num', w: 112, t: 'num', k: x => x.f.total }];
+  },
+  linhaInteg(x, k) {
+    const u = this.ui, ut = x.ut, f = x.f, rj = ut.rj || {}, l = x.l;
+    return `<tr aria-rowindex="${k + 2}"><td class="pe-tl">${esc(this.rotulo(l))}${ut.faltam?.length ? ` <span class="pill warn" title="Sem valor cadastrado">sem ${ut.faltam.map(y => ({ agua: 'água', energia: 'energia', iptu: 'IPTU' })[y]).join(', ')}</span>` : ''}</td><td class="num">${Fmt.brl0(ut.agua)}</td><td class="num">${Fmt.brl0(ut.energia)}</td><td class="num">${Fmt.brl0(ut.iptu)}</td><td class="num">${Fmt.brl0(ut.aluguel)}${this.tag13(ut)}</td><td class="num">${Fmt.brl0(ut.condominio)}</td><td class="num">${Fmt.brl0(ut.fundo)}</td><td class="num">${Fmt.brl0(ut.deposito)}</td>
+      <td class="num">${rj.pct ? `${Fmt.num(rj.pct, 1)}% · ${rj.mes ? PE_MESES[rj.mes - 1] : 'Jan*'}${ut.fatorOcup > 1 ? `<div class="cell-sub">× ${Fmt.num(ut.fatorOcup, 4)} em ${PE_MESES[u.mes - 1]}</div>` : ''}` : '<span class="hint">—</span>'}</td>
+      <td class="num">${f.pessoas}${f.semSalario ? ` <span class="pill warn" title="Colaboradores sem salário cadastrado">${f.semSalario} sem salário</span>` : ''}</td><td class="num">${Fmt.brl0(f.salarios)}</td><td class="num">${Fmt.brl0(f.encargos)}</td><td class="num"><b>${Fmt.brl0(f.total)}</b></td></tr>`;
+  },
+  pintarInteg() {
+    const host = document.getElementById('peVTinteg'); if (!host) return; const u = this.ui;
+    let vt = this._vt.integ;
+    if (!this.vtModo()) { // tela estreita: tabela completa (cartões no celular)
+      if (vt) { vt.destruir(); this._vt.integ = null; }
+      const cab = this.cabInteg(), html = `<div class="tbl-wrap"><table class="pe-tab"><thead><tr>${cab.map(x => `<th class="${/num/.test(x.c) ? 'num' : ''}">${esc(x.r)}</th>`).join('')}</tr></thead><tbody>${this.lojas().map(l => this.linhaInteg({ l, ut: this.ocupacaoMes(l, u.mes), f: this.folha(l, u.mes) }, 0).replace(/<td class="pe-tl">/, '<td>')).join('')}</tbody></table></div>`;
+      if (host._pe !== html) { host.innerHTML = html; host._pe = html; UI.rotularTabelas(host); } return;
+    }
+    if (!vt || !vt.vivo()) { host._pe = null; this.ui.ordem ||= {}; vt = this._vt.integ = new VTabela({ id: 'integ', rotulo: 'Dados integrados por loja', cab: this.cabInteg(), h: 48, tr: (x, k) => this.linhaInteg(x, k), barra: !!g99(), ordem: this.ui.ordem.integ || null, aoOrdenar: o => { this.ui.ordem.integ = o; },
+        exportar: v => this.exportarVT(v, `Ponto de Equilíbrio · Dados integrados (Gestão de Lojas e RH) · ${PE_MESES[this.ui.mes - 1]}/${this.ui.ano}`) }).montar(host); }
+    vt.o.cab = this.cabInteg();
+    vt.definir(this.lojas().map(l => ({ l, ut: this.ocupacaoMes(l, u.mes), f: this.folha(l, u.mes) })), '');
+  },
+  /** abre/fecha uma seção sem redesenhar a tela */
+  pintarSecao(k) {
+    const sec = document.getElementById('peSec_' + k); if (!sec) return; const ab = !!this.ui.aberto[k], btn = sec.querySelector('.pe-sec-h'), i = btn && btn.querySelector('i');
+    if (btn) btn.setAttribute('aria-expanded', ab); if (i) i.textContent = ab ? '−' : '+'; sec.classList.toggle('aberta', ab);
+    let corpo = document.getElementById('peSecC_' + k);
+    if (!ab) { corpo?.remove(); if (k === 'integ' && this._vt.integ) { this._vt.integ.destruir(); this._vt.integ = null; } return; }
+    if (!corpo) { corpo = document.createElement('div'); corpo.className = 'pe-sec-c'; corpo.id = 'peSecC_' + k; corpo.setAttribute('data-mut94', 'off'); sec.append(corpo); }
+    const c = this.calcular();
+    if (k === 'rateio') this.put('peSecC_rateio', this.corpoRateio(c));
+    else if (k === 'integ') { if (!corpo.firstChild) corpo.innerHTML = this.corpoInteg(); this.pintarInteg(); }
+    else if (k === 'como' && !corpo.firstChild) corpo.innerHTML = this.comoCorpo();
+  },
+  renderComo() { return this.secao('como', 'Como calculamos', 'Fórmulas do simulador', () => this.comoCorpo()); },
+  comoCorpo() {
+    return `<ul class="pe-formulas">
       <li><b>Chave de visão</b>: “Parâmetros Globais” usa a <b>média do ano</b> e “Parâmetros Mensais” usa os <b>dados do mês</b> — vale só para o Painel Global (taxas e despesas para rateio). Os custos das lojas seguem sempre as próprias regras.</li>
       <li><b>Margem de contribuição (MC%)</b> = 100% − imposto% − CMV% − taxas de cartão% − comissões%.</li>
       <li><b>Custos da loja</b> = folha do mês + encargos + água + energia + IPTU + aluguel + condomínio + fundo de promoção + depósito extra (valores mensais; aluguel/condomínio/fundo: o maior entre contrato e cadastro).</li>
       <li><b>Folha do mês</b> (v13.55): 1º a folha importada do mês (RH › Importações › Folha de Pagamento); 2º em mês futuro sem folha, a folha do mesmo mês do ano anterior × (1 + Reajuste/Dissídio Anual da Folha, padrão 5%); 3º o cadastro do RH.</li>
+      <li><b>13º aluguel (Shopping)</b> = mais um aluguel-base por ano, só nas lojas de tipo SHOPPING e só sobre o aluguel (condomínio, fundo e depósito não dobram). <b>Competência</b> (DRE): dezembro paga o aluguel em dobro. <b>Caixa</b> (PE financeiro): dezembro é normal e o 13º de dezembro entra em janeiro do ano seguinte. As linhas afetadas trazem a etiqueta “Inclui 13º Aluguel (Shopping)”.</li>
       <li><b>Ocupação em anos futuros</b> = ocupação do ano anterior × (1 + % de reajuste anual da loja) a partir do mês de aniversário do contrato: fator (1 + %)<sup>n</sup>, n = (ano − ${this.anoAtual()} − 1) + (mês ≥ aniversário ? 1 : 0). Sem %, repete o ano atual.</li>
       <li><b>Rateio</b> = % de representatividade da loja × despesas globais. Operacional: desp. da sede + marketing corporativo. Não operacional: capex operacional + capex não operacional + saídas não operacionais.</li>
       <li><b>P.E. Operacional</b> = (custos da loja + rateio operacional) ÷ MC%. <b>P.E. Total</b> = (custos da loja + todos os rateios) ÷ MC%.</li>
       <li><b>Meta c/ lucro desejado</b> = (custos da loja + todos os rateios) ÷ (MC% − lucro desejado%).</li>
       <li><b>% Atingimento</b> = Faturamento Realizado ÷ Meta c/ lucro × 100. <b>Desvio (R$)</b> = Faturamento Realizado − Meta c/ lucro. Status: 🟢 Meta Atingida (realizado ≥ meta) · 🟡 Acima do P.E. (Sem Meta) (P.E. Total ≤ realizado &lt; meta) · 🔴 Abaixo do P.E. (Prejuízo) (realizado &lt; P.E. Total). Só com o realizado informado em todos os meses do período.</li>
       <li><b>Margem livre</b> = faturamento × MC% − custos da loja − todos os rateios. <b>Folga</b> = faturamento ÷ P.E. Total − 1. <b>Capex %</b> = (capex op. + capex não op.) ÷ faturamento.</li>
-      <li><b>Semestre</b>: soma dos meses do semestre com faturamento; MC% e lucro ponderados pelo faturamento de cada mês.</li></ul>`);
+      <li><b>Semestre</b>: soma dos meses do semestre com faturamento; MC% e lucro ponderados pelo faturamento de cada mês.</li></ul>`;
   },
 
   /* ---------------- gráficos ---------------- */
+  /** v15.6 · variáveis de cor do tema lidas UMA vez por tema (ler estilo calculado depois de mexer no DOM força recálculo de estilo) */
+  cssVars() {
+    const e = document.documentElement, k = (e.getAttribute('data-theme') || '') + '|' + (matchMedia('(prefers-color-scheme: dark)').matches ? 'd' : 'l') + '|' + e.className + '|' + (typeof Ambiente !== 'undefined' ? Ambiente.id : '');
+    if (this._cv && this._cv.k === k) return this._cv.v;
+    const css = getComputedStyle(e), g = n => css.getPropertyValue(n).trim(), v = { ink: g('--ink-soft'), grid: g('--line-soft'), painel: g('--panel') || '#fff', ok: g('--ok'), bad: g('--bad') };
+    this._cv = { k, v }; return v;
+  },
   cores() { const escuro = document.documentElement.getAttribute('data-theme') === 'dark' || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches); return escuro ? PE_CORES.escuro : PE_CORES.claro; },
   /* ---------------- v13.56 · gráficos em dois modos, pelo filtro "Por loja" ----------------
      MODO REDE (Rede · todas as lojas): consolidados da empresa — sem uma barra por loja.
@@ -21290,7 +21789,7 @@ const PontoEquilibrio = {
   cores() { const escuro = document.documentElement.getAttribute('data-theme') === 'dark' || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches); return escuro ? PE_CORES.escuro : PE_CORES.claro; },
   /** Configurações dos 4 gráficos do modo atual (só dados e cores; sem criar nada). Os textos dos tooltips leem this._gd (dados vigentes). */
   configs(c) {
-    const K = this.cores(), css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink-soft').trim(), grid = css.getPropertyValue('--line-soft').trim(), painel = css.getPropertyValue('--panel').trim() || '#fff';
+    const K = this.cores(), cv = this.cssVars(), ink = cv.ink, grid = cv.grid, painel = cv.painel;
     const modo = this.modoGraf(), sr = this.serieMensal(), gd = this._gd = { sr, modo };
     const brl = v => Fmt.brl0(v), eixo = { ticks: { color: ink, maxRotation: 0, autoSkipPadding: 10, callback: v => 'R$ ' + Fmt.num(v / 1000, 0) + ' mil' }, grid: { color: grid } };
     const eixoMes = { ticks: { color: ink, font: ctx => ({ weight: this.mesNoPeriodo((ctx.index ?? 0) + 1) ? '700' : '400' }) }, grid: { display: false } }; // mês do período em negrito
@@ -21299,7 +21798,7 @@ const PontoEquilibrio = {
     const leg = { labels: { color: ink, boxWidth: 12, boxHeight: 12, sort: (a, b) => a.datasetIndex - b.datasetIndex } }, anima = false; // ordem = ordem dos datasets
     const marca = (label, cor, k, dash) => ({ type: 'line', label, data: sr.map(x => x[k]), showLine: false, borderColor: cor, backgroundColor: cor, pointStyle: 'line', pointRadius: 16, pointHoverRadius: 20, pointBorderWidth: 3, pointHitRadius: 14, order: 1, ...(dash ? { borderDash: dash } : {}) });
     const linha = (label, cor, k, extra = {}) => ({ label, data: sr.map(x => x[k]), borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, cubicInterpolationMode: 'monotone', spanGaps: false, ...extra });
-    const ok = css.getPropertyValue('--ok').trim(), bad = css.getPropertyValue('--bad').trim(), base = { animation: anima, responsive: true, maintainAspectRatio: false };
+    const ok = cv.ok, bad = cv.bad, base = { animation: anima, responsive: true, maintainAspectRatio: false };
     const cmp = ['peCmp', { type: 'bar', data: { labels: PE_MESES, datasets: [{ label: 'Faturamento Realizado', data: sr.map(x => x.R), backgroundColor: sr.map(x => x.estimado ? K.receita + '59' : K.receita), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 40, order: 4 },
       marca('P.E. Operacional', K.peOp, 'peOp', [5, 3]), marca('P.E. Total', K.peTot, 'peTot'), marca(modo === 'rede' ? 'Meta Total da Rede' : 'Meta c/ lucro', K.meta, 'meta')] },
       options: { ...base, plugins: { legend: leg, tooltip: tip }, scales: { x: eixoMes, y: eixo } } }];
@@ -21325,42 +21824,78 @@ const PontoEquilibrio = {
   assinatura(cfg) { return [cfg.type, cfg.options?.indexAxis || 'x', cfg.data.datasets.length, ...cfg.data.datasets.map(d => d.type || '-')].join('|'); },
   async afterRender() {
     if (!$('#peCmp')) return; const tok = this._tok = (this._tok || 0) + 1;
+    { const c = this.calcular(), per = this.perTxt(c); this._vt = {}; this._h = new Map(); this.pintarTabela(c, per); if (this.ui.aberto.integ) this.pintarInteg(); this.ligarMediaQuery(); } // v15.6: tabelas virtuais (parte síncrona: já com o conteúdo na 1ª pintura)
     let Chart; try { Chart = await Libs.chart(); } catch { $$('.pe-cb').forEach(b => { b.innerHTML = '<p class="hint" style="margin:0">Gráficos indisponíveis (biblioteca bloqueada). Os valores estão no demonstrativo abaixo.</p>'; }); return; }
     if (!$('#peCmp') || tok !== this._tok) return; // um redesenho mais novo assumiu
     this._Chart = Chart;
-    for (const [id, cfg] of this.configs(this.calcular())) { const cv = document.getElementById(id); if (!cv) continue; this._charts[id]?.destroy?.(); this._charts[id] = new Chart(cv, cfg); this._charts[id]._assin = this.assinatura(cfg); }
+    for (const [id, cfg] of this.configs(this.calcular())) { const cv = document.getElementById(id); if (!cv) continue; this._charts[id]?.destroy?.(); this._charts[id] = new Chart(cv, cfg); this._charts[id]._assin = this.assinatura(cfg); this._charts[id]._dk = this.chaveGraf(cfg); }
   },
-  /** v13.53/v13.56 · gráficos já desenhados: troca os dados no lugar; recria só o que mudou de forma. */
+  /** v15.6 · assinatura dos DADOS de um gráfico (+ mês/semestre em destaque + tema): se não mudou, o gráfico não é tocado */
+  chaveGraf(cfg) { return JSON.stringify([cfg.data.labels, cfg.data.datasets.map(d => [d.label, d.data, d.backgroundColor, d.pointBackgroundColor]), PE_MESES.map((_, i) => this.mesNoPeriodo(i + 1) ? 1 : 0).join(''), this.cssVars().ink]); },
+  /** v13.53/v13.56 · gráficos já desenhados: troca os dados no lugar; recria só o que mudou de forma; v15.6: não toca no que não mudou. */
   atualizarGraficos(c) {
     const cfgs = this.configs(c);
     if (!this._Chart || cfgs.some(([id]) => !this._charts[id] || !document.body.contains(this._charts[id].canvas))) return this.afterRender();
     for (const [id, cfg] of cfgs) {
       let ch = this._charts[id]; const as = this.assinatura(cfg);
-      if (ch._assin !== as) { const cv = ch.canvas; ch.destroy(); ch = this._charts[id] = new this._Chart(cv, cfg); ch._assin = as; continue; }
+      if (ch._assin !== as) { const cv = ch.canvas; ch.destroy(); ch = this._charts[id] = new this._Chart(cv, cfg); ch._assin = as; ch._dk = this.chaveGraf(cfg); continue; }
+      const dk = this.chaveGraf(cfg); if (ch._dk === dk) continue; // nada mudou para este gráfico
       ch.data.labels = cfg.data.labels;
       cfg.data.datasets.forEach((d, i) => { const alvo = ch.data.datasets[i]; if (alvo) { alvo.data = d.data; alvo.label = d.label; alvo.backgroundColor = d.backgroundColor; if (d.pointBackgroundColor) alvo.pointBackgroundColor = d.pointBackgroundColor; } });
-      ch.options = cfg.options; ch.update('none');
+      ch.options = cfg.options; ch.update('none'); ch._dk = dk;
     }
   },
-  /** v13.56 · troca do filtro "Por loja": sem redesenhar a tela — cards, tabela, títulos e gráficos no lugar, na hora. */
-  trocarLoja(v) {
-    this.ui.loja = v || '';
-    if (!$('.pe-root #peKpis') || !$('#peGraf')) return App.render();
-    const t0 = performance.now(), c = this.calcular(), per = this.perTxt(c), put = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-    put('peKpis', this.kpisLoja(c, per)); put('peTabela', this.tabelaLojas(c, per)); const sub = document.getElementById('peS2sub'); if (sub) sub.textContent = `${this.nomeSel()} · ${per}`;
-    this.grafTextos(c).forEach(([id, t, s, aria], k) => { put('peGh' + k, this.grafHead(t, s)); document.getElementById(id)?.setAttribute('aria-label', aria); });
-    const tb = document.getElementById('peTabela'); if (tb) UI.rotularTabelas(tb);
-    clearTimeout(this._tGraf); this.atualizarGraficos(c);
-    this._tTroca = performance.now() - t0;
+  /** atualiza os gráficos no próximo quadro (depois do texto/tabelas), cancelando um pedido anterior ainda pendente */
+  agendarGraficos() { cancelAnimationFrame(this._rafG); clearTimeout(this._tGraf); this._rafG = requestAnimationFrame(() => { this._tGraf = setTimeout(() => { if ($('.pe-root #peKpis')) this.atualizarGraficos(this.calcular()); }, 0); }); }, // depois da pintura do texto e das tabelas
+  /** o ponto de corte entre tabela virtual (tela larga) e clássica (cartões) mudou: redesenha as tabelas */
+  ligarMediaQuery() {
+    if (this._mq) return; const mq = this._mq = matchMedia('(min-width: 901px)'), f = () => { if (!$('.pe-root #peKpis')) return; ['peTabela'].forEach(id => { const b = document.getElementById(id); if (b) b._pe = null; }); this._vt = {}; const c = this.calcular(); this.pintarTabela(c, this.perTxt(c)); if (this.ui.aberto.integ) { const h = document.getElementById('peVTinteg'); if (h) { h._pe = null; h.innerHTML = ''; } this.pintarInteg(); } };
+    mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener(f);
   },
-  /** v13.53 · ao digitar um parâmetro: recalcula (memorizado) e repinta SÓ os resultados — os campos não são redesenhados. */
+  /** v15.6 · escreve o HTML de uma região só se mudou desde a última vez (compara texto, não toca no DOM quando igual) */
+  put(id, html) { const el = document.getElementById(id); if (!el) return false; if (el._pe === html) return false; el.innerHTML = html; el._pe = html; return true; },
+  /** v15.6 · pílulas, chave de visão, ano, período e loja: só classes/valores (sem recriar controles) */
+  pintarFiltros() {
+    const u = this.ui, root = $('.pe-filtros'); if (!root) return;
+    root.querySelectorAll('.pe-visao button').forEach(b => { const on = (b.dataset.v === 'media') === this.media(); if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-checked', on); } });
+    const ano = document.getElementById('peAno'); if (ano && ano.value !== String(u.ano)) ano.value = String(u.ano);
+    root.querySelectorAll('.seg button[data-a="pe-periodo"]').forEach(b => { const on = b.dataset.v === u.periodo; if (b.classList.contains('on') !== on) b.classList.toggle('on', on); });
+    root.querySelectorAll('#peVisaoAlu button').forEach(b => { const on = b.dataset.v === (u.visaoAluguel === 'caixa' ? 'caixa' : 'competencia'); if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-checked', on); } }); // v15.6: 13º aluguel de Shopping
+    const lj = document.getElementById('peLoja'); if (lj && lj.value !== (u.loja || '')) lj.value = u.loja || '';
+    const row = document.getElementById('peMeses'); if (!row) return;
+    if (row.dataset.modo !== u.periodo) { row.dataset.modo = u.periodo; row.setAttribute('aria-label', u.periodo === 'mes' ? 'Mês' : 'Semestre'); row.innerHTML = this.mesesHtml(); return; }
+    const tem = this.temMeses(); row.querySelectorAll('button').forEach((b, i) => { const v = Number(b.dataset.v), on = b.dataset.a === 'pe-mes' ? v === u.mes : v === u.semestre; if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-selected', on); } if (b.dataset.a === 'pe-mes') b.classList.toggle('tem', !!tem[i]); });
+  },
+  /** título e botões da barra "Faturamento Realizado" */
+  pintarAcoes() {
+    const u = this.ui, t = document.getElementById('peAcoesTit'); if (t) { const x = this.tituloAcoes(); if (t.textContent !== x) t.textContent = x; }
+    ['pe-fat-painel', 'pe-fat-meta'].forEach(a => { const b = document.querySelector(`.pe-acoes-fat [data-a="${a}"]`); if (!b) return; const bloq = u.periodo !== 'mes'; if (b.disabled !== bloq) { b.disabled = bloq; if (bloq) b.title = 'Escolha Por mês'; else b.removeAttribute('title'); } });
+    const cb = document.querySelector('.pe-acoes-fat [data-a="pe-usar-media"]'); if (cb && cb.checked !== !!u.usarMedia) cb.checked = !!u.usarMedia;
+  },
+  /** v15.6 · UMA atualização por regiões para qualquer troca de mês, período, semestre, chave de visão, ano, loja ou parâmetro global: nunca recria a página, os gráficos nem as tabelas. */
+  atualizarTela() {
+    if (!$('.pe-root #peKpis') || !$('#peGraf')) return App.render();
+    const t0 = performance.now(); this.params(); const c = this.calcular(), per = this.perTxt(c), put = (id, h) => this.put(id, h);
+    this.pintarFiltros(); put('peAvisos', this.avisosHtml(c));
+    const sec = document.getElementById('peGlob'); if (sec) sec.classList.toggle('pe-media', this.media());
+    put('peGlobCorpo', this.globalCorpo(c, per)); put('peCardsG', this.cardsGlobal(c, per)); put('peFech', this.fechHtml()); this.pintarAcoes();
+    put('peKpis', this.kpisLoja(c, per)); const sub = document.getElementById('peS2sub'); if (sub) { const x = `${this.nomeSel()} · ${per}`; if (sub.textContent !== x) sub.textContent = x; }
+    this.grafTextos(c).forEach(([id, t, s2, aria], k) => { put('peGh' + k, this.grafHead(t, s2)); const cv = document.getElementById(id); if (cv && cv.getAttribute('aria-label') !== aria) cv.setAttribute('aria-label', aria); });
+    this.pintarTabela(c, per);
+    ['rateio', 'integ'].forEach(k => { if (!this.ui.aberto[k]) return; if (k === 'rateio') put('peSecC_rateio', this.corpoRateio(c)); else this.pintarInteg(); });
+    this.agendarGraficos(); this._tTela = performance.now() - t0;
+  },
+  /** v13.65 · (compatível) recalcula e redesenha cards, avisos e tabela: agora é a atualização por regiões. */
+  atualizarCardsPE() { if (!$('.pe-root #peKpis')) return; this.atualizarTela(); return this.calcular(); },
+  /** v13.56 · troca do filtro "Por loja": sem redesenhar a tela — cards, tabela, títulos e gráficos no lugar, na hora. */
+  trocarLoja(v) { this.ui.loja = v || ''; this.atualizarTela(); this._tTroca = this._tTela; },
   atualizarResultados() {
     if (!$('.pe-root #peKpis')) return App.render();
-    const t0 = performance.now(), c = this.calcular(), per = this.perTxt(c), put = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    const t0 = performance.now(), c = this.calcular(), per = this.perTxt(c), put = (id, html) => this.put(id, html);
     if (this.params().rateioAuto) { const rat = this.rateioEfetivo(); this.lojas().forEach(l => { const i = document.getElementById('pe_rateio_' + l.id.replace(/[^\w]/g, '_')); if (i && document.activeElement !== i) i.value = rat[l.id] ?? ''; }); } // v13.59: rateio em tempo real
-    put('peAvisos', this.avisosHtml(c)); put('peProjInfo', this.projInfoHtml()); put('peCardsG', this.cardsGlobal(c, per)); put('peKpis', this.kpisLoja(c, per)); put('peTabela', this.tabelaLojas(c, per)); put('peRatTot', this.rateioTotal(c));
+    put('peAvisos', this.avisosHtml(c)); put('peProjInfo', this.projInfoHtml()); put('peCardsG', this.cardsGlobal(c, per)); { const fe = document.getElementById('peFech'), foco = fe && fe.contains(document.activeElement); if (fe && !foco) this.put('peFech', this.fechHtml()); else if (fe) { const f = this.fechamento156(), v = fe.querySelector('.pe-kpis > .pe-kpi:nth-child(3) .v'); if (f && v) v.textContent = Fmt.brl(f.proj); } } put('peKpis', this.kpisLoja(c, per)); this.pintarTabela(c, per); const rt = document.getElementById('peRatTot'); if (rt) { const h = this.rateioTotal(c); if (rt._pe !== h) { rt.innerHTML = h; rt._pe = h; } }
     const sv = document.getElementById('peSalvar'); if (sv) sv.outerHTML = this.salvarHtml();
-    const tb = document.getElementById('peTabela'); if (tb) UI.rotularTabelas(tb);
+    const mes = document.getElementById('peMeses'); if (mes && mes.dataset.modo === 'mes') { const tem = this.temMeses(); mes.querySelectorAll('button').forEach((b, i) => b.classList.toggle('tem', !!tem[i])); }
     clearTimeout(this._tGraf); this._tGraf = setTimeout(() => { if ($('.pe-root #peKpis')) this.atualizarGraficos(this.calcular()); }, 220); // gráficos: só depois que a digitação para
     this._tAtualizacao = performance.now() - t0;
   },
@@ -21373,13 +21908,14 @@ const PontoEquilibrio = {
     if (o[ult] === novo) return false; // nada mudou (ex.: "change" depois do "input")
     if (novo === undefined) delete o[ult]; else o[ult] = novo;
     if (partes[0] === 'fat' && p.fatOrigem?.[partes[1]]) delete p.fatOrigem[partes[1]][partes[2]]; // digitado à mão = manual
-    this.ui.sujo = true; this._rev++; return true;
+    if (partes[0] === 'global' && partes[1]) { this._revMes[partes[1]] = (this._revMes[partes[1]] || 0) + 1; this._revMesT++; } else this._rev++; // v15.6: invalidação seletiva
+    this.ui.sujo = true; return true;
   },
   async salvar() {
     if (!this.podeEditar()) return;
     const p = this.params(), u = this.ui;
-    await Repo.salvar(this.COL, String(u.ano), { ano: u.ano, mc: p.mc, rateio: p.rateioAuto ? this.rateioEfetivo() : p.rateio, rateioAuto: !!p.rateioAuto, fat: p.fat, fatOrigem: p.fatOrigem, global: p.global, reajusteFolha: p.reajusteFolha }, { modulo: 'equilibrio', rotulo: `Ponto de Equilíbrio · parâmetros ${u.ano}` });
-    u.sujo = false; u.rascunho = null; UI.toast('Parâmetros salvos'); App.render();
+    await Repo.salvar(this.COL, String(u.ano), { ano: u.ano, mc: p.mc, rateio: p.rateioAuto ? this.rateioEfetivo() : p.rateio, rateioAuto: !!p.rateioAuto, fat: p.fat, fatOrigem: p.fatOrigem, global: p.global, reajusteFolha: p.reajusteFolha, meta: p.meta || {}, crescimento: p.crescimento ?? null, crescLoja: p.crescLoja || {} }, { modulo: 'equilibrio', rotulo: `Ponto de Equilíbrio · parâmetros ${u.ano}` });
+    u.sujo = false; u.rascunho = null; UI.toast('Parâmetros salvos'); this.atualizarTela();
   },
   async relatorio() {
     const u = this.ui, c = this.calcular(), n0 = Fmt.brl0, img = id => { const cv = document.getElementById(id); try { return cv ? `<img src="${cv.toDataURL('image/png')}" style="width:100%">` : ''; } catch { return ''; } };
@@ -21402,7 +21938,7 @@ const PontoEquilibrio = {
   aplicarFat(valores, mes, origem) {
     const p = this.params(), mm = mm2(mes); let n = 0;
     valores.forEach((v, lid) => { (p.fat[lid] ||= {})[mm] = Math.round(v * 100) / 100; if (origem === 'manual') { if (p.fatOrigem[lid]) delete p.fatOrigem[lid][mm]; } else (p.fatOrigem[lid] ||= {})[mm] = origem; n++; });
-    if (n) { this.ui.sujo = true; this._rev++; } App.render(); return n;
+    if (n) { this.ui.sujo = true; this._rev++; } this.atualizarTela(); return n;
   },
   /** "Puxar do Painel": realizado já salvo no painel (Ponto de Equilíbrio, sem simulação) e, na falta, as vendas do mês informadas
    *  na Projeção de custos de ocupação (Módulo 3). O painel não tem outro lançamento de vendas realizadas por loja. */
@@ -21462,6 +21998,11 @@ const PontoEquilibrio = {
         <p class="hint" style="margin:8px 0 0">Os valores entram como realizado (substituem o que estiver no mês) e ficam pendentes até você clicar em <b>Salvar parâmetros</b>.</p>`,
       acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: dados.itens.length ? `Importar ${dados.itens.length} valor(es)` : 'Nada a importar', desabilitado: dados.itens.length ? '' : 'Nenhuma linha válida na planilha.',
         acao: () => { let n = 0; meses.forEach(m => { n += this.aplicarFat(porMes[m], m, 'importado'); }); UI.toast(`${n} valor(es) de faturamento realizado importados · clique em Salvar`); } }] });
+  },
+  /** v15.6 · formato mensal antigo (Código da Loja + Faturamento Realizado [+ Mês]): vai para o rascunho do mês/ano da tela; precisa de "Por mês". */
+  importarMensalLegado(f) {
+    if (this.ui.periodo !== 'mes') return UI.toast('Este arquivo é mensal (Código da Loja + Faturamento): escolha “Por mês” para importar.');
+    return this.lerVendas(f).then(d => { this.previaVendas(d, f.name); this.criticaVendas(d, f); }).catch(e => { UI.toast('Falha ao ler a planilha: ' + e.message); CargaFeedback.falha('Planejamento Econômico · Vendas', f.name, e, { arquivos: [{ nome: f.name, tamanho: f.size }] }); });
   },
   /** v13.99 · crítica da planilha de vendas (lojas não encontradas, faturamento inválido, mês fora do ano) */
   criticaVendas(d, f) {
@@ -21544,7 +22085,7 @@ const PontoEquilibrio = {
       const evId = Seguranca.ativo() ? 'ev-' + uid() : null, comCopia = evId ? await Seguranca.gravarCopia(evId, copia) : false;
       Audit.registrar({ ...(comCopia ? { id: evId, versao: true } : {}), modulo: 'equilibrio', acao: 'importou', entidade: 'realizado', entidadeId: ref, rotulo: `Realizado ${mm}/${d.ano} · ${d.itens.length} loja(s) (${nome})`, mudancas: mud.slice(0, 60) });
       UI.toast(`Realizado de ${mm}/${d.ano} importado: ${d.itens.length} loja(s) · faturamento médio recalculado.`);
-      App.render(); return { lojas: d.itens.length, ref };
+      this.atualizarTela(); return { lojas: d.itens.length, ref };
     } finally { ld.fechar(); }
   },
   /** "Preencher com a Meta (Simulação)": realizado de todas as lojas = Meta c/ lucro do mês (100% de atingimento). */
@@ -21563,36 +22104,238 @@ const PontoEquilibrio = {
       inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { const d = await this.lerRealizado(f); this.previaRealizado(d, f.name); this.criticaRealizado(d, f); } catch (e) { UI.toast('Falha ao ler a planilha: ' + e.message); CargaFeedback.falha('Planejamento Econômico · Realizado', f.name, e, { arquivos: [{ nome: f.name, tamanho: f.size }] }); } };
       return inp.click();
     }
-    if (a === 'pe-fat-importar') {
-      if (u.periodo !== 'mes') return UI.toast('Escolha “Por mês” para importar.');
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls,.csv';
-      inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { const d = await this.lerVendas(f); this.previaVendas(d, f.name); this.criticaVendas(d, f); } catch (e) { UI.toast('Falha ao ler a planilha: ' + e.message); CargaFeedback.falha('Planejamento Econômico · Vendas', f.name, e, { arquivos: [{ nome: f.name, tamanho: f.size }] }); } };
-      return inp.click();
-    }
-    if (a === 'pe-base') { if (v !== u.base) { u.base = v; App.render(); } return; }
-    if (a === 'pe-periodo') { u.periodo = v; App.render(); if (this.v65()) this.atualizarCardsPE(); return; }
-    if (a === 'pe-mes') { u.mes = Number(v); u.periodo = 'mes'; App.render(); if (this.v65()) this.atualizarCardsPE(); return; } // v13.65: cards reprocessados na troca de mês
-    if (a === 'pe-sem') { u.semestre = Number(v); App.render(); if (this.v65()) this.atualizarCardsPE(); return; }
-    if (a === 'pe-sec') { u.aberto[v] = !u.aberto[v]; return App.render(); }
+    if (a === 'pe-fat-importar') return Vendas156Painel.escolher(); // v15.6: vendas diárias, metas ou o formato mensal antigo — detectado pelo cabeçalho
+    if (a === 'pe-carga156') return Vendas156Painel.abrirCarga();
+    /* v15.6 · nenhuma destas ações recria a página: cada uma atualiza só as regiões que mudam (cards, tabelas virtuais, campos, gráficos no mesmo objeto) */
+    if (a === 'pe-base') { if (v !== u.base) { u.base = v; this.atualizarTela(); } return; }
+    if (a === 'pe-alu') { if (v !== u.visaoAluguel && (v === 'competencia' || v === 'caixa')) { u.visaoAluguel = v; this.atualizarTela(); } return; } // v15.6: 13º aluguel de Shopping — Competência × Caixa
+    if (a === 'pe-periodo') { if (v !== u.periodo) { u.periodo = v; this.atualizarTela(); } return; }
+    if (a === 'pe-mes') { const m = Number(v); if (m !== u.mes || u.periodo !== 'mes') { u.mes = m; u.periodo = 'mes'; this.atualizarTela(); } return; } // v13.65: cards reprocessados na troca de mês
+    if (a === 'pe-sem') { const k = Number(v); if (k !== u.semestre) { u.semestre = k; this.atualizarTela(); } return; }
+    if (a === 'pe-sec') { u.aberto[v] = !u.aberto[v]; return this.pintarSecao(v); }
     if (a === 'pe-salvar') return this.salvar();
-    if (a === 'pe-descartar') { u.rascunho = null; u.sujo = false; return App.render(); }
-    if (a === 'pe-sugerir') { const p = this.params(); p.rateio = this.rateioSugerido(p); u.sujo = true; this._rev++; return App.render(); }
+    if (a === 'pe-descartar') { u.rascunho = null; u.sujo = false; return this.atualizarTela(); }
+    if (a === 'pe-sugerir') { const p = this.params(); p.rateio = this.rateioSugerido(p); u.sujo = true; this._rev++; return this.atualizarTela(); }
     if (a === 'pe-pdf') return this.relatorio();
   },
   mudanca(a, el) {
     const u = this.ui;
-    if (a === 'pe-ano') { const ano = Number(el.value); if (!ano || ano === u.ano) return; if (u.sujo) UI.toast('Alterações de ' + u.ano + ' descartadas (não salvas).'); u.ano = ano; u.rascunho = null; u.sujo = false; this._memo = {}; App.render(); if (this.v65()) this.atualizarCardsPE(); return; } // v13.53: troca de ano recarrega os parâmetros do ano
+    if (a === 'pe-ano') { const ano = Number(el.value); if (!ano || ano === u.ano) return; if (u.sujo) UI.toast('Alterações de ' + u.ano + ' descartadas (não salvas).'); u.ano = ano; u.rascunho = null; u.sujo = false; this.atualizarTela(); return; } // v13.53: troca de ano recarrega os parâmetros do ano (v15.6: as chaves de cache já levam o ano)
     if (a === 'pe-loja') return this.trocarLoja(el.value); // v13.56: troca instantânea, sem redesenhar a tela
     if (a === 'pe-in') { if (this.set(el.dataset.k, el.value)) this.atualizarResultados(); return; }
-    if (a === 'pe-usar-media') { u.usarMedia = el.checked; this._rev++; this._memo = {}; App.render(); if (this.v65()) this.atualizarCardsPE(); return; } // v13.68.1
+    if (a === 'pe-usar-media') { u.usarMedia = el.checked; this._rev++; this.atualizarTela(); return; } // v13.68.1
     if (a === 'pe-rateio-auto') { // v13.59
       const p = this.params(); p.rateioAuto = el.checked; if (!el.checked) p.rateio = this.rateioSugerido(p); // ao desligar, fica o último % calculado (editável)
-      u.sujo = true; this._rev++; UI.toast(el.checked ? 'Recálculo automático do rateio ligado: o % acompanha os faturamentos.' : 'Recálculo automático desligado: o % atual fica fixo e editável.'); return App.render();
+      u.sujo = true; this._rev++; UI.toast(el.checked ? 'Recálculo automático do rateio ligado: o % acompanha os faturamentos.' : 'Recálculo automático desligado: o % atual fica fixo e editável.'); return this.atualizarTela();
     }
   },
   entrada(a, el) { if (a === 'pe-in' && this.set(el.dataset.k, el.value)) this.atualizarResultados(); }, // v13.53: sem redesenhar a tela inteira
 };
 window.PontoEquilibrio = PontoEquilibrio; window.FolhaLoja = FolhaLoja;
+
+/* =====================================================================
+   v15.6 · IMPORTADOR UNIFICADO DE VENDAS — assistente (leitura → prévia → gravação) e carga inicial
+   ---------------------------------------------------------------------
+   Um único botão ("Importar Vendas") aceita 1 ou 2 arquivos de uma vez:
+     • vendas DIÁRIAS por loja  → faturamento mensal por loja (histórico + Ponto de Equilíbrio), TIPO LOJA e faturamento médio do cadastro;
+                                  venda da REDE por dia (FCX · Histórico de vendas: vendaRede) e curva real por dia da semana (pesos diários automáticos);
+     • METAS de um mês          → meta orçada por loja (pe_simulador/<ano>.meta[loja][MM]) e meta comercial do mês no FCX (monthMeta);
+     • formato MENSAL antigo (Código da Loja + Faturamento Realizado) → segue no fluxo de rascunho de sempre.
+   As linhas diárias NÃO são guardadas: só os totais por loja × mês e por data da rede.
+   ===================================================================== */
+const Vendas156Painel = {
+  COL_FAT: 'lojas_faturamento',
+  MARCA: 'sistema/carga156',
+  _marca: null,
+  podeEditar() { return PontoEquilibrio.podeEditar(); },
+  /** Seletor de arquivos (vários de uma vez) */
+  escolher() {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.xlsx,.xls,.xlsm,.csv';
+    inp.onchange = () => { const fs = [...inp.files]; if (fs.length) this.abrir(fs).catch(e => { UI.toast('Falha ao ler: ' + (e.message || e)); CargaFeedback.falha('Planejamento Econômico · Vendas', fs.map(f => f.name).join(' + '), e, { arquivos: fs.map(f => ({ nome: f.name, tamanho: f.size })) }); }); };
+    inp.click();
+  },
+  /** Lê cada arquivo (qualquer aba) e classifica pelo cabeçalho. */
+  async ler(files) {
+    const XLSX = await Libs.xlsx(), arqs = [];
+    for (const f of files) {
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', dense: true, cellDates: true, cellStyles: false, cellFormula: false, cellHTML: false, cellText: false, cellNF: false });
+      let ach = null;
+      for (const aba of wb.SheetNames) { const rows = XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, defval: null, raw: true }), det = Vendas156.detectar(rows); if (det) { ach = { f, aba, rows, det, tipo: det.tipo }; break; } }
+      arqs.push(ach || { f, tipo: null });
+    }
+    return arqs;
+  },
+  async abrir(files) {
+    const ld = UI.carregando(files.length > 1 ? `Lendo ${files.length} arquivos…` : `Lendo ${files[0].name}…`);
+    let arqs; try { arqs = await this.ler(files); } finally { ld.fechar(); }
+    const sem = arqs.filter(a => !a.tipo);
+    if (sem.length) throw new Error(`não reconheci o cabeçalho de ${sem.map(a => '“' + a.f.name + '”').join(', ')}. Formatos aceitos: vendas diárias (Filial, Data da Venda, Valor), metas (Empresa/Loja e Meta) ou mensal (Código da Loja e Faturamento Realizado).`);
+    const mens = arqs.filter(a => a.tipo === 'mensal');
+    if (mens.length) { if (arqs.length > 1) throw new Error('o arquivo no formato mensal antigo (Código da Loja + Faturamento Realizado) deve ser importado sozinho.'); return PontoEquilibrio.importarMensalLegado(mens[0].f); }
+    if (arqs.filter(a => a.tipo === 'diario').length > 1) throw new Error('escolha só um arquivo de vendas diárias por vez.');
+    const metas = arqs.filter(a => a.tipo === 'meta');
+    for (const a of metas) { // competência: coluna Mês, nome do arquivo ou escolha na tela
+      if (a.det.col.mes != null) continue;
+      const c = Vendas156.competenciaDoNome(a.f.name); if (c) { a.comp = c; continue; }
+      a.comp = await this.perguntarCompetencia(a.f.name); if (!a.comp) return UI.toast('Importação cancelada: competência das metas não informada.');
+    }
+    this.montar(arqs);
+  },
+  /** nome do arquivo sem mês/ano: pede a competência (mês) das metas */
+  perguntarCompetencia(nome) {
+    return new Promise(res => { const hoje = new Date(), pad = n => String(n).padStart(2, '0'), pad0 = `${hoje.getFullYear()}-${pad(hoje.getMonth() + 1)}`;
+      UI.modal({ titulo: 'Competência das metas', corpo: `<p style="margin:0 0 8px">O nome <b>${esc(nome)}</b> não traz o mês (como em “Metas_12-26”) e a planilha não tem coluna <b>Mês</b>. De qual mês são estas metas?</p><div class="field" style="max-width:220px"><label class="lbl" for="v156Comp">Competência</label><input type="month" id="v156Comp" value="${pad0}"></div>`,
+        acoes: [{ rotulo: 'Cancelar', classe: 'sec', acao: () => res(null) }, { rotulo: 'Continuar', acao: () => res(document.getElementById('v156Comp')?.value || null) }], aoFechar: () => res(null) }); });
+  },
+  /** arquivos lidos → dados (R) + plano de gravação + prévia */
+  montar(arqs) {
+    const R = { diario: null, metas: null }, nomes = {}, crit = [];
+    arqs.forEach(a => {
+      if (a.tipo === 'diario') { R.diario = Vendas156.lerDiario(a.rows, a.det); nomes.diario = a.f; crit.push(...R.diario.criticas.map(c => ({ ...c, arq: a.f.name }))); }
+      if (a.tipo === 'meta') { const M = Vendas156.lerMetas(a.rows, { competencia: a.comp, nomeArquivo: a.f.name }, a.det); crit.push(...M.criticas.map(c => ({ ...c, arq: a.f.name }))); if (!R.metas) { R.metas = M; } else { M.meses.forEach(mk => { R.metas.porMes[mk] = M.porMes[mk]; }); R.metas.meses = Object.keys(R.metas.porMes).sort(); R.metas.vazios.push(...M.vazios); R.metas.itens = R.metas.meses.flatMap(mk => R.metas.porMes[mk].itens); R.metas.total = Vendas156.reais(R.metas.meses.reduce((s, mk) => s + Vendas156.cents(R.metas.porMes[mk].total), 0)); } nomes.metas = a.f; }
+    });
+    this.previa(R, { arquivos: arqs.map(a => ({ nome: a.f.name, tamanho: a.f.size })), nomeDiario: nomes.diario?.name || '', nomeMetas: nomes.metas?.name || '', crit, carga: false });
+  },
+  /** Cruza com o cadastro e com o que já está gravado: o que entra, o que muda, o que fica de fora. */
+  planejar(R) {
+    const lojas = Repo.todos('lojas'), ofi = v => CodLoja.oficial(v), P = { diario: null, metas: null };
+    const achar = cod => Vendas156.casar(cod, lojas, ofi);
+    if (R.diario) {
+      const linhas = R.diario.lojas.map(L => {
+        const l = achar(L.cod), id = l ? l.id : CodLoja.id(L.cod), h = Repo.get(this.COL_FAT, id); let novos = 0, subst = 0, iguais = 0;
+        Object.entries(L.meses).forEach(([mk, v]) => { const a = h?.meses?.[mk]; if (!a) novos++; else if (Math.abs(Number(a.valor) - v) > 0.004) subst++; else iguais++; });
+        return { ...L, l, id, ativa: l ? l.ativa !== false : null, tipoAtual: l ? String(l.tipo || '').toUpperCase() : '', tipoMuda: !!(l && L.tipo && String(l.tipo || '').toUpperCase() !== L.tipo), novos, subst, iguais };
+      });
+      const c = v => Vendas156.cents(v), soma = ls => Vendas156.reais(ls.reduce((a, x) => a + c(x.total), 0));
+      P.diario = { linhas, casadas: linhas.filter(x => x.l), semCadastro: linhas.filter(x => !x.l), inativas: linhas.filter(x => x.l && !x.ativa), tipoMuda: linhas.filter(x => x.tipoMuda), subst: linhas.reduce((a, x) => a + x.subst, 0), novos: linhas.reduce((a, x) => a + x.novos, 0), totalSem: soma(linhas.filter(x => !x.l)), totalInativas: soma(linhas.filter(x => x.l && !x.ativa)) };
+    }
+    if (R.metas) {
+      P.metas = R.metas.meses.map(mk => { const ano = mk.slice(0, 4), mm = mk.slice(5), doc = Repo.get(PontoEquilibrio.COL, ano);
+        const itens = R.metas.porMes[mk].itens.map(it => { const l = achar(it.cod), id = l ? l.id : CodLoja.id(it.cod), atual = Number(doc?.meta?.[id]?.[mm]) || 0; return { ...it, l, id, ativa: l ? l.ativa !== false : null, atual, muda: atual > 0 && Math.abs(atual - it.meta) > 0.004 }; });
+        const vz = R.metas.vazios.filter(v => v.mes === mk).map(v => ({ ...v, l: achar(v.cod) }));
+        return { mk, ano, mm, itens, vazios: vz, semCadastro: itens.filter(x => !x.l), muda: itens.filter(x => x.muda).length, atualFCX: null };
+      });
+    }
+    return P;
+  },
+  /** Meses para gerar pesos diários: do mês seguinte ao último dia importado até dezembro do ano seguinte (só os que ainda não têm pesos são gerados). */
+  mesesPesos(R) { if (!R.diario?.ate) return []; const [y, m] = R.diario.ate.slice(0, 7).split('-').map(Number), ini = m >= 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; return Vendas156.meses(ini, `${y + 1}-12`); },
+  previa(R, ctx) {
+    const P = this.planejar(R), F = Fmt, d = R.diario, pd = P.diario, br = F.brl, iso = x => x.split('-').reverse().join('/'), pes = this.mesesPesos(R), cur = d ? Vendas156.curvaSemanal(d.rede) : null;
+    const rotM = mk => PE_MESES[Number(mk.slice(5)) - 1] + '/' + mk.slice(2, 4), nOk = [pd && pd.casadas.length, P.metas && P.metas.reduce((a, x) => a + x.itens.length, 0)].filter(Boolean).length;
+    const tdMes = d ? Object.entries(d.mesesTotais).map(([mk, v]) => `<tr><td>${rotM(mk)}</td><td class="num">${d.lojas.filter(L => L.meses[mk] != null).length}</td><td class="num">${br(v)}</td></tr>`).join('') : '';
+    const secD = d ? `<div class="v156-sec"><h3>Vendas diárias <span class="pill neutral">${ctx.carga ? 'carga inicial' : esc(ctx.nomeDiario)}</span></h3>
+      <p style="margin:0 0 6px"><b>${F.num(d.processadas, 0)}</b> linha(s) de venda${d.lidas !== d.processadas ? ` de ${F.num(d.lidas, 0)} lidas` : ''} · <b>${d.lojas.length}</b> lojas · <b>${F.num(d.dias, 0)}</b> dia(s) (${iso(d.de)} a ${iso(d.ate)}) · total <b>${br(d.total)}</b>.${ctx.carga ? '' : ' As linhas diárias são somadas e descartadas: ficam só os totais por loja × mês e por dia da rede.'}</p>
+      <div class="v156-grid"><div class="tbl-wrap" style="max-height:200px;overflow:auto"><table><thead><tr><th>Mês</th><th class="num">Lojas</th><th class="num">Vendas</th></tr></thead><tbody>${tdMes}</tbody></table></div>
+        <ul class="v156-ul"><li><b>${pd.casadas.length}</b> loja(s) casadas com o cadastro (${pd.casadas.length - pd.inativas.length} ativas${pd.inativas.length ? `, ${pd.inativas.length} inativas: ${F.brl(pd.totalInativas)} só no histórico; o Ponto de Equilíbrio mostra as ativas` : ''}).</li>
+          ${pd.semCadastro.length ? `<li class="warn"><b>${pd.semCadastro.length}</b> sem cadastro (${pd.semCadastro.map(x => x.cod + ' ' + esc(x.nome)).join(', ')}) · ${br(pd.totalSem)}: gravadas só no histórico (marcadas “sem cadastro”); entram no fechamento da rede.</li>` : ''}
+          <li>${pd.novos} mês(es) novo(s) e <b>${pd.subst}</b> valor(es) já gravados que serão <b>substituídos</b> (diferentes do arquivo).</li>
+          ${pd.tipoMuda.length ? `<li><b>${pd.tipoMuda.length}</b> loja(s) mudam de <b>TIPO LOJA</b>: ${pd.tipoMuda.slice(0, 8).map(x => `${x.cod} ${esc(x.tipoAtual || '—')} → ${x.tipo}`).join(' · ')}${pd.tipoMuda.length > 8 ? ' …' : ''}</li>` : '<li>TIPO LOJA do arquivo igual ao do cadastro em todas as lojas casadas.</li>'}
+          ${d.contagens.negativas || d.contagens.zeros || d.contagens.repetidas || d.contagens.invalidas ? `<li class="warn">Alertas: ${d.contagens.negativas || 0} venda(s) negativa(s) · ${d.contagens.zeros || 0} zerada(s) · ${d.contagens.repetidas || 0} repetida(s) somada(s) · ${d.contagens.invalidas || 0} inválida(s) ignorada(s) — detalhes no relatório após gravar.</li>` : ''}</ul></div>
+      <label class="check"><input type="checkbox" id="v156Tipo" checked><span>Atualizar o <b>TIPO LOJA</b> do cadastro (Rua · Shopping · Hipermercado)</span></label>
+      <label class="check"><input type="checkbox" id="v156Media" checked><span>Recalcular o <b>faturamento médio</b> das lojas pela média dos meses do histórico</span></label>
+      <label class="check"><input type="checkbox" id="v156Fcx" checked><span>Enviar a <b>venda da rede por dia</b> (${F.num(d.dias, 0)} dias) ao FCX · Gerenciar dados › Histórico de vendas</span></label>
+      ${cur && pes.length ? `<label class="check" style="margin-left:22px"><input type="checkbox" id="v156Pesos" checked><span>Gerar os <b>pesos diários</b> pela curva real por dia da semana (domingo ${F.pct(cur.pesos[0] * 100, 1)} · … · sábado ${F.pct(cur.pesos[6] * 100, 1)}) para ${rotM(pes[0])} a ${rotM(pes.at(-1))} — só meses que ainda não têm pesos</span></label>` : ''}</div>` : '';
+    const secM = P.metas ? P.metas.map(M => { const tot = R.metas.porMes[M.mk].total;
+      return `<div class="v156-sec"><h3>Metas de ${rotM(M.mk)} <span class="pill neutral">${ctx.carga ? 'carga inicial' : esc(ctx.nomeMetas)}</span></h3>
+      <p style="margin:0 0 6px"><b>${M.itens.length}</b> loja(s) com meta · total <b>${br(tot)}</b>${M.vazios.length ? ` · <b>${M.vazios.length}</b> sem meta (${M.vazios.map(v => v.cod).join(', ')}): não serão gravadas` : ''}${M.semCadastro.length ? ` · ${M.semCadastro.length} sem cadastro (${M.semCadastro.map(x => x.cod).join(', ')})` : ''}${M.muda ? ` · <b>${M.muda}</b> meta(s) já gravadas serão substituídas` : ''}.</p>
+      <p class="hint" style="margin:0 0 6px">A meta de ${rotM(M.mk)} entra como o faturamento do mês ("meta orçada") enquanto não houver realizado, e fecha o ano com o realizado dos meses anteriores.</p>
+      <label class="check"><input type="checkbox" class="v156MetaFcx" data-mk="${M.mk}" checked><span>Gravar o total ${br(tot)} como <b>Meta comercial de ${rotM(M.mk)}</b> no FCX (o redutor de caixa fica como está)</span></label></div>`; }).join('') : '';
+    const fech = d && R.metas && R.metas.meses.length ? (() => { const ano = R.metas.meses[0].slice(0, 4), tr = Object.entries(d.mesesTotais).filter(([mk]) => mk.startsWith(ano)).reduce((a, [, v]) => a + Vendas156.cents(v), 0), tm = R.metas.meses.filter(mk => mk.startsWith(ano) && !d.mesesTotais[mk]).reduce((a, mk) => a + Vendas156.cents(R.metas.porMes[mk].total), 0);
+      return `<div class="note" style="margin:8px 0"><b>Fechamento projetado ${ano}</b> = realizado ${br(Vendas156.reais(tr))} + meta orçada ${br(Vendas156.reais(tm))} = <b>${br(Vendas156.reais(tr + tm))}</b></div>`; })() : '';
+    UI.modal({ titulo: ctx.carga ? 'Carga inicial v15.6 · prévia' : 'Importar Vendas · prévia', largo: true,
+      corpo: `<style>.v156-sec{margin:0 0 14px}.v156-sec h3{margin:0 0 6px;font-size:15px}.v156-grid{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px;margin:6px 0 10px}.v156-ul{margin:0;padding-left:18px;font-size:13px;line-height:1.5}.v156-ul .warn{color:var(--warn,#9A6700)}@media(max-width:800px){.v156-grid{grid-template-columns:1fr}}</style>
+        ${secD}${secM}${fech}<p class="hint" style="margin:8px 0 0">Nada foi gravado ainda. Ao aplicar, o histórico de faturamento, o Ponto de Equilíbrio e o FCX são atualizados na hora, com registro na auditoria e cópia para “Reverter Ação”.</p>`,
+      acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: nOk ? 'Aplicar' : 'Nada a importar', desabilitado: nOk ? '' : 'Nenhuma loja válida nos arquivos.', acao: () => {
+        const q = id => !!document.getElementById(id)?.checked, op = { tipo: q('v156Tipo'), media: q('v156Media'), fcx: q('v156Fcx'), pesos: q('v156Pesos'), pesosMeses: pes, metaFcx: [...document.querySelectorAll('.v156MetaFcx')].filter(x => x.checked).map(x => x.dataset.mk) };
+        setTimeout(() => this.aplicar(R, P, op, ctx).catch(e => { UI.toast('Falha ao gravar: ' + (e.message || e)); CargaFeedback.falha('Planejamento Econômico · Vendas', ctx.arquivos.map(a => a.nome).join(' + '), e, { arquivos: ctx.arquivos }); }), 30); } }] });
+  },
+  async aplicar(R, P, op, ctx) {
+    if (!this.podeEditar()) return UI.toast('Sem permissão para importar vendas.');
+    const agora = new Date().toISOString(), ld = UI.carregando('Gravando vendas…'), copia = [], mud = [], PE = PontoEquilibrio, COL = this.COL_FAT, rel = { lojas: 0, meses: 0, iguais: 0, tipos: 0, medias: 0, metas: 0, fcx: null, aviso: [] };
+    try {
+      /* 1 · histórico de faturamento por loja (loja × mês) */
+      if (R.diario) {
+        ld.etapa('Gravando o histórico de faturamento por loja…');
+        const hist = new Map((await Cloud.adapter.list(COL)).map(x => [x.id, x])), its = P.diario.linhas;
+        for (let i = 0; i < its.length; i += 8) await Promise.all(its.slice(i, i + 8).map(async x => {
+          const h = hist.get(x.id), meses = { ...(h?.meses || {}) }; let mudou = !h;
+          Object.entries(x.meses).forEach(([mk, v]) => { const a = meses[mk]; if (a && Math.abs(Number(a.valor) - v) <= 0.004) { rel.iguais++; return; } /* já gravado e igual: não regrava (mantém a origem e a data originais) */ meses[mk] = { valor: v, origem: 'importado', arquivo: ctx.nomeDiario || 'carga inicial v15.6', em: agora, por: Auth.id }; rel.meses++; mudou = true; });
+          if (!mudou) { x._m = PE.mediaHistorico(meses); return; }
+          const novoH = { ...(h ? Seguranca.semId(h) : {}), lojaId: x.id, codigo: CodLoja.oficial(x.l?.codigo || x.cod), meses, ...(x.l ? {} : { semCadastro: true, nome: x.nome }) };
+          copia.push({ col: COL, id: x.id, antes: h ? Seguranca.semId(h) : null, depois: novoH });
+          await Repo.salvar(COL, x.id, novoH, { semAudit: true, antes: h || null }); rel.lojas++; x._m = PE.mediaHistorico(meses);
+        }));
+      }
+      /* 2 · Ponto de Equilíbrio de cada ano: realizado (lojas ativas) e metas orçadas */
+      ld.etapa('Atualizando o Ponto de Equilíbrio…');
+      const anos = new Set([...(R.diario ? Object.keys(R.diario.mesesTotais).map(m => m.slice(0, 4)) : []), ...(P.metas || []).map(m => m.ano)]);
+      for (const ano of [...anos].sort()) {
+        const doc = PE.docAno(ano) || await Cloud.adapter.get(PE.COL + '/' + ano).catch(() => null) || {}, { id: _i, ...base } = doc, fat = clone(base.fat || {}), fatOrigem = clone(base.fatOrigem || {}), meta = clone(base.meta || {});
+        if (R.diario) P.diario.linhas.filter(x => x.l && x.ativa).forEach(x => Object.entries(x.meses).filter(([mk]) => mk.startsWith(ano)).forEach(([mk, v]) => { (fat[x.id] ||= {})[mk.slice(5)] = v; (fatOrigem[x.id] ||= {})[mk.slice(5)] = 'importado'; }));
+        (P.metas || []).filter(m => m.ano === ano).forEach(M => M.itens.forEach(it => { (meta[it.id] ||= {})[M.mm] = it.meta; rel.metas++; }));
+        const novo = { ...base, ano: Number(ano), fat, fatOrigem, meta };
+        copia.push({ col: PE.COL, id: String(ano), antes: doc.ano || doc.fat || doc.meta ? Seguranca.semId(doc) : null, depois: novo });
+        await Repo.salvar(PE.COL, String(ano), novo, { semAudit: true });
+        if (PE.ui.rascunho && PE.ui.rascAno === Number(ano)) { const r = PE.ui.rascunho; r.fat = clone(fat); r.fatOrigem = clone(fatOrigem); r.meta = clone(meta); }
+      }
+      /* 3 · cadastro: TIPO LOJA e faturamento médio */
+      if (R.diario && (op.tipo || op.media)) {
+        ld.etapa('Atualizando o cadastro das lojas…');
+        for (const x of P.diario.casadas) {
+          const l = Repo.get('lojas', x.l.id) || x.l, { id: _j, ...dl } = l, nv = { ...dl }; let mudou = false;
+          if (op.tipo && x.tipoMuda) { nv.tipo = x.tipo; mudou = true; rel.tipos++; mud.push({ campo: PE.rotulo(l) + ' · TIPO LOJA', de: x.tipoAtual || '—', para: x.tipo }); }
+          if (op.media && x._m && Math.abs((Number(dl.faturamentoMedio) || 0) - x._m.v) > 0.004) { nv.faturamentoMedio = x._m.v; nv.faturamentoMedioBase = { meses: x._m.n, de: x._m.de, ate: x._m.ate, origem: 'Importar Vendas (diário)', atualizadoEm: agora }; mudou = true; rel.medias++; }
+          if (!mudou) continue; copia.push({ col: 'lojas', id: l.id, antes: Seguranca.semId(l), depois: nv }); await Repo.salvar('lojas', l.id, nv, { semAudit: true });
+        }
+      }
+      /* 4 · FCX: venda da rede por dia, meta comercial do mês e pesos diários */
+      if (op.fcx && (R.diario || op.metaFcx.length)) {
+        ld.etapa('Enviando ao FCX…');
+        const a = await FCX.garantirApi();
+        if (!a) rel.aviso.push('O FCX não ficou pronto a tempo: a venda da rede, a meta comercial e os pesos NÃO foram enviados ao FCX. Abra o FCX e importe de novo (o resto já foi gravado).');
+        else rel.fcx = await a.aplicarVendas156({ rede: R.diario?.rede, metas: Object.fromEntries(op.metaFcx.map(mk => [mk, R.metas.porMes[mk].total])), pesos: op.pesos ? { meses: op.pesosMeses, sobrescrever: false } : undefined });
+      }
+      ld.etapa('Registrando a auditoria…');
+      const evId = Seguranca.ativo() ? 'ev-' + uid() : null, comCopia = evId ? await Seguranca.gravarCopia(evId, copia) : false, resumo = [R.diario ? `${rel.lojas} loja(s) × ${Object.keys(R.diario.mesesTotais).length} mês(es)` : '', R.metas ? `${rel.metas} meta(s)` : ''].filter(Boolean).join(' · ');
+      Audit.registrar({ ...(comCopia ? { id: evId, versao: true } : {}), modulo: 'equilibrio', acao: 'importou', entidade: 'vendas', entidadeId: 'vendas156-' + agora.slice(0, 10), rotulo: `${ctx.carga ? 'Carga inicial v15.6' : 'Importar Vendas'} · ${resumo}`, mudancas: mud.slice(0, 60) });
+      if (ctx.carga) { this._marca = { aplicadaEm: agora, por: Auth.id, lojas: rel.lojas, total: R.diario?.total ?? 0, metas: R.metas?.total ?? 0 }; try { await Cloud.adapter.set(this.MARCA, this._marca); } catch { } }
+      PE._rev++; PE._memo = {}; PE._h = new Map();
+      UI.toast(`${ctx.carga ? 'Carga inicial' : 'Vendas'} gravad${ctx.carga ? 'a' : 'as'}: ${resumo}.`);
+      PE.atualizarTela();
+    } finally { ld.fechar(); }
+    this.critica(R, P, op, ctx, rel);
+    return rel;
+  },
+  /** relatório pós-gravação (Feedback de carga) */
+  critica(R, P, op, ctx, rel) {
+    const d = R.diario, inc = [...(ctx.crit || [])].map(c => ({ tipo: c.nivel === 'erro' ? 'invalida' : 'aviso', linha: c.linha, item: c.arq || '', motivo: c.msg }));
+    if (d && P.diario.semCadastro.length) inc.push({ tipo: 'aviso', linha: null, item: 'Lojas sem cadastro', motivo: `${P.diario.semCadastro.map(x => x.cod + ' ' + x.nome).join(', ')} · ${Fmt.brl(P.diario.totalSem)} gravadas só no histórico` });
+    (P.metas || []).forEach(M => M.vazios.forEach(v => inc.push({ tipo: 'aviso', linha: v.linha, item: 'Meta ' + M.mm + '/' + M.ano, motivo: `loja ${v.cod}${v.nome ? ' ' + v.nome : ''} sem meta (célula vazia): não gravada` })));
+    rel.aviso.forEach(m => inc.push({ tipo: 'aviso', linha: null, item: 'FCX', motivo: m }));
+    const campos = [['Lojas gravadas no histórico', d ? String(rel.lojas) : ''], ['Valores loja × mês gravados', d ? String(rel.meses) : ''], ['Valores loja × mês já iguais (não regravados)', d && rel.iguais ? String(rel.iguais) : ''], ['Lojas com TIPO LOJA atualizado', d && op.tipo ? String(rel.tipos) : ''], ['Lojas com faturamento médio recalculado', d && op.media ? String(rel.medias) : ''], ['Metas gravadas', R.metas ? String(rel.metas) : ''],
+      ['FCX · dias de venda da rede', rel.fcx ? String(rel.fcx.dias) : ''], ['FCX · meses com pesos gerados', rel.fcx?.pesos?.gerados?.length ? rel.fcx.pesos.gerados.map(m => m.slice(5) + '/' + m.slice(2, 4)).join(', ') : ''], ['FCX · meses que já tinham pesos (preservados)', rel.fcx?.pesos?.preservados?.length ? rel.fcx.pesos.preservados.map(m => m.slice(5) + '/' + m.slice(2, 4)).join(', ') : '']];
+    return CargaFeedback.mostrar({ origem: ctx.carga ? 'Carga inicial v15.6 · vendas e metas' : 'Planejamento Econômico · Importar Vendas (diário/metas)', arquivos: ctx.arquivos, lidas: (d?.lidas || 0) + (R.metas?.lidas || 0), processadas: (d?.processadas || 0) + (P.metas || []).reduce((a, m) => a + m.itens.length, 0),
+      invalidas: (d?.contagens?.invalidas || 0) + (R.metas?.contagens?.invalidas || 0), total: d ? d.total : (R.metas?.total ?? null), totalRotulo: d ? 'Vendas realizadas' : 'Metas', inconsistencias: inc, campos });
+  },
+
+  /* ---------------- carga inicial (dados dos dois arquivos embutidos no painel) ---------------- */
+  cargaDados() { return Vendas156.desdeCarga(VENDAS156_CARGA); },
+  abrirCarga() {
+    const R = this.cargaDados(), f = VENDAS156_CARGA.fonte || {};
+    this.previa(R, { arquivos: [{ nome: f.vendas || 'Vendas diárias' }, { nome: f.metas || 'Metas' }], nomeDiario: f.vendas, nomeMetas: f.metas, crit: [], carga: true });
+  },
+  /** cartão "Carga inicial v15.6" (some quando o painel já tem histórico/metas) */
+  cargaHtml() {
+    if (!PontoEquilibrio.podeEditar()) return '';
+    const K = VENDAS156_CARGA, d = this.cargaDados(), n = d.diario.lojas.length, br = Fmt.brl;
+    return `<div class="panel pe-carga156" id="peCarga156"><div class="pe-fech-h"><div><b>Carga inicial v15.6</b> <span class="pill neutral">dados já no painel</span></div><span class="hint">${n} lojas · vendas de ${d.diario.de.split('-').reverse().join('/')} a ${d.diario.ate.split('-').reverse().join('/')} (${br(d.diario.total)}) · metas de dezembro de ${d.metas.itens.length} lojas (${br(d.metas.total)}) · fonte: ${esc(K.fonte?.vendas || '')} e ${esc(K.fonte?.metas || '')}</span></div>
+      <p class="hint" style="margin:6px 0 10px">Aplica os dois arquivos que vieram com a v15.6: faturamento mensal por loja (histórico e Ponto de Equilíbrio), TIPO LOJA, faturamento médio, venda da rede por dia e curva por dia da semana no FCX, e as metas de dezembro. Você vê a prévia antes de gravar; nada é gravado sozinho.</p>
+      <button class="btn" data-a="pe-carga156">Ver prévia e aplicar a carga inicial</button></div>`;
+  },
+};
+window.Vendas156Painel = Vendas156Painel;
+/* ---- fim v15.6 · importador de vendas (assistente) ---- */
 
 /* =====================================================================
    v13.69 · MÓDULO 11 · CONCILIAÇÃO DE MEIOS DE PAGAMENTO  (recurso 'conc_v1369' — Homologação até a liberação)
@@ -24843,7 +25586,8 @@ const Layout94 = {
   observar(doc) {
     if (!doc || !doc.body || this._docs.get(doc)?.obs) return;
     const e = this._docs.get(doc) || {}; e.obs = true; this._docs.set(doc, e);
-    new MutationObserver(() => this.agendar(doc)).observe(doc.body, { childList: true, subtree: true });
+    new MutationObserver(recs => { /* v15.6: o que muda só dentro de regiões marcadas (data-mut94="off": cards, tabelas virtuais, campos do Ponto de Equilíbrio) não altera a largura das tabelas */
+      if (recs.every(r => { const t = r.target && r.target.nodeType === 1 ? r.target : r.target && r.target.parentElement; return !!(t && t.closest && t.closest('[data-mut94="off"]')); })) return; this.agendar(doc); }).observe(doc.body, { childList: true, subtree: true });
     try { doc.defaultView.addEventListener('resize', () => this.agendar(doc)); } catch { }
     if (doc.defaultView?.ResizeObserver) { let w = 0; new doc.defaultView.ResizeObserver(() => { const n = doc.documentElement.clientWidth; if (n !== w) { w = n; this.agendar(doc); } }).observe(doc.documentElement); }
     this.agendar(doc);
@@ -25071,8 +25815,9 @@ const TabelaPro = window.TabelaPro = {
     return Documento.montar(r.titulo, corpoDoc, { paisagem: n > 6, margem: '12mm 10mm', css });
   },
   nome(r) { return Documento.nomeArquivo('Relatorio_' + r.titulo + '_' + Datas.hojeISO()); },
-  abrirExportar(t) {
-    const r = this.dados(t);
+  abrirExportar(t) { return this.abrirExportarDados(this.dados(t)); },
+  /** v15.6 · o mesmo diálogo para quem já tem os dados em mãos (tabelas virtuais: o modelo inteiro, não só as linhas desenhadas) */
+  abrirExportarDados(r) {
     UI.modal({
       titulo: 'Gerar Relatório / Exportar',
       corpo: `<p style="margin:0 0 8px"><b>${esc(r.titulo)}</b></p>
@@ -35568,7 +36313,7 @@ window.PainelFCX = {
       const contratos = ContratosLocacao.matriz({ inativos: false }).filter(c => ContratosLocacao.tipo(c) === 'locacao' && c.status !== 'Inativo' && Number(c.valor_atual) > 0).map(c => {
         const l = ContratosLocacao.lojaDoContrato(c), cc = c.loja_id ? RH.get('centros', c.loja_id) : null;
         return { id: c.id, status: c.status, locador: c.locador || '', valor: Number(c.valor_atual) || 0, indice: c.indice_reajuste || '', dataBase: REAJ.dataBase(c, hoje) || '', inicio: c.data_inicio || '', fim: c.data_vencimento || '',
-          reajusteManualPct: c.reajuste_manual_pct == null ? null : c.reajuste_manual_pct, lojaCodigo: l ? String(l.codigo || '') : '', centro: cc ? cc.nome : (l ? `${l.codigo} - ${l.nome}` : '') };
+          reajusteManualPct: c.reajuste_manual_pct == null ? null : c.reajuste_manual_pct, lojaCodigo: l ? String(l.codigo || '') : '', tipoLoja: l ? String(l.tipo || '').toUpperCase() : '', centro: cc ? cc.nome : (l ? `${l.codigo} - ${l.nome}` : '') };
       });
       return { ok: true, contratos, em: new Date().toISOString() };
     } catch (e) { return { ok: false, erro: (e && e.message) || String(e) }; }

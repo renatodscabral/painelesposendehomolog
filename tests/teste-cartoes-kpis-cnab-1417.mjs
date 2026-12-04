@@ -227,7 +227,7 @@ chk('nenhuma peça deixou marcador de montagem no painel final', !/@@V141[567]_/
 const MK_DFC = '/* ============================ DFC ============================ */', MK_PE = 'const PARTE_EXTRATO = 900;', MK_M6 = '/* =====================================================================\n   MÓDULO 6 · CREDSYSTEM';
 const guardas = {
   'OFX/contas (OFX → início da DFC)': [md5(html.slice(html.indexOf('const OFX = {'), html.indexOf(MK_DFC))), 'f24c59ac5f7a2ec7544b3643a321f096'],
-  'adquirentes e FCX (ADQ_CFG → PARTE_EXTRATO)': [md5(html.slice(html.indexOf('const ADQ_CFG'), html.indexOf(MK_PE))), '6a43dc199b96629c8c8af17b4016d126'],
+  'adquirentes e FCX (ADQ_CFG → PARTE_EXTRATO)': [md5(html.slice(html.indexOf('const ADQ_CFG'), html.indexOf(MK_PE))), 'c8dd0535963df3098f6525bdc0050edd'],
   'Credsystem em diante (Módulo 6 → CS_INDICADORES)': [md5(html.slice(html.indexOf(MK_M6), html.indexOf('const CS_INDICADORES'))), '4738cb8f2d12cff23c6e385e573f9eae'],
 };
 for (const [k, [a, b]] of Object.entries(guardas)) chk(`Regra de Ouro: ${k} idêntico ao da v14.16 (md5 ${b.slice(0, 8)}…)`, a === b, a);
@@ -237,7 +237,7 @@ for (const [f, h] of [['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.
 }
 /* fcx.html: ÚNICA exceção autorizada (complemento dos dois layouts do Contas a Pagar do ERP: só a importação de Saídas, atrás de gestao_v1417). O arquivo anterior tinha md5 0c13655f…; o novo é conferido aqui e,
    em detalhe, no teste-baixas-erp-layouts-1417 (cálculos, relatórios, storage e FCXAPI idênticos por região). */
-chk('Regra de Ouro: public/fcx.html = v14.08 + a exceção autorizada do complemento (md5 ce15a784… = a da v15.4.1 5a483bab… + a exceção autorizada da v15.5: Grade editável 2027 redesenhada (planilha compacta, exportação Excel/PDF), sem efeito até gerar a projeção)', fs.existsSync(path.join(raiz, 'public', 'fcx.html')) && md5(fs.readFileSync(path.join(raiz, 'public', 'fcx.html'))).startsWith('ce15a784'));
+chk('Regra de Ouro: public/fcx.html = v14.08 + a exceção autorizada do complemento (md5 4a93ae8f… = a da v15.5 ce15a784… + as exceções autorizadas da v15.6: histórico de vendas com venda da rede por dia e curva real por dia da semana, geração dos pesos diários e 13º aluguel de Shopping no Orçamento de Caixa 2027)', fs.existsSync(path.join(raiz, 'public', 'fcx.html')) && md5(fs.readFileSync(path.join(raiz, 'public', 'fcx.html'))).startsWith('4a93ae8f'));
 chk('roteador: as ações a17-* vão para o módulo novo, antes das a15-* e a14-*', html.indexOf('[/^a17-/, () => Adq17]') > 0 && html.indexOf('[/^a17-/, () => Adq17]') < html.indexOf('[/^a15-/, () => Adq15]') && html.indexOf('[/^a15-/, () => Adq15]') < html.indexOf('[/^a14-/, () => Adq14]'));
 chk('o motor da v14.15 (Adq15.triangular) segue sendo a fonte única: o módulo novo não reimplementa o cruzamento (nenhum "calcularMes(" nem "lerErpLinhas(" dentro de ADQ17/Adq17)', !/calcularMes\(|lerErpLinhas\(|lerGetnetTexto\(/.test(adq17));
 

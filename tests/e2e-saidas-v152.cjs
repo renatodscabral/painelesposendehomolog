@@ -117,7 +117,7 @@ const SOMA_OFX = EXT_JAN.flatMap(d => d.transacoes).reduce((s, t) => s + Math.ro
     await __ate(() => Repo.get('extratos', 'd-esp') && Repo.get('extratos', 'd-mar'), 20000);
   }, { EXT: EXT_JAN });
   await recarregar(M);
-  chk('0.1 recurso gestao_v152 ligado (g152) e selo "v15.2" (ou posterior: o selo é o do código, v15.2.2 / v15.3 / v15.4 / v15.5) no cabeçalho', await ev(M, () => g152() === true && /v15\.(2|3|4|5)/.test(document.querySelector('.ver-badge')?.innerText || '')));
+  chk('0.1 recurso gestao_v152 ligado (g152) e selo "v15.2" (ou posterior: o selo é o do código, v15.2.2 / v15.3 / v15.4 / v15.5 / v15.6) no cabeçalho', await ev(M, () => g152() === true && /v15\.(2|3|4|5|6)/.test(document.querySelector('.ver-badge')?.innerText || '')));
   const abrirDfc = async (sub = 'dfc') => { await ev(M, async sub => { App.ir('fcx'); FCX.ui.aba = 'dfc'; FluxoDFC.ui.sub = sub; FluxoDFC.ui.mes = '2026-01'; FluxoDFC.ui.conta = ''; App.render(); await __ate(() => document.querySelector('[data-a="fd-sub"]')); await __ate(() => !FluxoDFC.prontoForn05 || FluxoDFC.prontoForn05(), 40000); await FluxoDFC.garantirCnab17(true); await __esp(300); App.render(); }, sub); await esp(M, 500); };
   const dfcTxt = () => ev(M, () => document.body.innerText.replace(/ /g, ' '));
 

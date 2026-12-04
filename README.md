@@ -1,6 +1,6 @@
 # Painel de Gestão Esposende · Netlify + Netlify Database (Postgres)
 
-Versão v14.9 (código interno v14.19.2 · recurso `gestao_v1419`); o selo atual do painel é **v15.5** (Grade editável 2027 redesenhada, em linha única com colunas fixas opacas, visão agrupada por Grupo Contábil e exportação Excel/PDF, e leitura de contratos e apólices por IA em Produção por meio da função `ia-ler-documento` — chave do banco ou do ambiente, nunca no navegador; antes, a v15.4.1 (hotfix de desempenho e de regras da DFC: sem congelar com 40.734 transações OFX, regra mais específica vence, avulsos não reclassificam fornecedor, salvamento com debounce de 1,2 s em gzip; só front-end e `netlify/functions/docs.mjs`; antes, a v15.4 — Gerador Inteligente de Orçamento de Caixa 2027 no FCX — sugestão a partir do Realizado 2026, regras de Obras, Acordos de Aluguel e Contratos de Locação, atualização automática pelos compromissos futuros e grade editável que alimenta o Orçado × Realizado e a DFC; só front-end e testes, `netlify/` inalterado; antes, a v15.3 — repasses da Credsystem — `388-CREDSYSTEM A PAGAR (REPASSE)` — e códigos legados do ERP corretamente abatidos e classificados na DFC, sem mexer em nenhum total do banco; a v15.2.2 corrigiu definitivamente FCX › Saídas: o leitor dos dois ERPs roda sem flag em todos os ambientes; a v15.2 trouxe economia de créditos do Netlify, fonte única de pagamentos em FCX › Saídas e desdobramento CNAB blindado, recurso `gestao_v152`; a v15.1 — hotfix de desempenho da Conciliação de Cartões, `gestao_v151` — vem logo depois na lista de versões abaixo)). O painel roda no Netlify com um banco **Postgres gerenciado (Netlify Database)** e as rotas da API em
+Versão v14.9 (código interno v14.19.2 · recurso `gestao_v1419`); o selo atual do painel é **v15.6** (Ponto de Equilíbrio abaixo de 100 ms (memória de cálculo de 2 posições, tabela virtual, gráficos reaproveitados), importador unificado de vendas diárias e mensais com a carga inicial embutida (PE, cadastro de lojas e FCX), Meta de Dez/26, Fechamento projetado 2026 de R$ 419.190.076,06 e projeção 2027 com crescimento global e por loja, e 13º aluguel das lojas de Shopping (competência e caixa); só front-end e testes, `netlify/` inalterado; antes, a v15.5 — Grade editável 2027 redesenhada, em linha única com colunas fixas opacas, visão agrupada por Grupo Contábil e exportação Excel/PDF, e leitura de contratos e apólices por IA em Produção por meio da função `ia-ler-documento` — chave do banco ou do ambiente, nunca no navegador; antes, a v15.4.1 (hotfix de desempenho e de regras da DFC: sem congelar com 40.734 transações OFX, regra mais específica vence, avulsos não reclassificam fornecedor, salvamento com debounce de 1,2 s em gzip; só front-end e `netlify/functions/docs.mjs`; antes, a v15.4 — Gerador Inteligente de Orçamento de Caixa 2027 no FCX — sugestão a partir do Realizado 2026, regras de Obras, Acordos de Aluguel e Contratos de Locação, atualização automática pelos compromissos futuros e grade editável que alimenta o Orçado × Realizado e a DFC; só front-end e testes, `netlify/` inalterado; antes, a v15.3 — repasses da Credsystem — `388-CREDSYSTEM A PAGAR (REPASSE)` — e códigos legados do ERP corretamente abatidos e classificados na DFC, sem mexer em nenhum total do banco; a v15.2.2 corrigiu definitivamente FCX › Saídas: o leitor dos dois ERPs roda sem flag em todos os ambientes; a v15.2 trouxe economia de créditos do Netlify, fonte única de pagamentos em FCX › Saídas e desdobramento CNAB blindado, recurso `gestao_v152`; a v15.1 — hotfix de desempenho da Conciliação de Cartões, `gestao_v151` — vem logo depois na lista de versões abaixo)). O painel roda no Netlify com um banco **Postgres gerenciado (Netlify Database)** e as rotas da API em
 **Netlify Functions**. Os dados ficam no servidor: valem em qualquer computador e são sincronizados entre quem está usando.
 
 ## Como funciona
@@ -1158,6 +1158,64 @@ Arquivos novos: `netlify/lib/arvore-rh.mjs` (árvore do organograma, salários l
 - Ajustados por causa desta versão: `tests/teste-economia-netlify-1410.mjs` (contagem de botões da v14.12 e hash do `mudancas.mjs`) e `tests/teste-lote1-1411.mjs` (o CSS do Lote 1 termina onde começa o do Lote 2).
 - Verificado também fora do ZIP, no Chromium com o servidor local e o Postgres (**26 verificações**): recurso desligado e ligado e de novo desligado; ficha, modal de férias (calendário, CLT em tempo real, prévia de R$ 1.866,67 e de R$ 4.700,00), pedido roteado ao Gerente Financeiro sem "Gestor direto", decisão pelo gestor de topo, salário por árvore (200 e 403 reais), ClickBus, resumo de WhatsApp e câmera da prestação. **A leitura por IA, a API do Banco Central e a rede foram simuladas ou ficaram de fora**, e a importação de um OFX real pela tela não foi exercitada no navegador (o cruzamento foi testado sobre o código real em Node).
 
+
+## v15.6 · Ponto de Equilíbrio abaixo de 100 ms, importador unificado de vendas, Meta de Dez/26, Fechamento projetado 2026, projeção 2027 e 13º aluguel de Shopping; selo **v15.6**
+
+**Cinco pedidos, uma versão.** (1) O **Ponto de Equilíbrio** (PE) precisava responder em **menos de 100 ms** em cada interação. (2) Um **importador unificado de vendas** (diário *e* mensal) que alimenta de uma vez o PE/cadastro de lojas e o FCX, com a carga inicial (`VendasPorOperação.xlsx`) já embutida no painel. (3) **Fechamento projetado 2026** (Realizado até nov/26 + Meta orçada de dez/26) e **projeção 2027** com crescimento global e por loja. (4) **13º aluguel das lojas de Shopping** (competência × caixa). (5) Validação e entrega.
+
+**O que mudou.** Só front-end e testes: `public/index.html` (selo, motor do PE, importador, painel de fechamento, 13º), `public/fcx.html` (curva de vendas por dia da semana, pesos diários, 13º no Orçamento de Caixa 2027) e os testes. **`netlify/` não mudou** (nenhuma função, nenhuma migração, nenhuma variável de ambiente). Regra de Ouro: `contabilidade.html` (md5 `a41642fb…`) e `contabilidade_v1391.html` (`ea73d20b…`) **idênticos byte a byte**.
+
+### 1 · Ponto de Equilíbrio em menos de 100 ms
+Cenário de carga do teste: **69 lojas ativas × 12 meses, ~1.500 colaboradores, 30 documentos de folha, 69 históricos de faturamento**, todos os recursos liberados (Produção depois de "Liberar versão"). Medição dentro da página, do clique até a pintura concluída (dois `requestAnimationFrame`), com cliques reais.
+
+| Interação (cliques reais) | Amostras | Mediana | Pior caso |
+|---|---:|---:|---:|
+| Abertura da tela, fria (motor sem memória) | 5 | 71,1 ms | 95,3 ms |
+| Abertura da tela, quente | 5 | 62,6 ms | 84,1 ms |
+| Troca de mês (jan…dez) | 48 | 75,5 ms | 102,1 ms |
+| Por mês ⇄ Por semestre / troca de semestre | 16 | 76,0 a 81,7 ms | 92,8 ms |
+| Filtro "Por loja" | 12 | 53,6 ms | 74,4 ms |
+| Chave de visão (Globais × Mensais) | 8 | 57,0 ms | 88,9 ms |
+| Digitar um parâmetro global | 12 | 23,4 ms | 43,9 ms |
+| Abrir/fechar seção | 16 | 38,5 ms | 67,5 ms |
+| Troca de ano (2026 ⇄ 2027) | 6 | 93,8 ms | 125,7 ms |
+
+Critério do teste: **mediana < 100 ms e pior caso < 150 ms** em cada linha. A 1ª abertura da sessão (JIT do navegador e Chart.js a frio, custo único) mediu 75 ms. Em execuções repetidas na mesma VM de 2 núcleos, as medianas variaram em torno de ±20 ms (a troca de ano ficou entre 68 e 94 ms; a abertura fria, entre 60 e 105 ms), por isso a abertura fria agora usa 5 amostras em vez de 3.
+
+Como: (a) **memória de cálculo por chave** (`memo`/`memoMapa`: folha, ocupação, utilidades, projeção, rateio, mês e consolidado só recalculam quando muda algum insumo; agora com **2 posições**, então voltar de 2027 para 2026 reaproveita o que já foi calculado); (b) **tabela virtual** (`VTabela`: só as linhas visíveis ficam no DOM; ordenar e exportar usam todas as linhas; a altura da linha é medida uma vez por sessão); (c) **os 4 gráficos são os mesmos objetos Chart.js** (só o de custos muda de forma entre Rede e loja); (d) o DOM das seções só é reescrito quando o HTML muda; (e) a projeção de 2027 de cada loja é calculada **uma vez** (antes, 12 vezes, uma por mês, na base do rateio). Resultados numéricos idênticos.
+
+### 2 · Importador unificado de vendas (diário + mensal)
+Um só botão — **Importar Vendas**, no Ponto de Equilíbrio — aceita **1 ou 2 arquivos de uma vez** e reconhece o formato pelo cabeçalho: **diário por loja** (`VendasPorOperação.xlsx`: 18.949 linhas, 02/01–30/11/2026), **metas de um mês** (`Metas_12-26.xlsx`, com a competência inferida do nome do arquivo ou escolhida na tela) e o **mensal antigo** (Código da Loja + Faturamento Realizado, que segue no fluxo de rascunho de sempre). Agregação em **centavos** (sem deriva), valores `pt-BR`/`en`/parênteses, datas como texto, `Date` ou série do Excel; **prévia com crítica antes de gravar** (linhas inválidas, negativas, zeradas, repetidas, TIPO LOJA conflitante, cabeçalho desconhecido) e **reimportação idempotente** (valores idênticos não são regravados). **As linhas diárias não são guardadas**: só os totais por loja × mês e por data da rede.
+
+| Destino | O que recebe |
+|---|---|
+| PE / cadastro de lojas | faturamento **mensal** por loja (`lojas_faturamento`), `TIPO LOJA` e **faturamento médio** da loja |
+| `pe_simulador/2026` | `fat` (realizado) e `meta` (orçada) por loja e mês |
+| FCX | `salesHistory` (venda da rede **por dia**, `vendaRede`), `monthMeta['2026-12']` (meta comercial de dezembro) e **pesos diários** de dez/26 a dez/27 que somam **100%**, calculados da **curva real por dia da semana** |
+
+**Carga inicial embutida** (`VENDAS156_CARGA`): o painel já abre com os dados dos dois arquivos, aplicáveis por "prévia → aplicar" sem precisar do arquivo. Números do arquivo real (conferidos de forma independente): **R$ 334.730.076,06 · 69 lojas · 333 dias · tipos 36/26/7 · Meta Dez/26 R$ 84.460.000,00 em 67 lojas** (as lojas 17, 52, 62 e 65 não têm meta).
+
+### 3 · Fechamento projetado 2026 e projeção 2027
+Painel **"Fechamento projetado 2026"** no PE: **Realizado (jan–nov) R$ 334.730.076,06 + Meta de Dez/26 R$ 84.460.000,00 = R$ 419.190.076,06**, com dez/26 rotulado **"Dez/26: Meta orçada"**; mostra o total das lojas ativas e o de todas (inclui inativas e sem cadastro). Em **2027**, cada loja projeta **o mesmo mês do fechamento × (1 + crescimento)**: campo global **"% Crescimento Faturamento Bruto (vs. Realizado/Fechamento 2026)"** e **override por loja**; vale loja › global › 0%. A projeção entra no faturamento do PE de 2027 (origem `Projeção`), na base do rateio e nos cartões; salva e recarrega.
+
+### 4 · 13º aluguel das lojas de Shopping
+- **Competência (PE / DRE):** dezembro paga o aluguel **em dobro** (2×), só em **loja de Shopping** (`tipo` SHOPPING/SHOP/MALL do cadastro; o tipo do cadastro vence o nome do centro de custo) e **só o aluguel** (condomínio, fundo de promoção e depósito não dobram). Loja de rua e os outros meses não mudam.
+- **Caixa (FCX Orçamento de Caixa 2027, Fluxo e PE financeiro):** dezembro é normal e o 13º **sai em janeiro do ano seguinte** (dez/2026 → **jan/2027**); o de dez/2027 só sai em jan/2028 (fora de 2027). Usa o aluguel-base de dezembro do ano anterior (com o reajuste que valia lá).
+- Chave **Competência × Caixa** na tela do PE (`#peVisaoAlu`); etiqueta **"Inclui 13º Aluguel (Shopping)"** nas linhas afetadas (PE, Orçamento de Caixa e Motor de Aluguel); contrato que começa depois de dez/2026 não gera 13º em jan/2027.
+
+### Testes novos / atualizados
+- `tests/teste-vendas-156.mjs` (**45 verificações**): motor do importador (sintético e arquivos reais), curva semanal, pesos que fecham 100,000000%, fechamento e projeção.
+- `tests/teste-aluguel13-156.mjs` (**30 verificações**): 13º em competência e em caixa, reajuste, etiqueta, contrato novo, tipo do cadastro × centro de custo.
+- `tests/e2e-vendas-156.cjs` (**55 verificações**, Chromium + servidor + Postgres + os dois arquivos reais, conferido contra um gabarito calculado por laço simples): carga inicial, histórico por loja × mês, cadastro, `pe_simulador`, FCX, painel de fechamento (R$ 419.190.076,06), projeção 2027 global e por loja, reimportação idempotente, metas, formato antigo, cabeçalho desconhecido.
+- `tests/e2e-pe-desempenho-156.cjs` (**17 verificações**, Chromium + servidor + Postgres, 69 lojas): medianas e pior caso de cada interação, gráficos nunca recriados, motor memorizado, sem erro de console.
+- Os testes que fixam selo, hash do `fcx.html`, contagem de botões e afins foram atualizados para a v15.6 (com a justificativa em cada um).
+
+### Premissas assumidas (decisões a confirmar)
+1. **13º aluguel:** a base do 13º é o **aluguel mínimo vigente** do contrato; só o aluguel dobra; Shopping é definido pelo `tipo` do cadastro (SHOPPING/SHOP/MALL).
+2. **Meta de dezembro:** a meta orçada de dez/26 fecha o ano de 2026; **lojas sem meta** (17, 52, 62, 65) ficam sem dezembro; a loja **25 não tem cadastro** e entra só no fechamento de todas as lojas (não no das ativas); **2 vendas negativas e 2 zeradas** do arquivo foram mantidas na soma (como vieram).
+3. **Crescimento 2027:** padrão **0%** até alguém preencher (global ou por loja); a projeção usa o mesmo mês de 2026 (dez/26 = meta orçada).
+4. **Pesos diários do FCX** usam a curva real por dia da semana da própria rede (jan–nov/2026).
+5. **Medições de desempenho** foram feitas em Chromium headless numa VM de 2 núcleos, sem GPU: em hardware comum devem ser iguais ou melhores.
 
 ## v15.5 · Grade editável 2027 redesenhada (planilha executiva compacta) e leitura de contratos e apólices por IA em Produção; selo **v15.5**
 

@@ -33,7 +33,7 @@ const guardaSrv = await import('../netlify/lib/dfc-1413.mjs');
 
 /* ---------- 0 · recurso, Regra de Ouro, nada de marcador de montagem ---------- */
 chk('recurso gestao_v1413 na lista de liberação (v14.13) e helper g13()', /gestao_v1413: \{ versao: 'v14\.13'/.test(html) && /function g13\(\) \{ return typeof Recursos !== 'undefined' && Recursos\.ativo\('gestao_v1413'\); \}/.test(html));
-for (const [f, h] of [['fcx.html', 'ce15a784'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
+for (const [f, h] of [['fcx.html', '4a93ae8f'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
   const p = path.join(raiz, 'public', f);
   chk(`Regra de Ouro: public/${f} ${f === 'fcx.html' ? 'idêntico ao da v14.17: v14.08 + a única exceção autorizada (importação de Saídas com os dois layouts do ERP, atrás de gestao_v1417)' : 'idêntico ao da v14.08'} (md5 ${h}…)`, fs.existsSync(p) && md5(fs.readFileSync(p)).startsWith(h));
 }

@@ -61,7 +61,7 @@ const hashDe = l => md5(JSON.stringify(l));
     const L = cen[0]; console.log('\n— cenário ' + cen + ' —');
     psql(`DELETE FROM documentos WHERE colecao='fcx' AND doc_id LIKE 'esp2:saidas%'`);
     await recursos(M, off); await recarregar(M);
-    chk(`${L}.0 flags: gestao_v152 desligada (g152 falso) ${L === 'B' ? 'e gestao_v1417 desligada (g17 falso)' : ''}; selo do cabeçalho mostra o código instalado "v15.4" ou posterior (v15.5)`, await ev(M, o => g152() === false && (o !== 'B' || (g17() === false)) && /v15\.(4|5)/.test(document.querySelector('.ver-badge')?.innerText || ''), L), await ev(M, () => document.querySelector('.ver-badge')?.innerText));
+    chk(`${L}.0 flags: gestao_v152 desligada (g152 falso) ${L === 'B' ? 'e gestao_v1417 desligada (g17 falso)' : ''}; selo do cabeçalho mostra o código instalado "v15.4" ou posterior (v15.5, v15.6)`, await ev(M, o => g152() === false && (o !== 'B' || (g17() === false)) && /v15\.(4|5|6)/.test(document.querySelector('.ver-badge')?.innerText || ''), L), await ev(M, () => document.querySelector('.ver-badge')?.innerText));
     const fr = await abrirSaidas(M), N0 = await fr.evaluate(() => state.saidas.length);
     chk(`${L}.1 dentro do iframe do FCX: fcxV152() falso (sem flag) e mesmo assim o leitor unificado está ativo (fcxLeitor1522 verdadeiro), com o aviso "Fonte única de pagamentos" e o modo Inteligente por mês`, await fr.evaluate(() => fcxV152() === false && fcxLeitor1522() === true && !!document.querySelector('#saidasFonteUnica152') && /Inteligente por mês/.test(document.body.innerText)));
     const importa = async arq => { await fr.setInputFiles('input[type=file][onchange*="importSaidasFile"]', arq); };

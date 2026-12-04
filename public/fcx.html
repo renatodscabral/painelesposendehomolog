@@ -365,7 +365,7 @@ tfoot td{border-top:1.5px solid var(--line);background:#FAFAFD;position:sticky;b
 .o154-tb .o154-manual .o154-in{border-color:var(--gold);} .o154-tb .o154-in::placeholder{color:#C3C6D6;}
 .o154-sel{flex:none;font-style:normal;font-size:9.5px;font-weight:700;line-height:1;padding:3px 6px;border-radius:9px;background:var(--bg-2);color:var(--ink-soft);letter-spacing:.2px;cursor:help;}
 .o154-sel-contrato{background:var(--blue-soft);color:var(--brand-light);} .o154-sel-fcx{background:var(--green-soft);color:var(--green);} .o154-sel-manual{background:var(--gold-soft);color:var(--gold-2);} .o154-sel-regra{background:#fff;border:1px dashed var(--line);color:var(--ink-faint);padding:2px 5px;}
-.o154-nota{flex:none;cursor:help;color:var(--brand-light);font-weight:700;} .o154-sc{flex:none;cursor:help;width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;background:var(--red-soft);color:var(--red);font-size:10px;font-weight:800;}
+.o154-t13{flex:none;cursor:help;padding:0 5px;border-radius:8px;background:var(--amber-soft,#FFF4D6);color:var(--amber,#9A6700);font-size:10px;font-weight:800;line-height:16px;} .o154-nota{flex:none;cursor:help;color:var(--brand-light);font-weight:700;} .o154-sc{flex:none;cursor:help;width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;background:var(--red-soft);color:var(--red);font-size:10px;font-weight:800;}
 .o154-ib,.o154-hp{border:1px solid var(--line);background:#fff;color:var(--ink-soft);cursor:pointer;padding:0;font-family:inherit;font-weight:700;} .o154-ib{width:34px;height:30px;border-radius:7px;font-size:13px;margin:0 2px;} .o154-ib:hover,.o154-hp:hover{background:var(--blue-soft);border-color:var(--brand-light);color:var(--brand);}
 .o154-hp{width:20px;height:18px;border-radius:5px;font-size:10px;margin-left:5px;vertical-align:1px;}
 .o154-tb .o154-gr td{background:#EEF0F8;font-weight:650;color:var(--ink);text-align:right;} .o154-tb .o154-gr .o154-s1,.o154-tb .o154-gr .o154-s2,.o154-tb .o154-gr .o154-tot,.o154-tb .o154-gr .o154-ac{background:#EEF0F8;}
@@ -708,14 +708,22 @@ const ORC154 = (function(){
     const aplica = !!evAno && evAno <= ANO_ALVO && pct !== 0 && pct != null;
     const f = 1 + (pct || 0) / 100, valor = Number(c.valor) || 0;
     const meses = Array.from({ length: 12 }, (_, i) => { const m = i + 1; if(ini && ini > ym(m)) return 0; return r2(valor * (aplica && m >= evMes ? f : 1)); });
+    /* v15.6 · 13º aluguel de SHOPPING (visão de CAIXA): o aluguel dobrado de dezembro é pago em janeiro do ano seguinte → janeiro de ANO_ALVO carrega o 13º de dez/(ANO_ALVO−1),
+       igual ao aluguel-base de dezembro (valor atual, antes do reajuste de ANO_ALVO). O 13º de dez/ANO_ALVO só sai em janeiro do ano seguinte (fora do orçamento). */
+    let t13 = 0;
+    if(ehShoppingContrato(c) && valor > 0 && (!ini || ini <= ym0(ANO_ALVO - 1, 12))){ t13 = r2(valor); meses[0] = r2(meses[0] + t13); }
     const partes = [(c.locador ? c.locador + ' · ' : '') + (canon || 'sem índice') + ' · R$ ' + valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })];
     partes.push(!evAno ? 'sem data-base' : evAno > ANO_ALVO ? 'data-base ' + fmtData(db) + ' (fora de ' + ANO_ALVO + ')' : aplica ? 'data-base ' + fmtData(db) + ' → ' + (pct >= 0 ? '+' : '') + fmtPct(pct) + ' a partir de ' + MES3[evMes - 1] + '/' + ANO_ALVO : 'data-base ' + fmtData(db) + ' → sem reajuste em ' + ANO_ALVO + (canon === 'Fixo' ? '' : ' (índice geral em 0%)'));
     if(evAno && evAno < ANO_ALVO) partes.push('ciclo de ' + fmtData(db) + ' ainda não aplicado ao valor atual (aplique em Contratos)');
     if(motivo) partes.push(motivo);
+    if(t13 > 0) partes.push('Inclui 13º Aluguel (Shopping): R$ ' + t13.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + ' em ' + MES3[0] + '/' + ANO_ALVO + ' (aluguel dobrado de dez/' + (ANO_ALVO - 1) + ' pago em janeiro — visão de caixa)');
     if(ini && ini > ym(1)) partes.push('início em ' + MES3[+ini.slice(5, 7) - 1] + '/' + ini.slice(0, 4));
     if(fim && fim < ym(12)) partes.push('vence em ' + fim.slice(5, 7) + '/' + fim.slice(0, 4) + ' (valor mantido: renovação presumida)');
-    return { meses, nota: partes.join(' · ') };
+    return { meses, nota: partes.join(' · '), t13 };
   }
+  const ym0 = (a, m) => mk(a, m);
+  /** Shopping: tipo da loja no cadastro (vem na ponte de contratos); sem ele, pelo nome do centro de custo */
+  const ehShoppingContrato = c => { const t = norm(c.tipoLoja || ''); return t ? /SHOPPING|SHOP\b|MALL/.test(t) : tipoLoja(c.centro) === 'shopping'; };
   const tipoLoja = centro => /SHOPPING|SHOP\b|MALL/.test(norm(centro)) ? 'shopping' : /\bCD\b|ADMINISTR|\bADM\b/.test(norm(centro)) ? 'adm' : 'rua';
 
   /* ---------- compromissos futuros do FCX ---------- */
@@ -820,7 +828,7 @@ const ORC154 = (function(){
         dom = orcKey(conta, centro); alvo = { conta, centro };
         avisos.push('Loja ' + l + ' (' + centro + '): contrato ativo sem aluguel pago em ' + ANO_BASE + ' — linha criada em ' + conta + '.');
       }
-      poe(dom, alvo, 'aluguel', meses, 'c'); notas[dom] = { n: nota };
+      poe(dom, alvo, 'aluguel', meses, 'c'); const t13 = r2(soma(series.map(s => s.t13 || 0))); notas[dom] = t13 > 0 ? { n: nota, t13 } : { n: nota };
       g.celulas.filter(k => k !== dom).forEach(k => { poe(k, agg.cel[k], 'aluguel', zeros(), 'r'); notas[k] = { n: 'O aluguel desta loja já está projetado em ' + alvo.conta + ' (contrato ativo).' }; });
     });
     semCodigo.forEach(k => fallback(k, 'Sem loja identificável e sem contrato: repete o último aluguel pago em ' + ANO_BASE + '.'));
@@ -1160,7 +1168,7 @@ function showToast(msg){
 // Estatísticas históricas — mantidas apenas como referência informativa
 // (não alimentam mais a projeção, que agora usa Meta comercial + Pesos).
 function computeHistMonthStats(mk){
-  const rows = state.salesHistory.filter(r=>monthKey(r.date)===mk);
+  const rows = state.salesHistory.filter(r=>monthKey(r.date)===mk && r.values && Object.keys(r.values).length>0); // v15.6: dia só com vendaRede não entra na composição por meio de pagamento
   const totalPorMetodo = {};
   let total = 0;
   rows.forEach(r=>{
@@ -1214,6 +1222,42 @@ function metaCaixaDoMes(mk){
   const mm = ensureMonthMeta(mk);
   return (Number(mm.metaComercial)||0) * (1-(Number(mm.redutorPct)||0));
 }
+
+/* v15.6 · VENDA DA REDE POR DIA (vem do Importador unificado de vendas do Painel) — curva real por dia da semana e pesos diários.
+   Cada linha do histórico pode ter vendaRede (R$ do dia, todas as lojas); `values` (por meio de pagamento) NÃO muda. 1 = domingo … 7 = sábado (WEEKDAY do Excel).
+   Espelho exato do motor do Painel (Vendas156.curvaSemanal / pesosDoMes): o teste compara os dois com a mesma entrada. */
+const VEND156 = {
+  dow(iso){ const [y,m,d]=iso.split('-').map(Number); return new Date(Date.UTC(y,m-1,d)).getUTCDay()+1; },
+  diasNoMes(mk){ const [y,m]=mk.split('-').map(Number); return new Date(Date.UTC(y,m,0)).getUTCDate(); },
+  cents(n){ return Math.round(n*100+(n>=0?1e-7:-1e-7)); },
+  /** dias com vendaRede > 0 → { date, v } */
+  dias(){ return (state.salesHistory||[]).filter(r=>r && r.vendaRede!=null && Number(r.vendaRede)>0).map(r=>({date:r.date, v:Number(r.vendaRede)})); },
+  curva(dias){
+    dias = dias || this.dias(); const soma=Array(8).fill(0), n=Array(8).fill(0); let de=null, ate=null;
+    dias.forEach(x=>{ const d=this.dow(x.date); soma[d]+=this.cents(x.v); n[d]++; if(!de||x.date<de) de=x.date; if(!ate||x.date>ate) ate=x.date; });
+    const media=soma.map((t,i)=>n[i]?t/n[i]:0), tot=media.slice(1).reduce((a,x)=>a+x,0);
+    if(!tot) return null;
+    return { pesos:media.slice(1).map(m=>m/tot), medias:media.slice(1).map(m=>Math.round(m)/100), dias:n.slice(1), base:{de, ate, dias:dias.length} };
+  },
+  pesosDoMes(mk, curva){
+    const n=this.diasNoMes(mk), cru=[]; let S=0;
+    for(let d=1; d<=n; d++){ const w=curva.pesos[this.dow(mk+'-'+pad(d))-1]; cru.push(w); S+=w; }
+    const arr=cru.map(w=>Math.round(w/S*1e6)/1e6), soma=arr.reduce((a,x)=>a+x,0), iMax=arr.indexOf(Math.max(...arr));
+    arr[iMax]=Math.round((arr[iMax]+(1-soma))*1e6)/1e6; const out={}; arr.forEach((w,i)=>{ out[i+1]=w; }); return out;
+  },
+  /** meses 'AAAA-MM' de de até ate (inclusive) */
+  meses(de, ate){ const out=[]; let [y,m]=de.split('-').map(Number); const [y2,m2]=ate.split('-').map(Number); while(y<y2||(y===y2&&m<=m2)){ out.push(y+'-'+pad(m)); if(++m>12){ m=1; y++; } } return out; },
+  /** meses sugeridos para gerar pesos: do mês seguinte ao último com venda real até dez do ano seguinte (ou o ano da última venda +1) */
+  mesesSugeridos(curva){ if(!curva) return []; const ult=curva.base.ate.slice(0,7), [y,m]=ult.split('-').map(Number), ini=(m>=12?(y+1)+'-01':y+'-'+pad(m+1)); return this.meses(ini, (y+1)+'-12'); },
+  /** gera os pesos dos meses pedidos; mês que já tem pesos só é refeito com sobrescrever. Não grava (quem chama persiste). */
+  gerarPesos(meses, sobrescrever){
+    const curva=this.curva(); const r={ gerados:[], preservados:[], semCurva:!curva };
+    if(!curva) return r;
+    meses.forEach(mk=>{ const ex=state.weightsByMonth[mk]; if(ex && Object.keys(ex).length && !sobrescrever){ r.preservados.push(mk); return; } state.weightsByMonth[mk]=this.pesosDoMes(mk, curva); r.gerados.push(mk); });
+    return r;
+  },
+};
+window.VEND156 = VEND156;
 
 // Parâmetro 2 — peso de cada dia do mês (soma dos pesos do mês)
 function pesosDoMes(mk){ return state.weightsByMonth[mk] || {}; }
@@ -2562,12 +2606,15 @@ function importSalesFile(input){
     if(parsed.length===0){ showToast('Nenhuma linha reconhecida no arquivo'); fcxCarga99({origem:'FCX · Vendas históricas', arquivos:fcxArq99(file), lidas:rows.length, processadas:0, invalidas:inc99.length, inconsistencias:inc99, erro:'Nenhuma linha reconhecida no arquivo (colunas esperadas: Data e os meios de pagamento).'}); return; }
     const mode = state._salesImportMode || 'merge';
     const ja99 = new Set(state.salesHistory.map(h=>h.date)), exist99 = mode==='replace' ? 0 : parsed.filter(r=>ja99.has(r.date)).length;
+    const rede156 = {}; state.salesHistory.forEach(r=>{ if(r && r.vendaRede!=null) rede156[r.date]=r.vendaRede; }); // v15.6: a venda da rede (importador unificado) sobrevive a "mesclar" e a "substituir tudo"
     if(mode==='replace') state.salesHistory = parsed;
     else{
       const byDate = {}; state.salesHistory.forEach(r=>byDate[r.date]=r);
       parsed.forEach(r=>byDate[r.date]=r);
       state.salesHistory = Object.values(byDate);
     }
+    { const idx156 = new Map(state.salesHistory.map(r=>[r.date,r]));
+      Object.entries(rede156).forEach(([d,v])=>{ const r=idx156.get(d); if(r) r.vendaRede=v; else state.salesHistory.push({date:d, values:{}, vendaRede:v}); }); }
     state.salesHistory.sort((a,b)=>a.date<b.date?-1:1);
     fcxCarga99({origem:'FCX · Vendas históricas', arquivos:fcxArq99(file), lidas:rows.length, processadas:parsed.length, invalidas:inc99.filter(x=>x.tipo==='invalida').length, duplicadas:inc99.filter(x=>x.tipo==='duplicada').length,
       total:parsed.reduce((a,r)=>a+Object.values(r.values).reduce((b,v)=>b+(Number(v)||0),0),0), totalRotulo:'Total das vendas do arquivo', inconsistencias:inc99,
@@ -2577,17 +2624,43 @@ function importSalesFile(input){
 }
 window.importSalesFile = importSalesFile;
 function setSalesImportMode(v){ state._salesImportMode=v; } window.setSalesImportMode=setSalesImportMode;
+/* v15.6 · gera os pesos diários dos meses pedidos pela curva real por dia da semana (nada é apagado: mês com pesos só é refeito com "sobrescrever") */
+async function gerarPesos156(mkUnico){
+  const de = mkUnico || (document.getElementById('pesos156De')||{}).value, ate = mkUnico || (document.getElementById('pesos156Ate')||{}).value, sobre = mkUnico ? true : !!(document.getElementById('pesos156Sobre')||{}).checked;
+  if(!de || !ate || de>ate){ showToast('Informe o período dos pesos (de ≤ até)'); return; }
+  const meses = VEND156.meses(de, ate); if(meses.length>36){ showToast('Período grande demais (máximo 36 meses)'); return; }
+  const r = VEND156.gerarPesos(meses, sobre);
+  if(r.semCurva){ showToast('Sem venda diária da rede: importe o arquivo de vendas no Painel'); return; }
+  if(r.gerados.length){ await saveWeights156(); }
+  showToast(r.gerados.length ? 'Pesos gerados: '+r.gerados.map(monthLabel).join(', ')+(r.preservados.length?' · preservados (já tinham pesos): '+r.preservados.map(monthLabel).join(', '):'') : 'Nada gerado: '+r.preservados.map(monthLabel).join(', ')+' já tem(têm) pesos — marque “sobrescrever” para refazer');
+  render();
+}
+window.gerarPesos156 = gerarPesos156;
+async function saveWeights156(){ await fcxSet152('esp2:weightsByMonth', JSON.stringify(state.weightsByMonth), true); }
 async function clearSalesHistory(){
-  if(!confirm('Remover todo o histórico de vendas cadastrado?')) return;
+  if(!confirm('Remover todo o histórico de vendas cadastrado'+(state.salesHistory.some(r=>r&&r.vendaRede!=null)?' (inclui a venda diária da rede importada pelo Painel)':'')+'?')) return;
   state.salesHistory=[]; await saveSalesHistory(); render();
 }
 window.clearSalesHistory = clearSalesHistory;
 
 function renderTabVendas(){
   const byMonth = {};
-  state.salesHistory.forEach(r=>{ const mk=monthKey(r.date); if(!byMonth[mk]) byMonth[mk]={dias:0,total:0}; byMonth[mk].dias++; byMonth[mk].total += Object.values(r.values).reduce((a,b)=>a+(Number(b)||0),0); });
-  const months = Object.keys(byMonth).sort();
-  const rows = months.map(mk=>`<tr><td>${monthLabel(mk)}</td><td class="num">${byMonth[mk].dias}</td><td class="num">${BRL(byMonth[mk].total)}</td></tr>`).join('');
+  state.salesHistory.forEach(r=>{ const mk=monthKey(r.date), tem=r.values && Object.keys(r.values).length>0; if(!byMonth[mk]) byMonth[mk]={dias:0,total:0,diasRede:0,rede:0};
+    if(tem){ byMonth[mk].dias++; byMonth[mk].total += Object.values(r.values).reduce((a,b)=>a+(Number(b)||0),0); }
+    if(r.vendaRede!=null){ byMonth[mk].diasRede++; byMonth[mk].rede += Number(r.vendaRede)||0; } });
+  const months = Object.keys(byMonth).sort(), comRede = months.some(mk=>byMonth[mk].diasRede>0);
+  const rows = months.map(mk=>`<tr><td>${monthLabel(mk)}</td><td class="num">${byMonth[mk].dias||'—'}</td><td class="num">${byMonth[mk].dias?BRL(byMonth[mk].total):'—'}</td>${comRede?`<td class="num">${byMonth[mk].diasRede||'—'}</td><td class="num" title="Venda diária da rede (todas as lojas), importada pelo Painel">${byMonth[mk].diasRede?BRL(byMonth[mk].rede):'—'}</td>`:''}</tr>`).join('');
+  const curva156 = VEND156.curva(), sug156 = VEND156.mesesSugeridos(curva156), NOMES156=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+  const curvaHtml156 = curva156 ? `<div class="divider"></div>
+    <h2 style="margin-top:0">Curva real por dia da semana</h2>
+    <p class="desc">Calculada com a <strong>venda diária da rede</strong> (${curva156.base.dias} dias, de ${curva156.base.de.split('-').reverse().join('/')} a ${curva156.base.ate.split('-').reverse().join('/')}): média de venda de cada dia da semana (só dias com venda) ÷ soma das 7 médias. É a base da diarização automática: o peso de cada dia do mês vem desta curva e os pesos de cada mês fecham em 100%.</p>
+    <div class="scroll-table"><table id="curva156"><thead><tr><th>Dia da semana</th><th style="text-align:right;">Dias na base</th><th style="text-align:right;">Venda média do dia</th><th style="text-align:right;">Peso</th></tr></thead><tbody>${curva156.pesos.map((w,i)=>`<tr><td>${NOMES156[i]}</td><td class="num">${curva156.dias[i]}</td><td class="num">${BRL(curva156.medias[i])}</td><td class="num"><strong>${(w*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}%</strong></td></tr>`).join('')}</tbody></table></div>
+    ${sug156.length ? `<div class="row-flex" style="margin:12px 0;align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="field" style="min-width:150px"><label>Gerar pesos de</label><input type="month" id="pesos156De" value="${sug156[0]}"></div>
+      <div class="field" style="min-width:150px"><label>até</label><input type="month" id="pesos156Ate" value="${sug156[sug156.length-1]}"></div>
+      <label class="check" style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" id="pesos156Sobre"> sobrescrever meses que já têm pesos</label>
+      <button class="btn" onclick="gerarPesos156()">Gerar pesos diários pela curva</button>
+    </div><p class="hint" style="margin:0">Meses que já têm pesos (digitados ou importados) são preservados, a menos que você marque “sobrescrever”. Nada é gravado até clicar no botão.</p>` : ''}` : '';
 
   return `
   <div class="panel">
@@ -2606,9 +2679,11 @@ function renderTabVendas(){
     <div class="divider"></div>
     <div class="row-flex" style="margin-bottom:10px;">
       <div class="stat" style="min-width:180px;"><div class="lbl">Total de dias cadastrados</div><div class="val">${state.salesHistory.length}</div></div>
+      ${comRede ? `<div class="stat" style="min-width:200px;"><div class="lbl">Dias com venda da rede</div><div class="val">${VEND156.dias().length}</div></div>` : ''}
       <button class="btn danger" onclick="clearSalesHistory()">Limpar histórico</button>
     </div>
-    ${months.length? `<table><thead><tr><th>Mês</th><th style="text-align:right;">Dias</th><th style="text-align:right;">Total de vendas</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">Nenhum histórico cadastrado ainda.</div>'}
+    ${months.length? `<table><thead><tr><th>Mês</th><th style="text-align:right;">Dias</th><th style="text-align:right;">Total de vendas</th>${comRede?'<th style="text-align:right;">Dias (rede)</th><th style="text-align:right;">Venda da rede</th>':''}</tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">Nenhum histórico cadastrado ainda.</div>'}
+    ${curvaHtml156}
   </div>`;
 }
 
@@ -2979,8 +3054,9 @@ function renderTabParametros(){
     <div class="dropzone">
       <input type="file" accept=".xlsx,.xls,.csv" onchange="importWeightsFile(this)" style="max-width:340px;margin:0 auto;">
     </div>
-    <div class="row-flex" style="margin:12px 0;">
+    <div class="row-flex" style="margin:12px 0;gap:12px;flex-wrap:wrap;align-items:center">
       <span class="badge ${Math.abs(somaPesos-1)<0.01?'green':'red'}" id="weightSumBadge">Soma dos pesos de ${monthLabel(mk)}: ${PCT(somaPesos)}${Math.abs(somaPesos-1)<0.01?' — ok':' — ajuste para fechar 100%'}</span>
+      ${VEND156.curva() ? `<button class="btn sec" id="btnPesosCurva156" onclick="gerarPesos156('${mk}')" title="Substitui os pesos de ${monthLabel(mk)} pela curva real por dia da semana (venda diária da rede importada pelo Painel)">Gerar pelos dias da semana (curva real)</button>` : ''}
     </div>
     ${comSemana ? '<p class="hint fcx-semana-hint" style="margin:0 0 8px;">Semana: informe o número da semana de cada dia (1, 2, 3…). O Fluxo de Caixa e o Orçamento semanal agrupam os dias exatamente por essa numeração; dia em branco segue a semana do dia anterior informado. A planilha também aceita uma coluna “Semana”.</p>' : ''}
     <div class="scroll-table"><table><thead><tr><th>Dia</th>${comSemana ? '<th>Semana</th>' : ''}<th>Peso %</th><th style="text-align:right;">Meta prevista do dia</th></tr></thead><tbody>${weightRows}</tbody></table></div>
@@ -3559,17 +3635,18 @@ function orc154Parse(txt){
 }
 const orc154Rot = o => String(ORC154.ROTULO[o] || o).replace(/^\[|\]$/g, '');
 /** tooltip da célula: origem detalhada, ex.: "Contrato + Reajuste · 304 - MAR ABERTO" */
-function orc154Tip(c, centro){
+function orc154Tip(c, centro, nota, m){
   if(!c) return 'sem valor';
   let t = orc154Rot(c.origem) + ' · ' + (centro || 'sem centro de custo');
+  if(m === 1 && nota && nota.t13 > 0) t += ' · Inclui 13º Aluguel (Shopping): '+BRL2(nota.t13)+' (dez/'+(orc154Ano() - 1)+' pago em janeiro)';
   if(c.t && c.f > 0 && Math.abs(c.f - c.v) > 0.004) t += ' · atenção: compromisso do FCX de '+BRL2(c.f)+' não aplicado (célula editada; ↺ libera a linha)';
   else if(c.origem === 'fcx') t += ' · sobrepõe a projeção de '+BRL2(c.base);
   else if(c.t) t += ' · valor sugerido pelo motor: '+BRL2(c.base);
   return t;
 }
-function orc154CelHtml(c, m, centro){
+function orc154CelHtml(c, m, centro, nota){
   const o = c ? c.origem : 'regra', v = c ? c.v : 0;
-  return `<td class="o154-c o154-${o}" title="${fcxEsc152(orc154Tip(c, centro))}"><input class="o154-in" type="text" inputmode="decimal" autocomplete="off" value="${orc154Num(v)}" data-v="${v || 0}" placeholder="0" aria-label="${ORC154.MES3[m - 1]}/${orc154Ano()}" onfocus="orc154Foco(this)" onblur="orc154Desfoco(this)" onkeydown="orc154Tecla(event,this)" onchange="orc154Edit(this,${m})"></td>`;
+  return `<td class="o154-c o154-${o}" title="${fcxEsc152(orc154Tip(c, centro, nota, m))}"><input class="o154-in" type="text" inputmode="decimal" autocomplete="off" value="${orc154Num(v)}" data-v="${v || 0}" placeholder="0" aria-label="${ORC154.MES3[m - 1]}/${orc154Ano()}" onfocus="orc154Foco(this)" onblur="orc154Desfoco(this)" onkeydown="orc154Tecla(event,this)" onchange="orc154Edit(this,${m})"></td>`;
 }
 /** selo discreto da origem predominante da linha (o detalhe por mês fica no tooltip de cada célula) */
 function orc154Selo(r){
@@ -3581,7 +3658,7 @@ function orc154Selo(r){
 function orc154LinhaHtml(r){
   const cl = ORC154_ROT_CLASSE[r.classe], sc = r.nota && r.nota.sc, nota = r.nota && r.nota.n ? `<span class="o154-nota" title="${fcxEsc152(r.nota.n)}">ⓘ</span>` : '';
   const tipConta = [r.conta, cl ? 'regra: '+cl : '', sc ? 'sem contrato ativo' : ''].filter(Boolean).join(' · ');
-  return `<tr class="o154-r" data-rk="${fcxEsc152(r.rk)}"><td class="o154-s1" title="${fcxEsc152(tipConta)}"><div class="o154-cc"><span class="o154-nm">${fcxEsc152(r.conta)}</span>${sc ? '<span class="o154-sc" title="Sem contrato de locação ativo para esta linha">!</span>' : ''}${nota}${orc154Selo(r)}</div></td><td class="o154-s2" title="${fcxEsc152(r.centro || 'sem centro de custo')}"><span class="o154-ct">${fcxEsc152(r.centro || '—')}</span></td>${r.meses.map((c, i)=>orc154CelHtml(c, i + 1, r.centro)).join('')}<td class="o154-tot">${BRL(r.total)}</td><td class="o154-ac"><button class="o154-ib" type="button" title="Ajustar em % (±) todos os meses desta linha" aria-label="Ajustar percentual da linha" onclick="orc154AbrirPct(this)">%</button><button class="o154-ib" type="button" title="Resetar linha: volta ao valor sugerido" aria-label="Resetar linha" onclick="orc154Resetar(this)">↺</button></td></tr>`;
+  return `<tr class="o154-r" data-rk="${fcxEsc152(r.rk)}"><td class="o154-s1" title="${fcxEsc152(tipConta)}"><div class="o154-cc"><span class="o154-nm">${fcxEsc152(r.conta)}</span>${sc ? '<span class="o154-sc" title="Sem contrato de locação ativo para esta linha">!</span>' : ''}${r.nota && r.nota.t13 > 0 ? `<span class="o154-t13" title="${fcxEsc152('Inclui 13º Aluguel (Shopping): '+BRL2(r.nota.t13)+' em Jan/'+orc154Ano()+' (aluguel dobrado de dez/'+(orc154Ano() - 1)+', pago em janeiro)')}">13º</span>` : ''}${nota}${orc154Selo(r)}</div></td><td class="o154-s2" title="${fcxEsc152(r.centro || 'sem centro de custo')}"><span class="o154-ct">${fcxEsc152(r.centro || '—')}</span></td>${r.meses.map((c, i)=>orc154CelHtml(c, i + 1, r.centro, r.nota)).join('')}<td class="o154-tot">${BRL(r.total)}</td><td class="o154-ac"><button class="o154-ib" type="button" title="Ajustar em % (±) todos os meses desta linha" aria-label="Ajustar percentual da linha" onclick="orc154AbrirPct(this)">%</button><button class="o154-ib" type="button" title="Resetar linha: volta ao valor sugerido" aria-label="Resetar linha" onclick="orc154Resetar(this)">↺</button></td></tr>`;
 }
 function orc154GrupoHtml(it){
   const a = Array(12).fill(0); it.rows.forEach(r=>r.meses.forEach((c, i)=>{ a[i] += c ? c.v : 0; }));
@@ -3604,7 +3681,7 @@ function orc154PatchLinha(tr, rk, skip){
   const r = ORC154.linha(state.orcamento, orc154Ano(), rk, state.orc154), tds = tr.querySelectorAll('td.o154-c');
   r.meses.forEach((c, i)=>{
     const td = tds[i]; if(!td) return; const o = c ? c.origem : 'regra', inp = td.querySelector('input');
-    td.className = 'o154-c o154-'+o; td.title = orc154Tip(c, r.centro);
+    td.className = 'o154-c o154-'+o; td.title = orc154Tip(c, r.centro, r.nota, i + 1);
     if(inp){ inp.dataset.v = c ? c.v : 0; if(inp !== skip) inp.value = orc154Num(c ? c.v : 0); }
   });
   const tot = tr.querySelector('.o154-tot'); if(tot) tot.textContent = BRL(r.total);
@@ -4069,6 +4146,23 @@ window.FCXAPI = {
   orcamento154: mes => (orc154Ativo() ? ORC154.porContaMes(state.orcamento, mes, { excluir:[CONTA_REPASSE] }) : null),
   contasUsadas: () => fcxContasUsadas(), // v13.86: para a importação no Módulo Contábil
   centros: () => state.config.costCenters.slice(),
+  /** v15.6 · estado da venda diária da rede (para a prévia do Painel): dias, período, curva por dia da semana e meses com pesos */
+  vendas156(){ const d=VEND156.dias(), c=VEND156.curva(); return { dias:d.length, de:c?c.base.de:null, ate:c?c.base.ate:null, curva:c, mesesComPesos:Object.keys(state.weightsByMonth).filter(mk=>Object.keys(state.weightsByMonth[mk]||{}).length>0).sort(), metas:Object.fromEntries(Object.entries(state.monthMeta).map(([mk,x])=>[mk,Number(x.metaComercial)||0])) }; },
+  /** v15.6 · Importador unificado de vendas (vem do Painel). p = { rede:{'AAAA-MM-DD':R$}, metas:{'AAAA-MM':R$}, pesos:{meses:['AAAA-MM'…], sobrescrever:bool} }.
+      Só mexe no que recebe: vendaRede nas datas (cria a linha, com values vazio, se a data não existe), metaComercial do mês (o redutor de caixa fica) e pesos dos meses pedidos
+      (mês que já tem pesos é preservado sem sobrescrever). Grava na hora e redesenha. */
+  async aplicarVendas156(p){
+    p = p || {}; const r = { dias:0, diasNovos:0, metas:[], pesos:{ gerados:[], preservados:[], semCurva:false } };
+    if(p.rede && Object.keys(p.rede).length){
+      const idx = new Map(state.salesHistory.map(x=>[x.date,x]));
+      Object.entries(p.rede).forEach(([date,v])=>{ const n=Number(v); if(!isFinite(n)) return; const x=idx.get(date); if(x) x.vendaRede=n; else { const nx={date, values:{}, vendaRede:n}; state.salesHistory.push(nx); idx.set(date,nx); r.diasNovos++; } r.dias++; });
+      state.salesHistory.sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
+    }
+    if(p.metas){ Object.entries(p.metas).forEach(([mk,v])=>{ const m=ensureMonthMeta(mk), n=Number(v); if(isFinite(n)){ m.metaComercial=n; r.metas.push(mk); } }); }
+    if(p.pesos && p.pesos.meses && p.pesos.meses.length) r.pesos = VEND156.gerarPesos(p.pesos.meses, !!p.pesos.sobrescrever);
+    await persistAll(); if(state.loaded) render();
+    return r;
+  },
   /** Grava/atualiza/remove linhas de saída vindas do Painel (ids fixos) e salva; devolve quantas mudaram. */
   sincronizarSaidas(upserts, remover){
     let n = 0;
@@ -4219,7 +4313,7 @@ const PainelAnalitico = (() => {
   /** Usa o estado vivo do app (inclui importações/edições do usuário). */
   function fromState(st) {
     return {
-      vendas: st.salesHistory.map(v => normalizarVenda(v.date, v.values || {})),
+      vendas: st.salesHistory.filter(v => v && v.values && Object.keys(v.values).length > 0).map(v => normalizarVenda(v.date, v.values || {})), // v15.6: dias só com vendaRede (importador unificado) não entram nos meios de pagamento
       saidas: st.saidas.map(s => normalizarSaida({ ...s, fornecedor: s.fornecedor || '(sem fornecedor)' })),
     };
   }
