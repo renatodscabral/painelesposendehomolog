@@ -4550,7 +4550,7 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.9',
+  BUILD: 'v15.10',
   codigo() { return this.maior(this.BUILD, this.atual()); },
   /** v15.7 · Registro de versão do banco (quadro Versões dos Ambientes). Três camadas, da mais restrita à mais ampla:
    *  versaoDoc = versão dos RECURSOS ligados (flags) · versaoLiberada = + a última liberação formal (_versao, gravada por "Liberar Versão em Produção") ·
@@ -37790,6 +37790,115 @@ ROTEADOR.push([/^d159-/, () => Decl159UI]);
   };
 })();
 /* ---- fim do hotfix v15.9 ---- */
+
+/* ---- v15.10 · ponte única de vendas: a BASE OFICIAL (loja × mês) lida por Gestão de Lojas, Declaração de Faturamento e Ponto de Equilíbrio ---- */
+/** A base oficial de faturamento realizado de cada loja é a UNIÃO de duas coleções que o "Importar Vendas" (Ponto de Equilíbrio) e o upload em
+ *  FCX › Vendas Históricas gravam juntas: `pe_simulador/<ano>.fat[loja][MM]` (valor do P.E., informado ou importado; origem "simulacao" não é realizado)
+ *  e `lojas_faturamento/<loja>.meses[AAAA-MM].valor` (histórico). Em cada mês vale o do P.E.; sem ele, o do histórico. Só valor > 0 conta como mês realizado. */
+const BaseVendas1510 = {
+  _num(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; },
+  /** 'MM' | 'M' | 'AAAA-MM' → 'MM' (ou '' se não for mês válido) */
+  _mm(k) { const s = String(k); const m = s.match(/^(?:\d{4}-)?(\d{1,2})$/); if (!m) return ''; const n = Number(m[1]); return n >= 1 && n <= 12 ? String(n).padStart(2, '0') : ''; },
+  /** realizado (R$) de uma loja num mês 'AAAA-MM'; null = sem faturamento realizado */
+  realizado(id, ym) {
+    const [a, mm] = String(ym).split('-'), pe = Repo.get('pe_simulador', a), f = pe && pe.fat && pe.fat[id];
+    const v = f ? (f[mm] ?? f[String(+mm)] ?? f[ym]) : null, o = pe && pe.fatOrigem && pe.fatOrigem[id] && (pe.fatOrigem[id][mm] ?? pe.fatOrigem[id][String(+mm)]);
+    if (v != null && v !== '' && this._num(v) && o !== 'simulacao') return Number(v);
+    const h = Repo.get('lojas_faturamento', id)?.meses?.[ym]; return h && this._num(h.valor) ? Number(h.valor) : null;
+  },
+  /** todos os meses realizados de uma loja: { 'AAAA-MM': R$ } */
+  meses(id) {
+    const out = {}, h = Repo.get('lojas_faturamento', id)?.meses || {};
+    Object.keys(h).forEach(ym => { if (/^\d{4}-\d{2}$/.test(ym) && this._num(h[ym] && h[ym].valor)) out[ym] = Number(h[ym].valor); });
+    (Repo.todos('pe_simulador') || []).forEach(doc => {
+      const a = String((doc && (doc.id ?? doc.ano)) || ''); if (!/^\d{4}$/.test(a)) return; const f = doc.fat && doc.fat[id]; if (!f) return;
+      Object.keys(f).forEach(k => { const mm = this._mm(k); if (!mm) return; const o = doc.fatOrigem && doc.fatOrigem[id] && (doc.fatOrigem[id][mm] ?? doc.fatOrigem[id][String(+mm)]); if (o === 'simulacao') return; if (this._num(f[k])) out[a + '-' + mm] = Number(f[k]); });
+    });
+    return out;
+  },
+  /** Fat. Médio = soma do realizado de todos os meses disponíveis ÷ quantidade exata de meses com faturamento da loja (em centavos, sem deriva). → { v, n, de, ate, total } | null */
+  media(id) {
+    const m = this.meses(id), ks = Object.keys(m).sort(); if (!ks.length) return null;
+    const c = ks.reduce((a, k) => a + Math.round(m[k] * 100), 0);
+    return { v: Math.round(c / ks.length) / 100, n: ks.length, de: ks[0], ate: ks[ks.length - 1], total: c / 100 };
+  },
+  /** cópia da loja com faturamentoMedio / faturamentoMedioBase vindos da base unificada (sem base: a loja como está, valor informado à mão inclusive) */
+  vista(l) {
+    if (!l || !l.id) return l; const m = this.media(l.id); if (!m) return l;
+    return { ...l, faturamentoMedio: m.v, faturamentoMedioBase: { ...(l.faturamentoMedioBase || {}), meses: m.n, de: m.de, ate: m.ate } };
+  },
+  MES: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
+  rotulo(ym) { const [a, m] = String(ym).split('-'); return this.MES[Number(m) - 1] + '/' + a; },
+};
+
+/* ---- v15.10 · camadas (por cima dos módulos existentes; nada antigo foi editado) ---- */
+(function ligarCamadas1510() {
+  const seguro = (nome, fn) => { try { fn(); } catch (e) { console.error('v15.10 · camada "' + nome + '" não foi ligada:', e); } };
+
+  /* 1 · PONTE ÚNICA: o upload em FCX › Vendas Históricas usa o MESMO motor do "Importar Vendas" do Ponto de Equilíbrio (Vendas156Painel.aplicar). */
+  seguro('ponte de vendas', () => {
+    const _crit = Vendas156Painel.critica;
+    /* a ponte roda "por baixo" do relatório de carga do próprio FCX: sem um segundo relatório por cima */
+    Vendas156Painel.critica = function (R, P, op, ctx, rel) { if (ctx && ctx.silencioso) return null; return _crit.apply(this, arguments); };
+
+    Vendas156Painel.sincronizarFCX1510 = async function (matriz, nomeArq) {
+      const out = { ok: false, motivo: '', lojas: 0, meses: 0, iguais: 0, tipos: 0, medias: 0, nLojas: 0, ativas: 0, semCadastro: 0, semCadastroTxt: '', subst: 0, nMeses: 0, periodo: '', mesesTotais: {}, de: '', ate: '', total: 0, contagens: {} };
+      const PE = PontoEquilibrio, orig = PE.atualizarTela;
+      try {
+        const det = Vendas156.detectar(matriz);
+        if (!det || det.tipo !== 'diario') { out.motivo = 'sem-loja'; return out; }
+        if (!this.podeEditar()) { out.motivo = 'sem-permissao'; return out; }
+        const pronto = () => !Repo.prontas || ['lojas', 'lojas_faturamento', 'pe_simulador'].every(c => Repo.prontas.has(c));
+        for (let i = 0; i < 100 && !pronto(); i++) await new Promise(r => setTimeout(r, 200));
+        if (!pronto()) { out.motivo = 'carregando'; return out; }
+        const nome = nomeArq || 'FCX · Vendas históricas', R = { diario: Vendas156.lerDiario(matriz, det), metas: null }, P = this.planejar(R);
+        const op = { tipo: true, media: true, fcx: false, pesos: false, pesosMeses: [], metaFcx: [] };
+        const ctx = { arquivos: [{ nome, tamanho: 0 }], nomeDiario: nome, crit: R.diario.criticas.map(c => ({ ...c, arq: nome })), carga: false, silencioso: true };
+        /* o FCX já está na tela: o P.E. só se repinta se for a tela aberta (senão App.render() remontaria o iframe) */
+        PE.atualizarTela = function () { return App.rota === 'equilibrio' ? orig.call(PE) : undefined; };
+        const rel = await this.aplicar(R, P, op, ctx);
+        if (!rel) { out.motivo = 'sem-permissao'; return out; }
+        const d = R.diario, mk = Object.keys(d.mesesTotais).sort(), sem = P.diario.semCadastro;
+        Object.assign(out, { ok: true, lojas: rel.lojas, meses: rel.meses, iguais: rel.iguais, tipos: rel.tipos, medias: rel.medias, nLojas: d.lojas.length, ativas: P.diario.casadas.length - P.diario.inativas.length, semCadastro: sem.length,
+          semCadastroTxt: sem.slice(0, 8).map(x => x.cod + ' ' + x.nome).join(', ') + (sem.length > 8 ? ' …' : ''), subst: P.diario.subst, nMeses: mk.length, periodo: mk.length ? (mk.length === 1 ? BaseVendas1510.rotulo(mk[0]) : BaseVendas1510.rotulo(mk[0]) + ' a ' + BaseVendas1510.rotulo(mk.at(-1))) : '',
+          mesesTotais: d.mesesTotais, de: d.de, ate: d.ate, total: d.total, contagens: d.contagens });
+        return out;
+      } catch (e) { out.motivo = 'erro'; out.erro = String((e && e.message) || e); return out; }
+      finally { PE.atualizarTela = orig; }
+    };
+
+    /* API para o iframe do FCX (propriedades de window: o iframe não enxerga `const` do painel) */
+    window.Vendas1510 = {
+      base: BaseVendas1510,
+      /** o cabeçalho tem loja + data + valor (arquivo "por operação")? só então os totais por loja seguem para o painel */
+      temLoja(cab) { try { const d = Vendas156.detectar([cab || []]); return !!(d && d.tipo === 'diario'); } catch { return false; } },
+      sincronizar(matriz, nome) { return Vendas156Painel.sincronizarFCX1510(matriz, nome); },
+    };
+  });
+
+  /* 2 · GESTÃO DE LOJAS: Fat. Médio = soma do realizado de todos os meses da base ÷ nº exato de meses com faturamento (tabela e ficha) */
+  seguro('fat. médio', () => {
+    const _ll = Lojas.linhaLoja, _ad = Lojas.abaDados;
+    Lojas.linhaLoja = function (l) { return _ll.call(this, BaseVendas1510.vista(l)); };
+    Lojas.abaDados = function (l) { return _ad.call(this, BaseVendas1510.vista(l)); };
+  });
+
+  /* 3 · DECLARAÇÃO DE FATURAMENTO: lê a base unificada (todos os meses importados no FCX / P.E.) e a Matriz consolida todas as filiais ativas */
+  seguro('declaração', () => {
+    const _acc = Decl159UI.acc;
+    Decl159UI.acc = function () { return { ..._acc.call(this), realizado: (id, ym) => BaseVendas1510.realizado(id, ym) }; };
+    const _ab = Decl159UI.abrir;
+    Decl159UI.abrir = function () {
+      const r = _ab.apply(this, arguments);
+      try {
+        const rb = document.querySelector('input[name="escopo"][value="matriz"]'), lb = rb && rb.closest('label');
+        if (lb && !lb.querySelector('.d1510-ativas')) { const ls = Repo.todos('lojas'), at = ls.filter(l => l.ativa !== false).length; lb.insertAdjacentHTML('beforeend', `<span class="hint d1510-ativas"> · ${at}/${ls.length} unidades ativas consolidadas</span>`); }
+      } catch { /* só um rótulo */ }
+      return r;
+    };
+  });
+})();
+/* ---- fim do hotfix v15.10 ---- */
 
 Tema.aplicar(Tema.atual());
 (async function iniciar() {

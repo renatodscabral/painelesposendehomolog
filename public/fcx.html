@@ -1568,6 +1568,39 @@ const VEND156 = {
     const arr=cru.map(w=>Math.round(w/S*1e6)/1e6), soma=arr.reduce((a,x)=>a+x,0), iMax=arr.indexOf(Math.max(...arr));
     arr[iMax]=Math.round((arr[iMax]+(1-soma))*1e6)/1e6; const out={}; arr.forEach((w,i)=>{ out[i+1]=w; }); return out;
   },
+  /* ---- v15.10 · calendário do ano anterior: dia sem venda em DD/MM/(ano-1) → peso 0,00% em DD/MM/ano (o restante é redistribuído, fechando 100%) ---- */
+  FERIADOS_FIXOS1510: ['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'],
+  totalDia1510(r){ const s=Object.values((r&&r.values)||{}).reduce((a,v)=>a+(Number(v)||0),0); return Math.max(Number(r&&r.vendaRede)||0, s); },
+  /** { dia: {iso, tipo:'zero'|'semvenda', feriado} } — dias do mês `mk` cuja data equivalente do ano anterior (DD/MM/ano-1) não teve venda no histórico importado.
+      (1) linha da data com venda total R$ 0,00 → zero; (2) data SEM nenhuma linha, num mês do ano anterior com venda em pelo menos 80% dos dias (histórico "completo"),
+      desde que a data esteja dentro do período importado ou seja feriado nacional fixo (01/01, 21/04, 01/05, 07/09, 12/10, 02/11, 15/11, 20/11, 25/12). Sem histórico do mês: nada é zerado. */
+  diasZero(mk){
+    const out={};
+    try{
+      const hist=(state&&state.salesHistory)||[]; if(!hist.length) return out;
+      const ref=(Number(mk.slice(0,4))-1)+mk.slice(4), ndRef=this.diasNoMes(ref), nd=this.diasNoMes(mk), tot=new Map();
+      hist.forEach(r=>{ if(r && r.date){ const t=this.totalDia1510(r); tot.set(r.date, Math.max(t, tot.get(r.date)||0)); } });
+      let de=null, ate=null, pos=0;
+      tot.forEach((v,d)=>{ if(v>0.004){ if(!de||d<de) de=d; if(!ate||d>ate) ate=d; if(d.slice(0,7)===ref) pos++; } });
+      if(!pos) return out;
+      const completo = pos>=Math.ceil(ndRef*0.8);
+      for(let d=1; d<=nd && d<=ndRef; d++){
+        const iso=ref+'-'+pad(d);
+        if(tot.has(iso)){ if(!(tot.get(iso)>0.004)) out[d]={iso, tipo:'zero', feriado:this.FERIADOS_FIXOS1510.includes(iso.slice(5))}; continue; }
+        const fer=this.FERIADOS_FIXOS1510.includes(iso.slice(5));
+        if(completo && ((de && ate && iso>de && iso<ate) || fer)) out[d]={iso, tipo:'semvenda', feriado:fer};
+      }
+    }catch(e){}
+    return out;
+  },
+  /** igual a pesosDoMes, mas os dias de `diasZero(mk)` ficam com peso 0 e o peso deles é redistribuído proporcionalmente aos demais (soma exata 100%; resíduo no maior dia). */
+  pesosDoMesCal(mk, curva){
+    const z=this.diasZero(mk), n=this.diasNoMes(mk), cru=[]; let S=0;
+    for(let d=1; d<=n; d++){ const w=z[d] ? 0 : curva.pesos[this.dow(mk+'-'+pad(d))-1]; cru.push(w); S+=w; }
+    if(!(S>0)) return this.pesosDoMes(mk, curva);
+    const arr=cru.map(w=>Math.round(w/S*1e6)/1e6), soma=arr.reduce((a,x)=>a+x,0), iMax=arr.indexOf(Math.max(...arr));
+    arr[iMax]=Math.round((arr[iMax]+(1-soma))*1e6)/1e6; const out={}; arr.forEach((w,i)=>{ out[i+1]=w; }); return out;
+  },
   /** meses 'AAAA-MM' de de até ate (inclusive) */
   meses(de, ate){ const out=[]; let [y,m]=de.split('-').map(Number); const [y2,m2]=ate.split('-').map(Number); while(y<y2||(y===y2&&m<=m2)){ out.push(y+'-'+pad(m)); if(++m>12){ m=1; y++; } } return out; },
   /** meses sugeridos para gerar pesos: do mês seguinte ao último com venda real até dez do ano seguinte (ou o ano da última venda +1) */
@@ -1576,7 +1609,7 @@ const VEND156 = {
   gerarPesos(meses, sobrescrever){
     const curva=this.curva(); const r={ gerados:[], preservados:[], semCurva:!curva };
     if(!curva) return r;
-    meses.forEach(mk=>{ const ex=state.weightsByMonth[mk]; if(ex && Object.keys(ex).length && !sobrescrever){ r.preservados.push(mk); return; } state.weightsByMonth[mk]=this.pesosDoMes(mk, curva); r.gerados.push(mk); });
+    meses.forEach(mk=>{ const ex=state.weightsByMonth[mk]; if(ex && Object.keys(ex).length && !sobrescrever){ r.preservados.push(mk); return; } state.weightsByMonth[mk]=this.pesosDoMesCal(mk, curva); r.gerados.push(mk); }); // v15.10: dias sem venda no ano anterior = 0,00%
     return r;
   },
 };
@@ -1708,7 +1741,7 @@ const VEND157 = {
     const mm0=state.monthMeta[mk], auto0=(mm0 && mm0.auto157) || {}, w=state.weightsByMonth[mk], semPesos=!w || !Object.keys(w).length;
     if(semPesos || auto0.pesos){
       const c=this.curvaMes(mk);
-      if(c){ const novo=VEND156.pesosDoMes(mk, c.curva); if(semPesos || JSON.stringify(novo)!==JSON.stringify(w)){ state.weightsByMonth[mk]=novo; r.pesos=true; }
+      if(c){ const novo=VEND156.pesosDoMesCal(mk, c.curva); if(semPesos || JSON.stringify(novo)!==JSON.stringify(w)){ state.weightsByMonth[mk]=novo; r.pesos=true; }
         const mm=ensureMonthMeta(mk); mm.auto157=Object.assign({}, mm.auto157, {pesos:true, pesosBase:c.base}); }
     }
     if(mk.startsWith('2027-')){
@@ -3124,12 +3157,47 @@ function importSalesFile(input){
     (async()=>{ // v15.7: grava (histórico + projeção 2027) e SÓ ENTÃO conclui — "Operação Concluída" significa "já está na nuvem"
       try{ await saveSalesHistory(); if(prep157 && (await persistAll())===false) throw new Error('o salvamento da projeção 2027 falhou — tente novamente'); }
       catch(e){ rel157b.status='erro'; rel157b.erro='Não foi possível gravar na nuvem: '+String((e&&e.message)||e).replace(/[.\s]+$/,'')+'. Os dados lidos continuam na tela, mas não foram salvos.'; }
+      if(!rel157b.erro && typeof fcxPonte1510==='function') await fcxPonte1510(rows, file, campos157, inc99); // v15.10: ponte única — os totais loja × mês seguem para Gestão de Lojas, Declaração de Faturamento e Ponto de Equilíbrio
       try{ render(); }catch(e){}
       fcxCarga99(rel157b);
     })();
   });
 }
 window.importSalesFile = importSalesFile;
+/** v15.10 · PONTE ÚNICA DE VENDAS. Planilha com identificação de loja (FILIAL/LOJA/EMPRESA/COD…) enviada em FCX › Vendas Históricas: além do consolidado diário da rede
+    (já gravado acima), os totais mensais por loja (AAAA-MM × código) vão para a base oficial do Painel (a mesma do "Importar Vendas" do Ponto de Equilíbrio), que alimenta
+    Ponto de Equilíbrio, Gestão de Lojas (Fat. Médio, TIPO LOJA) e Declaração de Faturamento. Datas viram texto ISO aqui (Date de outro contexto não é reconhecido pelo Painel). */
+async function fcxPonte1510(rows, file, campos, inc){
+  try{
+    const P = window.__embed ? window.parent : null, V = P && P.Vendas1510;
+    if(!V || typeof V.sincronizar!=='function' || !rows || !rows.length) return null;
+    const cab = Object.keys(rows[0]||{});
+    if(!V.temLoja(cab)) return null; // arquivo só com meios de pagamento (sem loja): nada a propagar
+    const matriz = [cab], n = cab.length;
+    for(let i=0; i<rows.length; i++){ const r = rows[i]||{}, lin = new Array(n); for(let j=0; j<n; j++){ const v = r[cab[j]]; lin[j] = (v instanceof Date) ? excelDateToISO(v) : (v===undefined ? null : v); } matriz.push(lin); }
+    const r = await V.sincronizar(matriz, (file && file.name) || 'FCX · Vendas históricas');
+    if(!r) return null;
+    if(r.ok){
+      campos.push(['Ponte de vendas por loja', 'Gestão de Lojas · Declaração de Faturamento · Ponto de Equilíbrio atualizados'],
+        ['Lojas no arquivo', r.nLojas+' ('+r.ativas+' ativa(s) no cadastro'+(r.semCadastro?' · '+r.semCadastro+' sem cadastro':'')+')'],
+        ['Períodos por loja', r.periodo+' · '+r.nMeses+' mês(es)'],
+        ['Valores loja × mês gravados', String(r.meses)+(r.iguais?' ('+r.iguais+' já iguais, mantidos)':'')],
+        ['Valores loja × mês substituídos', String(r.subst||0)],
+        ['Lojas com TIPO LOJA atualizado', String(r.tipos||0)],
+        ['Lojas com Fat. Médio recalculado', String(r.medias||0)]);
+      if(r.semCadastro) inc.push({tipo:'aviso', linha:null, item:'Lojas sem cadastro', motivo:r.semCadastroTxt+' · gravadas só no histórico (entram no fechamento da rede)'});
+    } else if(r.motivo==='sem-permissao'){
+      inc.push({tipo:'aviso', linha:null, item:'Vendas por loja', motivo:'O histórico diário do FCX foi gravado, mas o seu acesso não permite gravar as vendas por loja no Ponto de Equilíbrio: Gestão de Lojas, Declaração de Faturamento e Ponto de Equilíbrio NÃO foram atualizados.'});
+    } else if(r.motivo==='erro' || r.motivo==='carregando'){
+      inc.push({tipo:'aviso', linha:null, item:'Vendas por loja', motivo:'O histórico diário do FCX foi gravado, mas as vendas por loja não chegaram ao Painel ('+(r.erro||'cadastro ainda carregando')+'). Importe o mesmo arquivo de novo.'});
+    }
+    return r;
+  }catch(e){
+    try{ inc.push({tipo:'aviso', linha:null, item:'Vendas por loja', motivo:'O histórico diário do FCX foi gravado, mas as vendas por loja não chegaram ao Painel: '+String((e&&e.message)||e)}); }catch(_){}
+    return null;
+  }
+}
+window.fcxPonte1510 = fcxPonte1510;
 function setSalesImportMode(v){ state._salesImportMode=v; } window.setSalesImportMode=setSalesImportMode;
 /* v15.6 · gera os pesos diários dos meses pedidos pela curva real por dia da semana (nada é apagado: mês com pesos só é refeito com "sobrescrever") */
 async function gerarPesos156(mkUnico){
@@ -3354,6 +3422,7 @@ function updateWeightDay(mk, dia, val){
   if(val===''){ delete state.weightsByMonth[mk][dia]; }
   else{ state.weightsByMonth[mk][dia] = Number(val)/100; }
   refreshWeightSumBadge(mk);
+  try{ const h=document.getElementById('pesosZero1510'); if(h){ const nv=hintZeros1510(mk); if(nv){ const t=document.createElement('div'); t.innerHTML=nv.trim(); h.replaceWith(t.firstChild); } } }catch(e){} // v15.10: o aviso do calendário acompanha a edição do dia
   refreshLiveTables();
   scheduleAutosave();
 }
@@ -3509,6 +3578,15 @@ function hintAuto157(mk, campo){
   if(campo==='meta') return `<p class="hint auto157-hint" id="auto157Meta" style="margin:8px 0">Meta <strong>sugerida automaticamente</strong>: base ${esc157(a.metaFonte||'2026')} ${BRL2(a.metaBase||0)}${a.crescPct ? ' × (1 + '+String(a.crescPct).replace('.',',')+'% de crescimento do Ponto de Equilíbrio)' : ' (sem % de crescimento informado no Ponto de Equilíbrio)'}. Edite o valor para substituir.</p>`;
   return `<p class="hint auto157-hint" id="auto157Pesos" style="margin:8px 0">Pesos <strong>gerados automaticamente</strong> pela curva real por dia da semana de ${esc157(a.pesosBase||'2026')}, fechando 100%. Edite um peso para assumir o controle do mês.</p>`;
 }
+/** v15.10 · aviso do Parâmetro 2: dias do mês sem venda na data equivalente do ano anterior (peso 0,00% na geração pela curva real e na projeção automática) */
+function hintZeros1510(mk){
+  const z=VEND156.diasZero(mk), dias=Object.keys(z).map(Number).sort((a,b)=>a-b); if(!dias.length) return '';
+  const [y,m]=mk.split('-').map(Number), pesos=pesosDoMes(mk), anoAnt=y-1;
+  const itens=dias.map(d=>{ const dt=new Date(y,m-1,d), rot=pad(d)+'/'+pad(m)+' ('+weekdayName(dt).toLowerCase()+')', iso=z[d].iso.split('-').reverse().join('/'), p=pesos[d];
+    const st = p==null ? 'pesos ainda não gerados' : (Number(p)===0 ? 'peso aplicado 0,00%' : 'peso atual '+PCT(Number(p))+' (editado)');
+    return '<strong>'+rot+'</strong>: '+(z[d].tipo==='zero' ? 'venda R$ 0,00' : 'sem venda registrada')+' em '+iso+' — '+st; }).join(' · ');
+  return `<p class="hint zero1510-hint" id="pesosZero1510" style="margin:8px 0"><strong>Calendário de ${anoAnt}:</strong> ${itens}. Ao gerar os pesos (botão abaixo ou projeção automática), esses dias ficam com <strong>0,00%</strong> (meta prevista R$ 0,00) e o peso é redistribuído proporcionalmente entre os demais dias, fechando 100,00%. Se alguma loja abrir, edite o peso do dia.</p>`;
+}
 function esc157(t){ return String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function renderTabParametros(){
   const mk = state._pMonth;
@@ -3525,13 +3603,15 @@ function renderTabParametros(){
 
   let weightRows = '';
   const comSemana = fcxV1377(), semanas = semanasDoMes(mk); // v13.77
+  const z1510 = VEND156.diasZero(mk); // v15.10: dias sem venda em DD/MM do ano anterior
   for(let dia=1; dia<=diasNoMes; dia++){
     const peso = Number(pesos[dia])||0;
     const dataAtual = new Date(y,m-1,dia);
+    const zero1510 = !(peso>0) && z1510[dia] && pesos[dia]===0;
     weightRows += `<tr>
       <td>${pad(dia)} — ${weekdayName(dataAtual)}</td>
       ${comSemana ? `<td><input type="number" class="fcx-semana" min="1" max="6" step="1" value="${semanas[dia]||''}" placeholder="${semanaDoDia(y+'-'+pad(m)+'-'+pad(dia))}" title="Número da semana deste dia (1 a 6). Em branco: segue o dia anterior informado." oninput="updateWeekDay('${mk}',${dia},this.value)" style="max-width:70px;"></td>` : ''}
-      <td><input type="number" step="0.01" value="${peso>0? (peso*100).toFixed(2) : ''}" oninput="updateWeightDay('${mk}',${dia},this.value)" style="max-width:110px;"></td>
+      <td><input type="number" step="0.01" value="${peso>0? (peso*100).toFixed(2) : (zero1510 ? '0.00' : '')}"${zero1510 ? ` class="peso-zero1510" title="Sem venda em ${esc157(z1510[dia].iso.split('-').reverse().join('/'))}: peso 0,00% pelo calendário do ano anterior. Edite se alguma loja abrir."` : ''} oninput="updateWeightDay('${mk}',${dia},this.value)" style="max-width:110px;"></td>
       <td class="num" id="metaDia-${dia}">${BRL(peso*metaCaixa)}</td>
     </tr>`;
   }
@@ -3576,6 +3656,7 @@ function renderTabParametros(){
       <input type="file" accept=".xlsx,.xls,.csv" onchange="importWeightsFile(this)" style="max-width:340px;margin:0 auto;">
     </div>
     ${hintAuto157(mk,'pesos')}
+    ${hintZeros1510(mk)}
     <div class="row-flex" style="margin:12px 0;gap:12px;flex-wrap:wrap;align-items:center">
       <span class="badge ${Math.abs(somaPesos-1)<0.01?'green':'red'}" id="weightSumBadge">Soma dos pesos de ${monthLabel(mk)}: ${PCT(somaPesos)}${Math.abs(somaPesos-1)<0.01?' — ok':' — ajuste para fechar 100%'}</span>
       ${VEND156.curva() ? `<button class="btn sec" id="btnPesosCurva156" onclick="gerarPesos156('${mk}')" title="Substitui os pesos de ${monthLabel(mk)} pela curva real por dia da semana (venda diária da rede importada pelo Painel)">Gerar pelos dias da semana (curva real)</button>` : ''}

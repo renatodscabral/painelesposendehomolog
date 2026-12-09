@@ -197,7 +197,7 @@ console.log('── 9 · ligações do painel ──');
   chk('relatório de erro → ❌ Falha na Operação com o motivo', he.e.fase === 'erro' && /Layout não reconhecido\./.test(M.html(he.e))); he.fechar(); await pe;
   Sync.n = 2; chk('o painel considera "gravando" quando o contador do Sync está ocupado (e livre quando zera)', M.ocupado() === true && (Sync.n = 0, M.ocupado() === false));
   chk('as duas rotinas ainda gated por g19 passaram a ficar sempre ligadas (UI.modal e ligarCargas19)', !/typeof g19 === 'function' && g19\(\) \? ModalProgressoCarga\.ativo\(\)/.test(html) && /const M = ModalProgressoCarga, on = \(\) => true/.test(html));
-  chk('o painel liga o componente no arranque (ligarGlobal) e usa o BUILD v15.7 (ou posterior)', /M\.ligarGlobal\(\);\n\}\)\(\);/.test(html) && /BUILD: 'v15\.(7|8|9)'/.test(html));
+  chk('o painel liga o componente no arranque (ligarGlobal) e usa o BUILD v15.7 (ou posterior)', /M\.ligarGlobal\(\);\n\}\)\(\);/.test(html) && /BUILD: 'v15\.(7|8|9|10)'/.test(html));
 }
 
 /* ---------- 10 · o MESMO componente dentro do FCX ---------- */

@@ -32,9 +32,9 @@ let semente = 159; const rnd = () => { semente |= 0; semente = (semente + 0x6D2B
 /* ============================== 0 · estático ============================== */
 console.log('\n=== 0 · estático ===');
 {
-  chk('0 · selo v15.9: Recursos.BUILD = \'v15.9\' (sem flag nova: as duas funções valem para todos os ambientes, as telas só aparecem com a permissão)', /BUILD: 'v15\.9'/.test(html) && !/gestao_v159/.test(html));
+  chk('0 · selo v15.9: Recursos.BUILD = \'v15.9\' (sem flag nova: as duas funções valem para todos os ambientes, as telas só aparecem com a permissão)', /BUILD: 'v15\.(9|10)'/.test(html) && !/gestao_v159/.test(html));
   chk('0 · os motores existem uma vez cada (RATEIO159:INI/FIM, DECL159:INI/FIM) e o bloco v15.9 termina com o marcador de fim', ['/* RATEIO159:INI */', '/* RATEIO159:FIM */', '/* DECL159:INI */', '/* DECL159:FIM */', '/* ---- fim do hotfix v15.9 ---- */'].every(m => html.split(m).length === 2));
-  const rg = [['fcx.html', 'd138d5316aacda69bc9bd7c4b2769f3d'], ['contabilidade.html', 'a41642fbe1908cac67d067b66dfcd4aa'], ['contabilidade_v1391.html', 'ea73d20b5f2769c8c2dd20323b71f3d5']];
+  const rg = [['fcx.html', 'e0b1814410c17332b6225c2b39682ba7'], ['contabilidade.html', 'a41642fbe1908cac67d067b66dfcd4aa'], ['contabilidade_v1391.html', 'ea73d20b5f2769c8c2dd20323b71f3d5']];
   for (const [f, h] of rg) { const p = path.join(raiz, 'public', f); chk('0 · Regra de Ouro: ' + f + ' byte a byte igual (md5 ' + h.slice(0, 8) + '…)', fs.existsSync(p) && md5(fs.readFileSync(p)) === h, fs.existsSync(p) ? md5(fs.readFileSync(p)) : 'arquivo ausente'); }
   chk('0 · o formulário troca Locador + CNPJ por "Proprietários / Beneficiários do aluguel" com "+ Adicionar proprietário", modo % / R$, e o 1º proprietário mantém os name="locador" / "locador_cnpj"',
     /\+ Adicionar proprietário/.test(html) && /Proprietários \/ Beneficiários do aluguel/.test(html) && /data-p159-modo/.test(html) && /name="proprietarios_json"/.test(html) && /i === 0 \? ' name="locador"' : ''/.test(html) && /i === 0 \? ' name="locador_cnpj"' : ''/.test(html));
