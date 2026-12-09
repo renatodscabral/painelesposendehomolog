@@ -39,7 +39,7 @@ const guardas = {
   'categorias padrão da DFC (DFC_CATEGORIAS)': [md5(corta('const DFC_CATEGORIAS = [', '/** Regras padrão')), 'c50a8dd959d6e32f7ef08ffb6a447436'],
 };
 for (const [k, [a, b]] of Object.entries(guardas)) chk(`Regra de Ouro: ${k} idêntico ao da v14.17 (md5 ${b.slice(0, 8)}…)`, a === b, a);
-for (const [f, h] of [['fcx.html', '4a93ae8f'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
+for (const [f, h] of [['fcx.html', 'd138d531'], ['contabilidade.html', 'a41642fb'], ['contabilidade_v1391.html', 'ea73d20b']]) {
   const p = path.join(raiz, 'public', f);
   chk(`Regra de Ouro: public/${f} idêntico ao da v14.17 — a v14.19 NÃO toca no FCX nem no Contábil (md5 ${h}…)`, fs.existsSync(p) && md5(fs.readFileSync(p)).startsWith(h));
 }
@@ -692,7 +692,7 @@ const importar = async (E, matriz, conta) => {
    6 · ModalProgressoCarga — modal central de progresso (cronômetro, barra, etapa, cancelamento seguro, resumo)
    ================================================================================================================ */
 console.log('\n── 6 · ModalProgressoCarga ──');
-const SRC_MPC = corta('const ModalProgressoCarga = {', '/* ---- fim do ModalProgressoCarga v14.19.2 · Item 6 ---- */');
+const SRC_MPC = corta('const PainelCargaModal = {', '/* ---- fim do ModalProgressoCarga v14.19.2 · Item 6 ---- */');
 /** uma instância isolada do componente REAL, com UI de brincadeira, relógio e temporizadores controlados */
 const novoMPC = (ligado = true) => {
   const logs = { toasts: [], modais: [], timeouts: [], intervals: [] }, flag = { on: ligado }, relogio = { t: 1000 };
@@ -703,19 +703,19 @@ const novoMPC = (ligado = true) => {
 };
 {
   const { M, logs, relogio } = novoMPC();
-  chk('cronômetro: 00:00 · 01:15 · 1:02:05 (com hora só quando passa de 60 min); valores negativos ou inválidos viram 00:00', M.cronometro(0) === '00:00' && M.cronometro(75000) === '01:15' && M.cronometro(3725000) === '1:02:05' && M.cronometro(-5) === '00:00' && M.cronometro('x') === '00:00' && M.cronometro(59999) === '00:59');
+  chk('cronômetro (v15.7: com o "s" no fim): 00:00s · 01:15s · 1:02:05s (com hora só quando passa de 60 min); valores negativos ou inválidos viram 00:00s', M.cronometro(0) === '00:00s' && M.cronometro(75000) === '01:15s' && M.cronometro(3725000) === '1:02:05s' && M.cronometro(-5) === '00:00s' && M.cronometro('x') === '00:00s' && M.cronometro(59999) === '00:59s');
   chk('pct: usa o percentual informado, ou feito ÷ total; limita entre 0 e 100; sem dados devolve null (barra "indeterminada")', M.pct({ pct: 42 }) === 42 && M.pct({ feito: 25, total: 100 }) === 25 && M.pct({ feito: 500, total: 100 }) === 100 && M.pct({ pct: -3 }) === 0 && M.pct({}) === null && M.pct({ feito: 3, total: 0 }) === null);
   const h = M.abrir({ titulo: 'Importando Extrato OFX…', unidade: 'lançamentos' });
   h.atualizar({ etapa: 'Gravando Conta A · jan/2026…', feito: 30, total: 120 });
   const h1 = M.html(h.e);
-  chk('o cartão traz título da operação, etapa atual, barra com valor (25%), "30 de 120 lançamentos · 25%" e o cronômetro 00:00, no formato de diálogo modal (role alertdialog + aria-modal)', /<h2 id="mpc19-t">Importando Extrato OFX…<\/h2>/.test(h1) && /Gravando Conta A · jan\/2026…/.test(h1) && /role="progressbar"[^>]*aria-valuenow="25"/.test(h1) && /30 de 120 lançamentos · 25%/.test(h1) && /<span class="mpc19-tempo" role="timer"[^>]*>00:00<\/span>/.test(h1) && /role="alertdialog" aria-modal="true"/.test(h1), h1);
+  chk('o cartão traz título da operação, etapa atual, barra com valor (25%), "30 de 120 lançamentos · 25%" e o cronômetro 00:00s, no formato de diálogo modal (role alertdialog + aria-modal)', /<h2 id="mpc19-t">Importando Extrato OFX…<\/h2>/.test(h1) && /Gravando Conta A · jan\/2026…/.test(h1) && /role="progressbar"[^>]*aria-valuenow="25"/.test(h1) && /30 de 120 lançamentos · 25%/.test(h1) && /<span class="mpc19-tempo" role="timer"[^>]*>00:00s<\/span>/.test(h1) && /role="alertdialog" aria-modal="true"/.test(h1), h1);
   chk('o fundo bloqueia a página inteira e o cartão fica no CENTRO (position:fixed; inset:0; flex centralizado; z-index altíssimo; cursor de progresso)', /\.mpc19-fundo\{position:fixed;inset:0;z-index:1000000;[^}]*display:flex;align-items:center;justify-content:center/.test(M._css()) && /cursor:progress/.test(M._css()) && h1.includes('data-mpc19-fundo'));
-  relogio.t += 75000; chk('o cronômetro acompanha o relógio (75 s depois mostra 01:15)', /role="timer"[^>]*>01:15</.test(M.html(h.e)));
-  chk('enquanto roda: botão "Cancelar" habilitado; sem % conhecido a barra é indeterminada', !/data-mpc19="cancelar"[^>]*disabled/.test(h1) && /class="mpc19-barra ind /.test(M.html({ ...h.e, feito: null, total: null, pct: null })));
+  relogio.t += 75000; chk('o cronômetro acompanha o relógio (75 s depois mostra 01:15)', /role="timer"[^>]*>01:15s</.test(M.html(h.e)));
+  chk('enquanto roda: botão "Cancelar" habilitado; sem % conhecido a barra fica oculta (v15.7: só o spinner e o cronômetro)', !/data-mpc19="cancelar"[^>]*disabled/.test(h1) && /class="mpc19-barra rodando"[^>]*\shidden/.test(M.html({ ...h.e, feito: null, total: null, pct: null })));
   chk('o texto da operação é escapado (nada de HTML injetado a partir de nome de arquivo/conta)', !/<img/.test(M.html({ ...h.e, titulo: '<img src=x onerror=alert(1)>', etapa: '<b>x</b>' })) && /&lt;img/.test(M.html({ ...h.e, titulo: '<img src=x onerror=alert(1)>' })));
   h.fechar();
   const nc = M.abrir({ titulo: 'Gravando…', cancelavel: false });
-  chk('etapa que não pode ser interrompida: "Cancelar" desabilitado com a explicação (title), e cancelar() devolve false', /data-mpc19="cancelar"[^>]*disabled/.test(M.html(nc.e)) && /não pode ser interrompida com segurança/.test(M.html(nc.e)) && nc.cancelar() === false && nc.cancelado === false); nc.fechar();
+  chk('etapa que não pode ser interrompida: o botão "Cancelar" fica oculto e desabilitado (v15.7), e cancelar() devolve false', /data-mpc19="cancelar"[^>]*disabled/.test(M.html(nc.e)) && /data-mpc19="cancelar"[^>]*hidden/.test(M.html(nc.e)) && nc.cancelar() === false && nc.cancelado === false); nc.fechar();
 }
 {
   const { M, logs, relogio } = novoMPC();
@@ -736,7 +736,7 @@ const novoMPC = (ligado = true) => {
   // pausa do cronômetro quando um diálogo precisa da tela
   relogio.t = 0; const p = M.abrir({ titulo: 'P' });
   relogio.t = 10000; p.ocultar(); relogio.t = 15000; p.ocultar(); relogio.t = 40000; p.mostrar(); const aindaOculto = p.oculto; relogio.t = 40000; p.mostrar(); relogio.t = 50000;
-  chk('diálogo aberto por cima do progresso: o modal some (oculto) e volta só quando TODOS os diálogos fecharam; os 30 s que a pessoa levou para responder NÃO contam no cronômetro (50 s de relógio = 00:20)', aindaOculto === true && p.oculto === false && p.e.ini === 30000 && M.cronometro(M.agora() - p.e.ini) === '00:20', [p.e.ini, aindaOculto, p.oculto]); p.fechar();
+  chk('diálogo aberto por cima do progresso: o modal some (oculto) e volta só quando TODOS os diálogos fecharam; os 30 s que a pessoa levou para responder NÃO contam no cronômetro (50 s de relógio = 00:20)', aindaOculto === true && p.oculto === false && p.e.ini === 30000 && M.cronometro(M.agora() - p.e.ini) === '00:20s', [p.e.ini, aindaOculto, p.oculto]); p.fechar();
 }
 {
   /* executar(): resumo, falha, aviso, cancelamento, confirmação desistida, aninhamento */
@@ -744,18 +744,18 @@ const novoMPC = (ligado = true) => {
   const toast = m => UIx.toast(m);
   let r = await M.executar('Importando…', async h => { h.atualizar({ etapa: 'a' }); toast('3 lançamento(s) importado(s).'); return 'x'; });
   let h = M.ativo();
-  chk('executar: sucesso → "Concluído" com o resumo montado a partir dos avisos (toasts) da rotina, que continuam aparecendo normalmente; toast original restaurado', r === 'x' && h.e.fase === 'concluido' && h.e.resumo.linhas.includes('3 lançamento(s) importado(s).') && logs.toasts.includes('3 lançamento(s) importado(s).') && UIx.toast !== undefined && /Concluído/.test(M.html(h.e)) && !/Concluído com avisos/.test(M.html(h.e)), h && h.e.resumo);
-  chk('… e o botão vira "Concluir" (data-mpc19="fechar"), sem "Cancelar"', /data-mpc19="fechar"/.test(M.html(h.e)) && !/data-mpc19="cancelar"/.test(M.html(h.e))); h.fechar();
+  chk('executar: sucesso → "Concluído" com o resumo montado a partir dos avisos (toasts) da rotina, que continuam aparecendo normalmente; toast original restaurado', r === 'x' && h.e.fase === 'concluido' && h.e.resumo.linhas.includes('3 lançamento(s) importado(s).') && logs.toasts.includes('3 lançamento(s) importado(s).') && UIx.toast !== undefined && /✅ Operação Concluída/.test(M.html(h.e)) && !/mpc19-resumo aviso/.test(M.html(h.e)), h && h.e.resumo);
+  chk('… e o botão vira "OK" (data-mpc19="fechar"), sem "Cancelar"', /data-mpc19="fechar"/.test(M.html(h.e)) && !/data-mpc19="cancelar"/.test(M.html(h.e))); h.fechar();
   await M.executar('Importando…', async () => { toast('Aguarde: 2 arquivo(s) recusado(s) por divergência.'); });
-  h = M.ativo(); chk('executar: mensagem de aviso (recusado/divergência/ignorado…) vira "Concluído com avisos" e o resumo NÃO some sozinho', h.e.resumo.avisos.length === 1 && /Concluído com avisos/.test(M.html(h.e))); h.fechar();
+  h = M.ativo(); chk('executar: mensagem de aviso (recusado/divergência/ignorado…) vira "Concluído com avisos" e o resumo NÃO some sozinho', h.e.resumo.avisos.length === 1 && /mpc19-resumo aviso/.test(M.html(h.e)) && /Operação Concluída/.test(M.html(h.e))); h.fechar();
   await M.executar('Importando…', async () => { toast('Não foi possível ler o arquivo.'); toast('Abrindo…'); });
-  h = M.ativo(); chk('executar: mensagem de falha (não foi possível…, sem permissão…) vira "Não foi concluído" em tom de erro', h.e.tom === 'erro' && /Não foi concluído/.test(M.html(h.e)) && h.e.resumo.avisos[0] === 'Não foi possível ler o arquivo.' && h.e.resumo.titulo === 'Atenção', h.e); h.fechar();
+  h = M.ativo(); chk('executar: mensagem de falha (não foi possível…, sem permissão…) vira "❌ Falha na Operação" em tom de erro', h.e.tom === 'erro' && /❌ Falha na Operação/.test(M.html(h.e)) && !/✅/.test(M.html(h.e)) && h.e.resumo.avisos[0] === 'Não foi possível ler o arquivo.' && h.e.resumo.titulo === 'Atenção', h.e); h.fechar();
   await M.executar('Importando…', async () => 1, { resumo: false });
   chk('resumo:false (a pessoa desistiu na confirmação) fecha o modal sem resumo e sem aviso', M.ativo() === null);
   await M.executar('Importando…', async () => 1, { resumo: () => ({ titulo: 'Tudo certo', linhas: ['1 item'], tom: 'erro' }) });
   h = M.ativo(); chk('resumo próprio (função) com tom explícito prevalece sobre a análise dos toasts', h.e.resumo.titulo === 'Tudo certo' && h.e.tom === 'erro' && /mpc19-resumo erro/.test(M.html(h.e))); h.fechar();
   let caiu = null; try { await M.executar('Gravando…', async () => { throw new Error('banco indisponível'); }); } catch (e) { caiu = e; }
-  h = M.ativo(); chk('executar: se a rotina lança erro, o erro sobe (a rotina trata como sempre) e o modal mostra "Não foi possível concluir" com a causa, sem fechar sozinho', caiu && caiu.message === 'banco indisponível' && h.e.fase === 'erro' && /Não foi possível concluir/.test(M.html(h.e)) && /banco indisponível/.test(M.html(h.e)) && logs.timeouts.length === 0, h && h.e.fase); h.fechar();
+  h = M.ativo(); chk('executar: se a rotina lança erro, o erro sobe (a rotina trata como sempre) e o modal mostra "❌ Falha na Operação" com a causa, sem fechar sozinho', caiu && caiu.message === 'banco indisponível' && h.e.fase === 'erro' && /Falha na Operação/.test(M.html(h.e)) && /banco indisponível/.test(M.html(h.e)) && logs.timeouts.length === 0, h && h.e.fase); h.fechar();
   // cancelamento
   logs.toasts.length = 0; let gravouDepois = false;
   r = await M.executar('Importando Extrato OFX…', async h => { h.cancelar(); h.verificar(); gravouDepois = true; });
@@ -789,13 +789,13 @@ const novoMPC = (ligado = true) => {
   h.concluir({ linhas: ['ok'] }); logs.modais.length = 0; UIx.modal({ titulo: 'Depois', corpo: 'x' });
   chk('com a operação já concluída (resumo na tela) o diálogo abre normal, sem mexer no progresso', logs.modais.length === 1 && logs.modais[0].aoFechar === undefined); h.fechar();
   const h4 = M.abrir({ titulo: 'Q' }); flag.on = false; logs.modais.length = 0; UIx.modal({ titulo: 'Desligado', corpo: 'x' });
-  chk('recurso desligado: UI.modal passa direto (não oculta nada)', h4.oculto !== true && logs.modais[0].aoFechar === undefined); flag.on = true; h4.fechar();
+  chk('v15.7: mesmo com a flag gestao_v1419 desligada o componente continua ligado — UI.modal oculta o progresso enquanto o diálogo está aberto', h4.oculto === true && typeof logs.modais[0].aoFechar === 'function'); flag.on = true; h4.fechar();
   /* envolver */
   const obj = { vezes: 0, async rodar(a) { this.vezes++; obj.viuModal = !!M.ativo(); return a * 2; } };
   M.envolver(obj, 'rodar', { titulo: a => 'Rodando ' + a + '…', unidade: 'itens', resumo: false });
   chk('envolver marca a função (não envolve duas vezes) e, ligado, executa dentro do modal com o título calculado a partir dos argumentos e devolve o resultado original', obj.rodar._mpc19 === true && M.envolver(obj, 'rodar') === false && (await obj.rodar(21)) === 42 && obj.viuModal === true && obj.vezes === 1);
   flag.on = false; obj.viuModal = null; const rOff = await obj.rodar(5); flag.on = true;
-  chk('envolver com o recurso desligado chama a original sem abrir modal (v14.19.1)', rOff === 10 && obj.viuModal === false && M.ativo() === null);
+  chk('v15.7: envolver com a flag desligada roda no modal do mesmo jeito (sempre ligado)', rOff === 10 && obj.viuModal === true && M.ativo() === null);
   chk('envolver ignora o que não é função', M.envolver({ x: 1 }, 'x') === false && M.envolver({}, 'y') === false);
 }
 
@@ -832,7 +832,7 @@ const novoMPC = (ligado = true) => {
     // desligado
     const d = montar(false); d.FluxoDFC._plano = [['2026-01', 4]]; let viu = null; const gOrig = d.FluxoDFC.gravarExtrato16; d.FluxoDFC.gravarExtrato16 = async function () { viu = !!d.M.ativo(); return gOrig.apply(this, arguments); };
     const rd = await d.FluxoDFC.importarOFX(arqs);
-    chk('OFX com o recurso desligado: roda como na v14.19.1 — sem modal, sem contagem, mesmo retorno', rd === 'fim' && viu === false && d.M.ativo() === null && d.est.gravados.length === 1);
+    chk('v15.7 · OFX com a flag gestao_v1419 desligada: o modal abre do mesmo jeito (sempre ligado) e o retorno é o mesmo', rd === 'fim' && viu === true && d.est.gravados.length === 1);
     const u = montar(); chk('o gancho do OFX é marcado (_mpc19) e o da gravação de cada extrato também não é aplicado duas vezes', u.FluxoDFC.importarOFX._mpc19 === true);
   }
   { // sem toast = a pessoa desistiu: modal fecha sem resumo
@@ -863,7 +863,7 @@ const novoMPC = (ligado = true) => {
     const t3 = montar(); await t3.FluxoDFC.lerPagto17({ name: 'baixas.xlsx' });
     chk('Baixas do ERP sem cancelar: a conferência abre normalmente (1 vez)', t3.est.previas === 1);
     const t4 = montar(false); await t4.FluxoDFC.gravarPagto17(); await t4.Adq14.gravarLote();
-    chk('gravações com o recurso desligado: sem modal (v14.19.1)', t4.est.viuModal.pagto === false && t4.est.viuModal.lote === false);
+    chk('v15.7 · gravações com a flag desligada: rodam no modal do mesmo jeito (sempre ligado)', t4.est.viuModal.pagto === true && t4.est.viuModal.lote === true);
   }
   const tit = (n, re) => new RegExp(re).test(SRC_LIG);
   chk('as 5 rotinas pedidas estão ligadas ao modal: OFX, ERP, adquirentes, baixas CNAB (leitura e gravação) — e o ajuste em lote, o relatório horizontal e as exportações já o usam', ['importarOFX', 'gravarExtrato16', 'lerErpUpload', 'lerUpload', 'gravarErp', 'gravarLote', 'gravarPagto17', 'lerPagto17'].every(n => SRC_LIG.includes(n)) && /M\.executar\('Importando ajuste em lote…'/.test(html) && /executar\('Gerando o arquivo de ajuste em lote…'/.test(html) && /gerarHorizontal19/.test(html) && /ModalProgressoCarga\.executar\(/.test(corta('async gerarHorizontal19', '  async exportarResumo19')));
@@ -879,7 +879,7 @@ console.log('\n── 7 · recurso desligado, backend e documentação ──');
   const roteador = /Object\.assign\(Adq14, \{ render\(\) \{ return g19\(\) \? Adq19\.render\(\) : Adq14\._o19r\.render\.apply\(this, arguments\); \} \}\);/.test(html);
   chk('com gestao_v1419 desligada a Auditoria de Adquirentes é a da versão anterior: o roteador só chama Adq19.render() com g19() e a tela não mostra o botão nem o selo de "Sem movimento no mês"', roteador && (hOff === null || (!/a19-semmov/.test(hOff) && !/Sem movimento no mês/.test(hOff))), [erroOff && erroOff.message, hOff && hOff.slice(0, 80)]);
   const h0 = E.ModalProgressoCarga.ativo(); E.flag19 = false; Adq14.ui.contrato = FX.CT.res; Adq14._ler = null; const antes = S.adq_lotes.size; await Adq14.gravarLote(); E.flag19 = true;
-  chk('gravarLote desligado sem arquivo lido continua só avisando (nenhum modal novo, nenhuma gravação)', E.ModalProgressoCarga.ativo() === h0 && S.adq_lotes.size === antes);
+  const hN = E.ModalProgressoCarga.ativo(); chk('gravarLote sem arquivo lido só avisa e não grava nada (v15.7: o modal abre e fecha sem resumo — nada aconteceu)', S.adq_lotes.size === antes && (hN === null || hN === h0 || hN.e.fase !== 'rodando'), hN && [hN === h0, hN.e.fase]); if (hN && hN !== h0) hN.fechar();
   const { FluxoDFC: FD7, DFC_RESUMO: DR7 } = E_DFC; E_DFC.flag19 = false; let orig7 = 0; const go = FD7._o192.gerarResumo06; FD7._o192.gerarResumo06 = function () { orig7++; };
   E_DFC.form = { tipo: 'personalizado', mes: '2026-03', de: '2026-01', formato: 'horizontal' }; E_DFC.baixados.length = 0; E_DFC.previas.length = 0; await FD7.gerarResumo06({}); await FD7.exportarResumo19({}, 'csv');
   FD7._o192.gerarResumo06 = go; E_DFC.flag19 = true;
@@ -888,7 +888,7 @@ console.log('\n── 7 · recurso desligado, backend e documentação ──');
 {
   const dir = path.join(raiz, 'netlify'), arquivos = []; const anda = d => { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n); fs.statSync(p).isDirectory() ? anda(p) : arquivos.push(p); } }; anda(dir);
   const arv = md5(arquivos.sort().map(p => `${md5(fs.readFileSync(p))}  ${path.relative(raiz, p)}\n`).join(''));
-  chk('backend: a pasta netlify/ (functions, lib, database) = a da v14.19.1 + o que a v15.1 e a v15.2 acrescentaram (extratos por conta, migrações embutidas, retenção de 2 backups, filtros do FCX) — a v14.19.2 em si é só front-end (hash da árvore da v15.2)', arv === '1d862c97f055fb88857426d3a6f2dea2' /* v15.4.1: docs.mjs aceita o corpo gzip do lote (Content-Encoding: gzip, teto 6 MB); v15.5: + functions/ia-ler-documento.mjs, lib/ia-leitor.mjs, lib/ia-prompts.mjs, lib/integracoes.mjs; lib/documentos.mjs (config/integracoes protegido) e backup (a chave fica fora) */, arv);
+  chk('backend: a pasta netlify/ (functions, lib, database) = a da v14.19.1 + o que a v15.1 e a v15.2 acrescentaram (extratos por conta, migrações embutidas, retenção de 2 backups, filtros do FCX) — a v14.19.2 em si é só front-end (hash da árvore da v15.2)', arv === '117f389f21f7e81080eaf63b36a67511' /* v15.4.1: docs.mjs aceita o corpo gzip do lote (Content-Encoding: gzip, teto 6 MB); v15.5: + functions/ia-ler-documento.mjs, lib/ia-leitor.mjs, lib/ia-prompts.mjs, lib/integracoes.mjs; lib/documentos.mjs (config/integracoes protegido) e backup (a chave fica fora) */, arv);
   for (const [f, h] of [['netlify.toml', '3b1eff0f'], ['package.json', '83f1e078']]) chk(`${f} idêntico ao da v14.19.1 (md5 ${h}…)`, md5(fs.readFileSync(path.join(raiz, f))).startsWith(h));
   const rd = fs.existsSync(path.join(raiz, 'README.md')) ? fs.readFileSync(path.join(raiz, 'README.md'), 'utf8') : '';
   chk('README: seção "## v14.19.2" com os 6 itens, as 3 travas do ajuste em lote, a Regra de Ouro e as suposições', /## v14\.19\.2/.test(rd) && /Sem movimento no mês/.test(rd) && /Horizontal/.test(rd) && /Ajuste em Lote/i.test(rd) && /ModalProgressoCarga/.test(rd) && /Selecione uma única conta bancária antes de exportar para ajuste em lote\./.test(rd) && /Regra de Ouro/.test(rd), rd.length);

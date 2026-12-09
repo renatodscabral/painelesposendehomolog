@@ -4371,7 +4371,7 @@ const GestaoAmbientes = {
       var recProd = await prod.get('config/recursos').catch(() => null), recRc = await Ambiente.adapter('rc').get('config/recursos').catch(() => null); // v13.68
     } catch (e) { ld.fechar(); return UI.toast('Não consegui comparar os ambientes: ' + (e.message || e)); }
     ld.fechar();
-    const comMud = dif.filter(d => d.novos.length + d.alterados.length), vHom = Recursos.versaoDoc(null, true), vProd = Recursos.versaoDoc(recProd), vRc = Recursos.versaoDoc(recRc), versaoPend = Recursos.num(vHom) > Recursos.num(vProd) || Recursos.num(vHom) > Recursos.num(vRc);
+    const comMud = dif.filter(d => d.novos.length + d.alterados.length), vHom = Recursos.maior(Recursos.versaoDoc(null, true), Recursos.BUILD), vProd = Recursos.versaoLiberada(recProd), vRc = Recursos.versaoLiberada(recRc), versaoPend = Recursos.num(vHom) > Recursos.num(vProd) || Recursos.num(vHom) > Recursos.num(vRc);
     if (!comMud.length && !versaoPend) return UI.toast('Nada a liberar: a Produção já está na versão da Homologação e os parâmetros são iguais.');
     const linhas = dif.map(d => `<tr><td><label class="check"><input type="checkbox" name="pm_${esc(d.c)}" ${d.padrao && (d.novos.length + d.alterados.length) ? 'checked' : ''} ${d.novos.length + d.alterados.length ? '' : 'disabled'}><span>${esc(d.rot)}</span></label></td><td class="num"><b>${d.novos.length}</b></td><td class="num"><b>${d.alterados.length}</b></td><td class="num">${d.soProd}</td></tr>`).join('');
     UI.modal({ titulo: 'Liberar Versão em Produção', largo: true,
@@ -4401,8 +4401,9 @@ const GestaoAmbientes = {
       await this.registrarLog(prod, { acao: 'promocao', de: 'homolog', para: 'prod', registros: tarefas.length, colecoes: escolhidas.map(d => d.c) });
       Audit.registrar({ modulo: 'backup', acao: 'promoveu', entidade: 'ambiente', entidadeId: 'prod', rotulo: 'Liberar Versão em Produção (Homologação → Produção)', mudancas: mud });
       if (ver) { // v13.68: versão (recursos de código) liberada em Produção e na Falco — ficam em paridade com a Homologação
-        const agora = new Date().toISOString(), libera = async a => { const atual = await a.get('config/recursos').catch(() => null) || {}, { id: _r, ...d } = atual; Object.entries(Recursos.LISTA).forEach(([k, r]) => { if (!d[k]?.ativo) d[k] = { ...r, ativo: true, liberadoEm: agora, liberadoPor: Auth.id }; }); await a.set('config/recursos', { ...d, _versao: ver.para, _liberadoEm: agora, _liberadoPor: Auth.nome || Auth.id }); };
+        const agora = new Date().toISOString(), libera = async a => { const atual = await a.get('config/recursos').catch(() => null) || {}, { id: _r, ...d } = atual; Object.entries(Recursos.LISTA).forEach(([k, r]) => { if (!d[k]?.ativo) d[k] = { ...r, ativo: true, liberadoEm: agora, liberadoPor: Auth.id }; }); await a.set('config/recursos', { ...d, _versao: ver.para, _versaoCodigo: ver.para, _liberadoEm: agora, _liberadoPor: Auth.nome || Auth.id }); };
         await libera(prod); try { await libera(Ambiente.adapter('rc')); } catch { }
+        try { const h = Ambiente.adapter('homolog'), at = await h.get('config/recursos').catch(() => null) || {}, { id: _h, ...dh } = at; await h.set('config/recursos', { ...dh, _versaoCodigo: ver.para, _sincronizadoEm: agora }); } catch { } // v15.7: a Homologação também fica registrada na versão liberada (sem alterar os recursos nem a data de liberação)
         await this.registrarLog(prod, { acao: 'versao', de: ver.de, para: ver.para }); Audit.registrar({ modulo: 'backup', acao: 'liberou', entidade: 'versao', entidadeId: ver.para, rotulo: `Versão ${Recursos.rot(ver.para)} liberada em Produção e na Falco Controladoria e Gestão`, mudancas: [{ campo: 'Produção', de: Recursos.rot(ver.de), para: Recursos.rot(ver.para) }, { campo: 'Falco Controladoria e Gestão', de: Recursos.rot(ver.deRc), para: Recursos.rot(ver.para) }] });
         if (!Ambiente.homolog && Repo.cols.config) await Repo.recarregar('config').catch(() => { }); Versoes._cache = null;
       }
@@ -4549,8 +4550,31 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.6',
+  BUILD: 'v15.9',
   codigo() { return this.maior(this.BUILD, this.atual()); },
+  /** v15.7 · Registro de versão do banco (quadro Versões dos Ambientes). Três camadas, da mais restrita à mais ampla:
+   *  versaoDoc = versão dos RECURSOS ligados (flags) · versaoLiberada = + a última liberação formal (_versao, gravada por "Liberar Versão em Produção") ·
+   *  versaoReg = + a versão do CÓDIGO que o painel gravou no banco ao abrir (_versaoCodigo, "atualizado via deploy"). Liberar recurso continua sendo só pelas flags. */
+  versaoLiberada(doc, homolog = false) { return this.maior(this.versaoDoc(doc, homolog), doc?._versao || this.BASE); },
+  versaoReg(doc, homolog = false) { return this.maior(this.versaoLiberada(doc, homolog), doc?._versaoCodigo || this.BASE); },
+  /** true quando o banco só está na versão atual porque o código subiu (deploy), sem passar pela liberação formal. */
+  viaDeploy(doc, homolog = false) { return this.num(this.versaoReg(doc, homolog)) > this.num(this.versaoLiberada(doc, homolog)); },
+  /** Sincroniza o registro de versão do ambiente ATIVO com o código instalado: se BUILD > versão gravada, grava _versaoCodigo (e _sincronizadoEm) em config/recursos.
+   *  Não mexe em nenhum recurso (ativo/desde), em _versao, _liberadoEm nem _liberadoPor: a data da última liberação formal é preservada. Qualquer sessão que possa editar a nuvem faz; é idempotente. */
+  async sincronizarCodigo() {
+    if (!Auth.podeEditarNuvem || this._emSinc157) return null;
+    this._emSinc157 = true;
+    try {
+      const atual = await Cloud.adapter.get('config/recursos') || {}, { id: _i, ...d } = atual, de = this.versaoReg(d, Ambiente.homolog);
+      if (this.num(this.BUILD) <= this.num(de)) return null; // já em dia (ou banco mais novo que este código: nunca regride)
+      await Cloud.adapter.set('config/recursos', { ...d, _versaoCodigo: this.BUILD, _sincronizadoEm: new Date().toISOString() });
+      if (typeof Versoes !== 'undefined') Versoes._cache = null;
+      if (!Ambiente.homolog && typeof Repo.recarregar === 'function' && Repo.cols?.config) await Repo.recarregar('config').catch(() => { });
+      if (typeof Audit !== 'undefined') Audit.registrar({ modulo: 'backup', acao: 'sincronizou', entidade: 'versao', entidadeId: this.BUILD, rotulo: `Registro de versão do ambiente atualizado via deploy · ${this.rot(this.BUILD)}`, mudancas: [{ campo: 'Versão registrada no banco', de: this.rot(de), para: this.rot(this.BUILD) }] });
+      return { de, para: this.BUILD };
+    } catch { return null; /* sem permissão ou sem rede: o quadro continua mostrando o código instalado para o ambiente em uso */ }
+    finally { this._emSinc157 = false; }
+  },
   /** Versão efetiva de um banco: a Homologação roda tudo; Produção/Falco, a base + os recursos já liberados (config/recursos). */
   versaoDoc(doc, homolog = false) { return Object.entries(this.LISTA).filter(([k]) => homolog || doc?.[k]?.ativo).reduce((v, [, r]) => this.maior(v, r.versao), this.BASE); },
   atual() { return this.versaoDoc(Repo.get('config', 'recursos'), Ambiente.homolog); },
@@ -4579,22 +4603,35 @@ const Versoes = {
     if (!forcar && this._cache && Date.now() - this._em < 15000) return this._cache;
     const out = {};
     for (const a of AMBIENTES) {
-      try { const d = await Ambiente.adapter(a.id).get('config/recursos'); out[a.id] = { versao: Recursos.versaoDoc(d, a.id === 'homolog'), liberadoEm: d?._liberadoEm || '', por: d?._liberadoPor || '', pend: a.id === 'homolog' ? [] : Recursos.pendentesDoc(d) }; }
+      try {
+        const d = await Ambiente.adapter(a.id).get('config/recursos'), hom = a.id === 'homolog';
+        let versao = Recursos.versaoReg(d, hom), viaDeploy = Recursos.viaDeploy(d, hom);
+        if (a.id === Ambiente.id && Recursos.num(Recursos.BUILD) > Recursos.num(versao)) { versao = Recursos.BUILD; viaDeploy = true; } // v15.7: o código que roda aqui é o instalado, mesmo antes de a sincronização gravar no banco
+        out[a.id] = { versao, versaoFlags: Recursos.versaoDoc(d, hom), viaDeploy, liberadoEm: d?._liberadoEm || '', por: d?._liberadoPor || '', pend: hom ? [] : Recursos.pendentesDoc(d) };
+      }
       catch { out[a.id] = { versao: null, erro: true }; }
     }
     this._cache = out; this._em = Date.now(); return out;
   },
   /** Texto do alerta de liberação (Homologação acima da Produção). */
   alerta(v) {
-    if (!v?.prod?.versao || !v?.homolog?.versao || Recursos.num(v.homolog.versao) <= Recursos.num(v.prod.versao)) return '';
+    const fl = x => x?.versaoFlags ?? x?.versao; // v15.7: o alerta olha os RECURSOS pendentes de liberação, não a versão do código registrada no banco (que o deploy já atualiza)
+    if (!fl(v?.prod) || !fl(v?.homolog) || Recursos.num(fl(v.homolog)) <= Recursos.num(fl(v.prod))) return '';
     const n = v.prod.pend.length, lista = v.prod.pend.map(x => `<b>${esc(Recursos.rot(x))}</b> · ${esc(Object.values(Recursos.LISTA).filter(r => r.versao === x).map(r => r.titulo).join('; '))}`).join('<br>');
     return `<div class="ver-alerta" role="status"><b>[ ! ] ${n === 1 ? 'Existe 1 atualização testada e aguardando liberação' : `Existem ${n} atualizações testadas e aguardando liberação`} para Produção</b><div class="hint" style="margin-top:4px">${lista}</div><div class="hint" style="margin-top:4px">Use <b>Backup › Gestão de Ambientes › Liberar Versão em Produção</b>.</div></div>`;
   },
+  /** v15.7 · coluna Situação: "atualizado via deploy · vX" quando a versão veio do código (e não de uma liberação), sempre com a data da última liberação formal preservada. */
+  nota(a, x) {
+    if (x.erro) return 'sem acesso a este banco';
+    const lib = x.liberadoEm ? `${x.viaDeploy ? 'última liberação formal' : 'liberada'} em ${Fmt.dataHora(x.liberadoEm)}${x.por ? ' · ' + esc(x.por) : ''}` : '';
+    if (x.viaDeploy) return `<span class="ver-deploy"><b>atualizado via deploy · ${esc(Recursos.rot(x.versao))}</b></span>${a.id === 'homolog' ? ' · versão em testes' : lib ? ' · ' + lib : ' · sem liberação formal'}`;
+    return a.id === 'homolog' ? 'versão em testes' : lib || 'versão base (nenhuma liberação)';
+  },
   html(v) {
     if (!v) return '';
-    const lin = a => { const x = v[a.id] || {}, atual = a.id === Ambiente.id; return `<tr class="${atual ? 'atual' : ''}"><td><b>${esc(this.ROT[a.id])}</b>${atual ? ' <span class="pill ok">em uso</span>' : ''}</td><td class="mono">${esc(a.banco)}</td><td><span class="ver-tag ${a.id}">${x.versao ? esc(Recursos.rot(x.versao)) : '—'}</span></td><td class="hint">${x.erro ? 'sem acesso a este banco' : a.id === 'homolog' ? 'versão em testes' : x.liberadoEm ? `liberada em ${Fmt.dataHora(x.liberadoEm)}${x.por ? ' · ' + esc(x.por) : ''}` : 'versão base (nenhuma liberação)'}</td></tr>`; };
+    const lin = a => { const x = v[a.id] || {}, atual = a.id === Ambiente.id; return `<tr class="${atual ? 'atual' : ''}"><td><b>${esc(this.ROT[a.id])}</b>${atual ? ' <span class="pill ok">em uso</span>' : ''}</td><td class="mono">${esc(a.banco)}</td><td><span class="ver-tag ${a.id}">${x.versao ? esc(Recursos.rot(x.versao)) : '—'}</span></td><td class="hint">${this.nota(a, x)}</td></tr>`; };
     const ambs = Ambiente.rc ? AMBIENTES.filter(a => a.id === 'rc') : AMBIENTES; // white-label: dentro da Falco só aparece a própria base
-    return `<h3 style="margin:0 0 8px">Versões dos Ambientes</h3><p class="hint" style="margin:0 0 8px" id="verCodigo1522">Código instalado: <b>${esc(Recursos.rot(Recursos.BUILD))}</b> — igual em todos os ambientes. O leitor de FCX › Saídas desta versão (ERP Legado e ERP Sállamos) vale em todos eles, sem precisar liberar; a coluna Versão mostra o que está <b>liberado</b> em cada banco.</p><div class="tbl-wrap"><table class="nolabel ver-tab"><thead><tr><th>Ambiente</th><th>Banco</th><th>Versão</th><th>Situação</th></tr></thead><tbody>${ambs.map(lin).join('')}</tbody></table></div>${Ambiente.rc ? '' : this.alerta(v)}`;
+    return `<h3 style="margin:0 0 8px">Versões dos Ambientes</h3><p class="hint" style="margin:0 0 8px" id="verCodigo1522">Código instalado: <b>${esc(Recursos.rot(Recursos.BUILD))}</b> — igual em todos os ambientes. O leitor de FCX › Saídas desta versão (ERP Legado e ERP Sállamos) vale em todos eles, sem precisar liberar; a coluna Versão mostra a versão <b>registrada</b> em cada banco: ao abrir o painel, o ambiente em uso se atualiza sozinho para a versão do código (“atualizado via deploy”) e a data da última liberação formal fica preservada; os <b>recursos</b> em teste continuam sendo liberados em Produção só por “Liberar Versão em Produção”.</p><div class="tbl-wrap"><table class="nolabel ver-tab"><thead><tr><th>Ambiente</th><th>Banco</th><th>Versão</th><th>Situação</th></tr></thead><tbody>${ambs.map(lin).join('')}</tbody></table></div>${Ambiente.rc ? '' : this.alerta(v)}`;
   },
   htmlCache() { return this._cache ? this.html(this._cache) : ''; },
   async preencher(id) { const v = await this.carregar(); const el = document.getElementById(id); if (el) el.innerHTML = this.html(v); },
@@ -32607,8 +32644,8 @@ Object.assign(Adq14, {
    Desligado (g19() falso) nada disto é montado: as rotinas rodam exatamente como na v14.19.1.
    A lógica (estado, cronômetro, HTML) é pura e testável sem navegador; o DOM só é tocado quando existe `document`.
    ===================================================================== */
-const ModalProgressoCarga = {
-  AUTO_FECHAR_MS: 6000, TICK_MS: 250, Z: 1000000,
+const PainelCargaModal = {
+  AUTO_FECHAR_MS: 0 /* v15.7: o desfecho NÃO fecha sozinho — fica na tela até a pessoa clicar em OK (ou Fechar, numa falha) */, MAX_ESPERA_MS: 120000, TICK_MS: 250, Z: 1000000, GRACE_MS: 450, OCIOSO_MS: 60000, ASSENTA_MS: 900,
   _h: null, _estilo: false,
   /** relógio e temporizadores injetáveis (os testes trocam por versões de brincadeira) */
   agora() { return Date.now(); },
@@ -32618,10 +32655,10 @@ const ModalProgressoCarga = {
   _clearTimeout(i) { clearTimeout(i); },
   esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
   num: n => Number(n || 0).toLocaleString('pt-BR'),
-  /** 75 s → "01:15" · 3 725 s → "1:02:05" */
+  /** 75 s → "01:15s" · 3 725 s → "1:02:05s" */
   cronometro(ms) {
     const t = Math.max(0, Math.floor((Number(ms) || 0) / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60, p = n => String(n).padStart(2, '0');
-    return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+    return (h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`) + 's'; // v15.7: 00:01s, 00:02s…
   },
   /** percentual 0–100 do estado, ou null quando não dá para saber (barra indeterminada) */
   pct(e) {
@@ -32631,33 +32668,42 @@ const ModalProgressoCarga = {
   },
   /** a operação já terminou (concluída, com erro ou cancelada)? */
   final(e) { return ['concluido', 'erro', 'cancelado'].includes(e.fase); },
-  /** HTML puro do cartão para um estado (usado pela tela e pelo teste) */
+  /** HTML puro do cartão para um estado (usado pela tela e pelo teste).
+   *  v15.7 · em andamento: spinner + operação + etapa atual + cronômetro ao vivo (00:01s…). Desfecho: "✅ Operação Concluída" (tempo total + resumo objetivo, botão OK em destaque, NÃO fecha sozinho)
+   *  ou "❌ Falha na Operação" (motivo claro + botão Fechar). */
   html(e) {
     const E = this.esc, p = this.pct(e), fim = this.final(e), tempo = this.cronometro((e.fim != null ? e.fim : this.agora()) - e.ini), un = e.unidade || 'linhas';
     const info = [e.total > 0 && e.feito != null ? `${this.num(e.feito)} de ${this.num(e.total)} ${E(un)}` : e.feito != null ? `${this.num(e.feito)} ${E(un)}` : '', p != null ? `${Math.round(p)}%` : ''].filter(Boolean).join(' · ');
-    const R = e.resumo, tom = e.tom || (e.fase === 'erro' ? 'erro' : (R && R.avisos && R.avisos.length ? 'aviso' : 'ok'));
-    const resumo = fim && R ? `<div class="mpc19-resumo ${E(tom)}" role="status">${R.titulo ? `<b>${E(R.titulo)}</b>` : ''}${(R.linhas || []).length ? `<ul>${R.linhas.map(l => `<li>${E(l)}</li>`).join('')}</ul>` : ''}${(R.avisos || []).length ? `<ul class="av">${R.avisos.map(l => `<li>${E(l)}</li>`).join('')}</ul>` : ''}</div>` : '';
-    const tit = e.fase === 'concluido' ? (tom === 'aviso' ? 'Concluído com avisos' : tom === 'erro' ? 'Não foi concluído' : 'Concluído') : e.fase === 'cancelado' ? 'Operação cancelada' : e.fase === 'erro' ? 'Não foi possível concluir' : '';
-    const etapa = e.fase === 'cancelando' ? 'Cancelando… aguardando o fim da etapa em andamento (nada é interrompido no meio de uma gravação).' : fim ? (tit ? tit + (e.etapa && e.fase !== 'concluido' ? ' · ' + e.etapa : '') : e.etapa) : e.etapa;
-    const botao = fim ? '<button class="btn" data-mpc19="fechar" type="button">Concluir</button>'
-      : `<button class="btn sec" data-mpc19="cancelar" type="button" ${e.cancelavel && e.fase === 'rodando' ? '' : 'disabled'} ${e.cancelavel ? '' : 'title="Esta etapa não pode ser interrompida com segurança"'}>Cancelar</button>`;
+    const R = e.resumo, tom = e.tom || (e.fase === 'erro' ? 'erro' : (R && R.avisos && R.avisos.length ? 'aviso' : 'ok')), ruim = e.fase === 'erro' || (e.fase === 'concluido' && tom === 'erro') /* rotina que só avisou a falha por toast */, ok = e.fase === 'concluido' && !ruim;
+    const lista = (ls, cls) => (ls || []).length ? `<ul${cls ? ` class="${cls}"` : ''}>${ls.map(l => `<li>${E(l)}</li>`).join('')}</ul>` : '';
+    const resumo = fim && R ? `<div class="mpc19-resumo ${E(tom)}" role="${ruim ? 'alert' : 'status'}">${R.titulo ? `<b>${E(R.titulo)}</b>` : ''}${lista(R.linhas)}${lista(R.avisos, 'av')}</div>` : '';
+    const topo = fim
+      ? `<h2 id="mpc19-t" class="mpc19-fim ${ruim ? 'erro' : 'ok'}">${ok ? '✅ Operação Concluída' : ruim ? '❌ Falha na Operação' : 'Operação cancelada'}</h2>`
+      : `<div class="mpc19-topo"><span class="mpc19-spin" aria-hidden="true"></span><h2 id="mpc19-t">${E(e.titulo)}</h2></div>`;
+    const etapa = e.fase === 'cancelando' ? 'Cancelando… aguardando o fim da etapa em andamento (nada é interrompido no meio de uma gravação).' : fim ? e.titulo : e.etapa;
+    const linha = fim ? `<div class="mpc19-linha mpc19-total"><span class="mpc19-info">Tempo total</span><span class="mpc19-tempo" role="timer" aria-label="Tempo total">${tempo}</span></div>`
+      : `<div class="mpc19-linha"><span class="mpc19-info">${info}</span><span class="mpc19-tempo" role="timer" aria-label="Tempo decorrido">${tempo}</span></div>`;
+    const barra = `<div class="mpc19-barra ${E(e.fase)}" role="progressbar" aria-label="Progresso da operação" aria-valuemin="0" aria-valuemax="100" ${p != null ? `aria-valuenow="${Math.round(p)}"` : ''} ${p == null || fim ? 'hidden' : ''}><i style="width:${p != null ? p.toFixed(1) : 0}%"></i></div>`;
+    const botao = fim ? `${e.detalhes ? '<button class="btn sec" data-mpc19="detalhes" type="button">Ver detalhes da carga</button>' : ''}<button class="btn ${ruim ? '' : 'mpc19-ok'}" data-mpc19="fechar" type="button">${ruim ? 'Fechar' : 'OK'}</button>`
+      : `<button class="btn sec" data-mpc19="cancelar" type="button" ${e.cancelavel && e.fase === 'rodando' ? '' : 'disabled'} ${e.cancelavel ? '' : 'hidden'}>Cancelar</button>`;
     return `<div class="mpc19-fundo" data-mpc19-fundo><div class="mpc19-cartao" role="alertdialog" aria-modal="true" aria-labelledby="mpc19-t" aria-describedby="mpc19-e">
-      <h2 id="mpc19-t">${E(e.titulo)}</h2><p id="mpc19-e" class="mpc19-etapa" aria-live="polite">${E(etapa || '')}</p>
-      <div class="mpc19-barra ${p == null && !fim ? 'ind' : ''} ${E(e.fase)}" role="progressbar" aria-label="Progresso da operação" aria-valuemin="0" aria-valuemax="100" ${p != null ? `aria-valuenow="${Math.round(p)}"` : ''}><i style="width:${p != null ? p.toFixed(1) : fim ? 100 : 40}%"></i></div>
-      <div class="mpc19-linha"><span class="mpc19-info">${info}</span><span class="mpc19-tempo" role="timer" aria-label="Tempo decorrido">${tempo}</span></div>
-      ${resumo}<div class="mpc19-acoes">${botao}</div></div></div>`;
+      ${topo}<p id="mpc19-e" class="mpc19-etapa" aria-live="polite">${E(etapa || '')}</p>${barra}${linha}${resumo}<div class="mpc19-acoes">${botao}</div></div></div>`;
   },
   _css() {
     return `.mpc19-fundo{position:fixed;inset:0;z-index:${this.Z};background:rgba(10,13,35,.62);display:flex;align-items:center;justify-content:center;padding:16px;cursor:progress;}
-      .mpc19-cartao{width:min(460px,100%);max-height:90vh;overflow:auto;background:var(--panel,#fff);color:var(--ink,#151934);border:1px solid var(--line,#E2E4EE);border-radius:var(--radius,14px);box-shadow:var(--shadow-md,0 14px 30px -14px rgba(17,22,63,.4));padding:20px 22px;cursor:default;}
-      .mpc19-cartao h2{margin:0 0 4px;font-size:17px;} .mpc19-etapa{margin:0 0 14px;font-size:13px;color:var(--ink-soft,#585E7F);min-height:1.3em;}
-      .mpc19-barra{height:10px;border-radius:99px;background:var(--line-soft,#ECEEF5);overflow:hidden;} .mpc19-barra i{display:block;height:100%;border-radius:99px;background:var(--accent,#3F5BD8);transition:width .25s var(--ease,ease);}
-      .mpc19-barra.ind i{width:38%!important;animation:mpc19-ind 1.2s var(--ease,ease) infinite;} .mpc19-barra.concluido i{background:var(--ok,#1D7A4E);} .mpc19-barra.erro i,.mpc19-barra.cancelado i{background:var(--bad,#B63A2F);}
-      @keyframes mpc19-ind{0%{margin-left:-38%}100%{margin-left:100%}} @media (prefers-reduced-motion:reduce){.mpc19-barra.ind i{animation:none;margin-left:31%;}.mpc19-barra i{transition:none;}}
-      .mpc19-linha{display:flex;justify-content:space-between;gap:10px;margin:7px 0 0;font-size:12.5px;color:var(--ink-soft,#585E7F);} .mpc19-tempo{font-family:var(--font-mono,monospace);font-variant-numeric:tabular-nums;color:var(--ink,#151934);}
-      .mpc19-resumo{margin:14px 0 0;padding:10px 12px;border-radius:var(--radius-sm,9px);border:1px solid var(--line,#E2E4EE);border-left:4px solid var(--ok,#1D7A4E);background:var(--panel-2,#F8F9FC);font-size:13px;}
+      .mpc19-cartao{width:min(480px,100%);max-height:90vh;overflow:auto;background:var(--panel,#fff);color:var(--ink,#151934);border:1px solid var(--line,#E2E4EE);border-radius:var(--radius,14px);box-shadow:var(--shadow-md,0 14px 30px -14px rgba(17,22,63,.4));padding:20px 22px;cursor:default;}
+      .mpc19-topo{display:flex;align-items:center;gap:12px;margin:0 0 4px;} .mpc19-cartao h2{margin:0 0 4px;font-size:17px;} .mpc19-topo h2{margin:0;}
+      .mpc19-fim.ok{color:var(--ok,#1D7A4E);font-size:19px;} .mpc19-fim.erro{color:var(--bad,#B63A2F);font-size:19px;}
+      .mpc19-spin{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid var(--line,#E2E4EE);border-top-color:var(--accent,#3F5BD8);animation:mpc19-gira .8s linear infinite;}
+      @keyframes mpc19-gira{to{transform:rotate(360deg)}}
+      .mpc19-etapa{margin:0 0 14px;font-size:13px;color:var(--ink-soft,#585E7F);min-height:1.3em;word-break:break-word;}
+      .mpc19-barra{height:10px;border-radius:99px;background:var(--line-soft,#ECEEF5);overflow:hidden;margin:0 0 4px;} .mpc19-barra[hidden]{display:none;} .mpc19-barra i{display:block;height:100%;border-radius:99px;background:var(--accent,#3F5BD8);transition:width .25s var(--ease,ease);}
+      @media (prefers-reduced-motion:reduce){.mpc19-spin{animation-duration:2.4s;}.mpc19-barra i{transition:none;}}
+      .mpc19-linha{display:flex;justify-content:space-between;gap:10px;margin:7px 0 0;font-size:12.5px;color:var(--ink-soft,#585E7F);} .mpc19-tempo{font-family:var(--font-mono,monospace);font-variant-numeric:tabular-nums;color:var(--ink,#151934);font-weight:600;}
+      .mpc19-resumo{margin:14px 0 0;padding:10px 12px;border-radius:var(--radius-sm,9px);border:1px solid var(--line,#E2E4EE);border-left:4px solid var(--ok,#1D7A4E);background:var(--panel-2,#F8F9FC);font-size:13px;word-break:break-word;}
       .mpc19-resumo.aviso{border-left-color:var(--warn,#966108);} .mpc19-resumo.erro{border-left-color:var(--bad,#B63A2F);} .mpc19-resumo ul{margin:6px 0 0;padding-left:18px;} .mpc19-resumo ul.av{color:var(--warn,#966108);}
-      .mpc19-acoes{display:flex;justify-content:flex-end;margin:16px 0 0;}`;
+      .mpc19-acoes{display:flex;justify-content:flex-end;gap:8px;margin:16px 0 0;} .mpc19-acoes .btn[hidden]{display:none;}
+      .mpc19-ok{box-shadow:0 0 0 3px var(--accent-soft,rgba(63,91,216,.28));font-weight:700;min-width:96px;}`;
   },
   _estiloOk() {
     if (this._estilo || typeof document === 'undefined' || !document.head) return;
@@ -32678,15 +32724,15 @@ const ModalProgressoCarga = {
     const h = {
       e: { titulo: o.titulo || 'Processando…', etapa: o.etapa || 'Iniciando…', feito: null, total: null, pct: null, unidade: o.unidade || 'linhas', fase: 'rodando', cancelavel: o.cancelavel !== false, ini: M.agora(), fim: null, resumo: null, tom: null },
       cancelado: false, final: false, fechado: false, mensagens: [], signal: ctl.signal, _ctl: ctl, _tick: null, _auto: null, _raiz: null, _foco: null, _aoFechar: o.aoFechar || null,
-      atualizar(p = {}) { if (this.final) return this; for (const k of ['etapa', 'feito', 'total', 'pct', 'unidade', 'cancelavel']) if (p[k] !== undefined) this.e[k] = p[k]; M._pintar(this); return this; },
+      atualizar(p = {}) { if (this.final) return this; M._atividade(this); for (const k of ['etapa', 'feito', 'total', 'pct', 'unidade', 'cancelavel']) if (p[k] !== undefined) this.e[k] = p[k]; M._pintar(this); return this; },
       /** ponto seguro: se o usuário cancelou, interrompe a rotina aqui */
       verificar() { if (this.cancelado) throw M._erroCancelamento(); },
       cancelar() { if (this.final || this.cancelado || !this.e.cancelavel) return false; this.cancelado = true; this.e.fase = 'cancelando'; try { this._ctl.abort(); } catch { /* sem AbortController */ } M._pintar(this); return true; },
       mensagem(t) { const s = String(t ?? '').trim(); { const m = /…\s*(\d{1,3})\s*%\s*$/.exec(s); if (m && !this.final && this.e.fase === 'rodando') { this.e.etapa = s.replace(/\s*\d{1,3}\s*%\s*$/, '').trim(); this.e.pct = Math.min(100, +m[1]); M._pintar(this); } } if (s && !/^Lendo (o arquivo|o ERP)…/.test(s) && !this.mensagens.includes(s)) this.mensagens.push(s); },
       concluir(resumo, tom) { if (this.final) return this; this.final = true; this.e.fase = 'concluido'; this.e.fim = M.agora(); this.e.resumo = resumo || { linhas: this.mensagens.length ? this.mensagens.slice(-6) : ['Operação concluída.'] }; this.e.tom = tom || null; M._parar(this); M._pintar(this); M._autoFechar(this); return this; },
-      falhar(erro) { if (this.final) return this; this.final = true; this.e.fase = 'erro'; this.e.fim = M.agora(); this.e.resumo = { titulo: 'O que aconteceu', linhas: [String((erro && erro.message) || erro || 'Falha inesperada.')] }; M._parar(this); M._pintar(this); return this; },
+      falhar(erro) { if (this.final) return this; this.final = true; this.e.fase = 'erro'; this.e.fim = M.agora(); this.e.resumo = { titulo: 'O que aconteceu', linhas: [String((erro && erro.message) || erro || 'Falha inesperada.')] }; M._parar(this); M._pintar(this); M._autoFechar(this); return this; },
       /** uma pergunta da rotina (confirmação, escolha de conta…) precisa da tela: a janela de progresso some enquanto houver diálogo aberto e volta sozinha */
-      ocultar() { if (this.fechado) return this; if (!this._dlg) this._pausaIni = M.agora(); this._dlg = (this._dlg || 0) + 1; this.oculto = true; if (this._raiz && this._raiz.style) this._raiz.style.display = 'none'; return this; },
+      ocultar() { if (this.fechado) return this; if (!this._dlg) { this._pausaIni = M.agora(); this._ultAoOcultar = this._ult; } this._dlg = (this._dlg || 0) + 1; this.oculto = true; if (this._raiz && this._raiz.style) this._raiz.style.display = 'none'; return this; },
       mostrar() { this._dlg = Math.max(0, (this._dlg || 0) - 1); if (this._dlg > 0 || !this.oculto) return this; if (this._pausaIni != null) { this.e.ini += Math.max(0, M.agora() - this._pausaIni); this._pausaIni = null; } /* o tempo que a pessoa levou para responder não conta no cronômetro */ this.oculto = false; if (this._raiz && this._raiz.style) this._raiz.style.display = ''; M._pintar(this); return this; },
       encerrarCancelada() { if (this.final) return this; this.final = true; this.e.fase = 'cancelado'; this.e.fim = M.agora(); M._parar(this); this.fechar(); return this; },
       fechar() { if (this.fechado) return this; this.fechado = true; this.final = true; M._parar(this); M._desmontar(this); if (M._h === this) M._h = null; try { if (this._aoFechar) this._aoFechar(this); } catch { /* ignorar */ } return this; },
@@ -32698,8 +32744,8 @@ const ModalProgressoCarga = {
     try {
       this._estiloOk(); h._foco = document.activeElement || null;
       const r = document.createElement('div'); r.id = 'mpc19-raiz'; h._raiz = r; document.body.appendChild(r);
-      r.addEventListener('click', ev => { const b = ev.target && ev.target.closest ? ev.target.closest('[data-mpc19]') : null; if (!b) return; if (b.getAttribute('data-mpc19') === 'cancelar') h.cancelar(); else if (b.getAttribute('data-mpc19') === 'fechar') h.fechar(); });
-      r.addEventListener('keydown', ev => { if (ev.key === 'Tab') { const bs = [...r.querySelectorAll('button:not([disabled])')]; if (!bs.length) { ev.preventDefault(); return; } const i = bs.indexOf(document.activeElement); ev.preventDefault(); bs[(i + (ev.shiftKey ? -1 : 1) + bs.length) % bs.length].focus(); } });
+      r.addEventListener('click', ev => { const b = ev.target && ev.target.closest ? ev.target.closest('[data-mpc19]') : null; if (!b) return; const ac = b.getAttribute('data-mpc19'); if (ac === 'cancelar') h.cancelar(); else if (ac === 'fechar') h.fechar(); else if (ac === 'detalhes' && typeof h.e.detalhes === 'function') { try { h._raiz.style.display = 'none'; Promise.resolve(h.e.detalhes()).catch(() => { }).then(() => { if (h._raiz && !h.fechado) h._raiz.style.display = ''; }); } catch { if (h._raiz) h._raiz.style.display = ''; } } });
+      r.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); return; } if (ev.key === 'Tab') { const bs = [...r.querySelectorAll('button:not([disabled])')]; if (!bs.length) { ev.preventDefault(); return; } const i = bs.indexOf(document.activeElement); ev.preventDefault(); bs[(i + (ev.shiftKey ? -1 : 1) + bs.length) % bs.length].focus(); } });
       h._tick = this._setInterval(() => this._tempo(h), this.TICK_MS);
       this._pintar(h);
     } catch (e) { /* sem DOM completo: o estado continua funcionando */ }
@@ -32707,11 +32753,11 @@ const ModalProgressoCarga = {
   _pintar(h) {
     if (!h._raiz || h.oculto) return;
     try {
-      const novo = this.html(h.e), R = h.e.resumo, assinatura = [h.e.fase, h.e.cancelavel ? 1 : 0, this.final(h.e) ? 1 : 0, R ? 1 : 0].join('|');
+      const novo = this.html(h.e), R = h.e.resumo, assinatura = [h.e.fase, h.e.cancelavel ? 1 : 0, this.final(h.e) ? 1 : 0, R ? 1 : 0, h.e.detalhes ? 1 : 0].join('|');
       /* mesma "estrutura" de antes (mesma fase e mesmos botões): só atualiza os textos e a barra NO LUGAR — o botão não é recriado e o clique (mousedown + mouseup) nunca se perde no meio de uma atualização */
       if (h._assin === assinatura && this._remendar(h._raiz, novo)) return;
       h._raiz.innerHTML = novo; h._assin = assinatura;
-      const b = h._raiz.querySelector('button:not([disabled])') || h._raiz.querySelector('button'); if (b && b.focus && !h._raiz.contains(document.activeElement)) b.focus();
+      const b = h._raiz.querySelector('.mpc19-ok') || h._raiz.querySelector('[data-mpc19="fechar"]') || h._raiz.querySelector('button:not([disabled]):not([hidden])'); if (b && b.focus && !h._raiz.contains(document.activeElement)) b.focus();
     } catch { /* ignorar */ }
   },
   /** atualiza título, etapa, informação, cronômetro e barra do cartão já na tela; false = não deu (a tela faz o desenho completo) */
@@ -32730,8 +32776,107 @@ const ModalProgressoCarga = {
   _tempo(h) { try { const t = h._raiz && h._raiz.querySelector('.mpc19-tempo'); if (t) t.textContent = this.cronometro((h.e.fim != null ? h.e.fim : this.agora()) - h.e.ini); } catch { /* ignorar */ } },
   _parar(h) { if (h._tick != null) { try { this._clearInterval(h._tick); } catch { /* ignorar */ } h._tick = null; } },
   _desmontar(h) { try { if (h._raiz && h._raiz.remove) h._raiz.remove(); else if (h._raiz && h._raiz.parentNode) h._raiz.parentNode.removeChild(h._raiz); if (h._auto != null) { this._clearTimeout(h._auto); h._auto = null; } if (h._foco && h._foco.focus) h._foco.focus(); } catch { /* ignorar */ } h._raiz = null; },
+  _qaOk() { try { return typeof window !== 'undefined' && !!(window.__QA_MODAL_AUTO_OK || (window.parent && window.parent !== window && window.parent.__QA_MODAL_AUTO_OK)); } catch { return false; } },
   /** sem avisos, o resumo some sozinho depois de alguns segundos (o botão "Concluir" fecha na hora) */
-  _autoFechar(h) { const R = h.e.resumo; if (this.AUTO_FECHAR_MS > 0 && !(R && R.avisos && R.avisos.length) && h.e.tom !== 'erro') h._auto = this._setTimeout(() => h.fechar(), this.AUTO_FECHAR_MS); },
+  _autoFechar(h) { const R = h.e.resumo; if (this._qaOk()) { h._auto = this._setTimeout(() => h.fechar(), 300); return; } /* só testes antigos: o OK é clicado sozinho */ if (this.AUTO_FECHAR_MS > 0 && !(R && R.avisos && R.avisos.length) && h.e.tom !== 'erro') h._auto = this._setTimeout(() => h.fechar(), this.AUTO_FECHAR_MS); },
+  /* ====================== v15.7 · PainelCargaModal: o mesmo componente para TODA carga / importação / recálculo em lote ======================
+     • iniciar(titulo, {etapa}) abre a janela central (spinner + etapa + cronômetro) e devolve o handle (atualizar / concluir / falhar / fechar);
+     • carregando(msg) é o "spinner de gravação" (UI.carregando): se já há uma operação na tela vira uma ETAPA dela; senão abre uma e a fecha logo depois de terminar,
+       a não ser que o desfecho (desfecho / toast) chegue em seguida — aí a mesma janela vira "Operação Concluída" com o tempo total;
+     • desfecho(relatorio) fecha a operação com "✅ Operação Concluída" + resumo objetivo (ou "❌ Falha na Operação" + motivo);
+     • iniciarArquivo(arquivos) começa sozinha quando uma planilha / OFX / CSV / JSON é escolhida (ligarGlobal) e assenta pelos avisos da própria rotina. */
+  /** há gravação na nuvem em curso? (o painel liga ao contador do Sync; o FCX, às gravações do window.storage e ao salvamento automático) */
+  ocupado() { return false; },
+  /** espera as gravações terminarem (no máximo MAX_ESPERA_MS), com a etapa "Gravando na nuvem…" e o cronômetro correndo */
+  _esperar() {
+    const M = this, c = this.carregando('Gravando na nuvem…'), t0 = this.agora();
+    return new Promise(res => { const volta = () => { let oc = false; try { oc = M.ocupado(); } catch { oc = false; } if (!oc || M.agora() - t0 > M.MAX_ESPERA_MS) { c.fechar(); res(); } else M._setTimeout(volta, 80); }; volta(); });
+  },
+  _refs(h, d) { h._refs = Math.max(0, (h._refs || 0) + d); return h._refs; },
+  _atividade(h) { if (h) h._ult = this.agora(); },
+  /** abre a operação já na tela (ou uma nova) — retorna o handle */
+  iniciar(titulo, o = {}) { return this.abrir({ titulo, cancelavel: false, ...o }); },
+  carregando(msg) {
+    const M = this; let h = this.ativo();
+    if (h && h.final) { h.fechar(); h = null; }
+    if (h) { clearTimeout(h._soltar); h._soltar = null; if (msg && h.e.fase === 'rodando') h.atualizar({ etapa: msg }); }
+    else { h = this.abrir({ titulo: msg || 'Processando…', etapa: '', cancelavel: false }); h.e.carregando = true; }
+    this._refs(h, 1); this._atividade(h); let aberto = true;
+    return {
+      el: h._raiz, h,
+      etapa: t => { if (!h.final && !h.fechado) { h.atualizar({ etapa: t }); M._atividade(h); } },
+      fechar: () => { if (!aberto) return; aberto = false; if (M._refs(h, -1) === 0 && !h.final && !h.fechado) M._soltarDepois(h); },
+    };
+  },
+  /** terminou o último passo: espera um instante pelo desfecho (relatório da carga ou aviso); se nada chegar, fecha como o spinner antigo fechava */
+  _soltarDepois(h) { clearTimeout(h._soltar); h._soltar = this._setTimeout(() => { if (!h.final && !h.fechado && !(h._refs > 0) && h.e.carregando) h.fechar(); }, this.GRACE_MS); },
+  /** monta o resumo objetivo ("18.949 linhas lidas · 334 dias gravados · R$ 334.730.076,06") a partir do relatório normalizado da carga */
+  resumoDe(n, extra) {
+    const F = v => Number(v).toLocaleString('pt-BR'), brl = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), plural = (k, um, mais) => `${F(k)} ${k === 1 ? um : mais}`;
+    const partes = [];
+    if (n.lidas != null) partes.push(plural(n.lidas, 'linha lida', 'linhas lidas'));
+    if (n.processadas != null) partes.push(plural(n.processadas, 'registro gravado', 'registros gravados'));
+    if (n.ignoradas) partes.push(plural(n.ignoradas, 'ignorada', 'ignoradas'));
+    if (n.duplicadas) partes.push(plural(n.duplicadas, 'duplicada', 'duplicadas'));
+    if (n.invalidas) partes.push(plural(n.invalidas, 'inválida', 'inválidas'));
+    if (n.total != null || n.totalTxt) partes.push(n.totalTxt || brl(n.total));
+    const linhas = [extra || (partes.length ? partes.join(' · ') : (n.mensagem || 'Operação concluída.'))];
+    if (n.mensagem && (extra || partes.length)) linhas.push(n.mensagem);
+    (n.campos || []).slice(0, 6).forEach(c => linhas.push(`${c[0]}: ${c[1]}`));
+    const inc = n.inconsistencias || [], avisos = n.status === 'aviso' ? inc.slice(0, 3).map(x => [x.linha != null ? (typeof x.linha === 'number' ? 'Linha ' + x.linha : x.linha) : '', x.item, x.motivo].filter(Boolean).join(' · ')).filter(Boolean) : [];
+    if (avisos.length && inc.length + (n.maisInc || 0) > avisos.length) avisos.push(`… e mais ${F(inc.length + (n.maisInc || 0) - avisos.length)} ponto(s) de atenção`);
+    else if (n.status === 'aviso' && !avisos.length) avisos.push('A carga terminou com pontos de atenção.');
+    return { linhas, avisos };
+  },
+  /** desfecho de uma carga (n = relatório normalizado da CargaFeedback; o.resumo = linha objetivo pronta; o.detalhes = abre a crítica completa). Devolve uma Promise que resolve quando a pessoa fecha a janela. */
+  desfecho(n, o = {}, _jaEsperou = false) {
+    if (!_jaEsperou) { let oc = false; try { oc = this.ocupado(); } catch { oc = false; } if (oc) return this._esperar().then(() => this.desfecho(n, o, true)); } // passou do limite de espera: conclui assim mesmo // gravação ainda em curso: só conclui quando a nuvem confirmou
+    return new Promise(res => {
+      let h = this.ativo(); if (h && h.final) { h.fechar(); h = null; }
+      if (!h) { h = this.abrir({ titulo: n.origem || 'Operação', cancelavel: false }); }
+      clearTimeout(h._soltar); clearTimeout(h._assenta); h._soltar = h._assenta = null; h._refs = 0;
+      h.e.titulo = n.origem || h.e.titulo; h.e.cancelavel = false;
+      const antes = h._aoFechar; h._aoFechar = hh => { try { if (antes) antes(hh); } catch { /* ignorar */ } res(true); };
+      if (typeof o.detalhes === 'function' && ((n.inconsistencias || []).length || (n.campos || []).length)) h.e.detalhes = o.detalhes;
+      if (n.status === 'erro') {
+        const motivo = n.erro || n.mensagem || ((n.processadas === 0) ? 'Nenhum registro foi processado: confira se o arquivo é o correto e se tem as colunas esperadas.' : 'A operação não foi concluída.');
+        h.falhar(new Error(motivo));
+      } else { const r = this.resumoDe(n, o.resumo); h.concluir({ linhas: r.linhas, avisos: r.avisos }, r.avisos.length ? 'aviso' : 'ok'); }
+    });
+  },
+  /** uma planilha / OFX / CSV / JSON foi escolhida: a janela já abre (a rotina original segue por baixo); assenta pelo desfecho, pelos avisos ou ao abrir uma conferência */
+  iniciarArquivo(arquivos) {
+    const ja = this.ativo(); if (ja && !ja.final) return ja; if (ja) ja.fechar();
+    const nome = arquivos.length > 1 ? `${arquivos.length} arquivos` : (arquivos[0] && arquivos[0].name) || 'o arquivo';
+    const h = this.abrir({ titulo: `Importando ${nome}…`, etapa: 'Lendo e validando o arquivo…', cancelavel: false }); h.auto = true; this._atividade(h); this._vigiar(h); return h;
+  },
+  /** a janela automática nunca prende a tela: se nada acontece por OCIOSO_MS, ela se fecha sozinha (e a rotina segue) */
+  _vigiar(h) { h._vig = this._setInterval(() => { if (h.final || h.fechado) { this._clearInterval(h._vig); return; } if (!(h._refs > 0) && this.agora() - (h._ult || h.e.ini) > this.OCIOSO_MS) { this._clearInterval(h._vig); h.fechar(); } }, 2000); },
+  /** o aviso (toast) de uma rotina que não chama o desfecho: a janela automática assenta ASSENTA_MS depois do último aviso, se não houver gravação em curso */
+  avisou(msg) {
+    const h = this.ativo(); if (!h || h.final || h.fechado) return;
+    try { h.mensagem(msg); } catch { /* ignorar */ }
+    this._atividade(h);
+    if (!(h.auto || h.e.carregando) || h._pausada) return;
+    clearTimeout(h._assenta); h._assenta = this._setTimeout(() => this._assentar(h), this.ASSENTA_MS);
+  },
+  _assentar(h) {
+    if (h.final || h.fechado) return;
+    let oc = false; try { oc = this.ocupado(); } catch { oc = false; }
+    if (h._refs > 0 || h.oculto || oc) { h._assenta = this._setTimeout(() => this._assentar(h), this.ASSENTA_MS); return; } // ainda gravando / conferência aberta: espera
+    const falha = h.mensagens.filter(m => this.RE_FALHA.test(m)), outras = h.mensagens.filter(m => !falha.includes(m));
+    if (falha.length && !outras.length) { h.falhar(new Error(falha.join(' '))); return; }
+    h.concluir({ linhas: (outras.length ? outras : ['Operação concluída.']).slice(-6), avisos: falha }, falha.length ? 'aviso' : 'ok');
+  },
+  /** ouve a escolha de arquivos de importação (xlsx, xls, xlsm, csv, ofx, json, txt) em qualquer tela */
+  ehImportacao(el) {
+    try { if (!el || el.tagName !== 'INPUT' || el.type !== 'file' || !el.files || !el.files.length) return false; if (el.hasAttribute && el.hasAttribute('data-sem-carga')) return false; return [...el.files].every(f => /\.(xlsx|xlsm|xls|csv|ofx|json|txt)$/i.test(f.name || '')); } catch { return false; }
+  },
+  ligarGlobal(doc) {
+    doc = doc || (typeof document !== 'undefined' ? document : null); if (!doc || doc.__pcm157) return false; doc.__pcm157 = true;
+    doc.addEventListener('change', ev => { try { if (this.ehImportacao(ev.target)) this.iniciarArquivo([...ev.target.files]); } catch { /* ignorar */ } }, true);
+    return true;
+  },
   /** frases do toast que indicam falha (a rotina original avisa por toast e não lança erro) */
   RE_FALHA: /n[ãa]o foi poss[ií]vel|n[ãa]o consegui|falha|n[ãa]o tem a permiss|n[ãa]o tem permiss|sem permiss|n[ãa]o existe mais|nada a gravar|n[ãa]o reconhecido|n[ãa]o lido/i,
   RE_AVISO: /aten[çc][ãa]o|aguarde|recusad|divergen|n[ãa]o encontr|ignorad|mantid/i,
@@ -32770,25 +32915,67 @@ const ModalProgressoCarga = {
   envolver(obj, nome, o = {}) {
     const M = this, orig = obj[nome]; if (typeof orig !== 'function' || orig._mpc19) return false;
     const f = function () {
-      if (!(typeof g19 === 'function' && g19())) return orig.apply(this, arguments);
+      if (false) return orig.apply(this, arguments); // v15.7: sempre ligado (não depende mais da flag gestao_v1419)
       const args = arguments, self = this, ti = typeof o.titulo === 'function' ? o.titulo.apply(self, args) : o.titulo;
       return M.executar(ti || 'Processando…', h => { if (o.etapa) h.atualizar({ etapa: typeof o.etapa === 'function' ? o.etapa.apply(self, args) : o.etapa }); return orig.apply(self, args); }, { cancelavel: o.cancelavel, unidade: o.unidade, resumo: o.resumo });
     };
     f._mpc19 = true; f._orig = orig; obj[nome] = f; return true;
   },
 };
-if (typeof window !== 'undefined') window.ModalProgressoCarga = ModalProgressoCarga;
+const ModalProgressoCarga = PainelCargaModal; // v15.7: nome antigo (v14.19.2) segue valendo — é o mesmo componente
+if (typeof window !== 'undefined') window.PainelCargaModal = window.ModalProgressoCarga = PainelCargaModal;
 /** com uma operação em andamento, qualquer janela de diálogo (confirmar, escolher conta, cadastrar…) passa à frente do modal de progresso, que volta quando ela fecha */
 if (typeof UI !== 'undefined' && typeof UI.modal === 'function' && !UI.modal._mpc19) {
   const M0 = UI.modal, f = function (o) {
-    const h = typeof g19 === 'function' && g19() ? ModalProgressoCarga.ativo() : null;
+    const h = PainelCargaModal.ativo(); // v15.7: sempre ligado
     if (!h || h.final || h.fechado || !o) return M0.apply(this, arguments);
     h.ocultar(); const fim = o.aoFechar;
-    try { return M0.call(this, { ...o, aoFechar: function () { try { h.mostrar(); } catch { /* ignorar */ } return fim ? fim.apply(this, arguments) : undefined; } }); } catch (e) { h.mostrar(); throw e; }
+    /* v15.7 · janela AUTOMÁTICA (arquivo escolhido): a conferência abriu = a leitura terminou. Se a pessoa fechar o diálogo sem que nada tenha acontecido (desistiu), a janela não volta a prender a tela. */
+    const volta = () => { if (h.auto && !h.final && (h._dlg || 0) <= 1 && h._ult === h._ultAoOcultar && !(h._refs > 0)) { h._dlg = 0; h.fechar(); } else h.mostrar(); };
+    try { return M0.call(this, { ...o, aoFechar: function () { try { volta(); } catch { /* ignorar */ } return fim ? fim.apply(this, arguments) : undefined; } }); } catch (e) { h.mostrar(); throw e; }
   };
   f._mpc19 = true; UI.modal = f;
 }
 /* ---- fim do ModalProgressoCarga v14.19.2 · Item 6 ---- */
+
+/* =====================================================================
+   v15.7 · LIGAÇÕES DO PainelCargaModal (componente único de carga/importação/recálculo — ver o bloco acima)
+     • UI.carregando (spinner de gravação) passa a ser uma ETAPA do PainelCargaModal (com cronômetro);
+     • UI.toast alimenta o resumo/assentamento da operação em andamento;
+     • CargaFeedback.mostrar / falha (relatório de cada importação) viram o desfecho "✅ Operação Concluída" / "❌ Falha na Operação" (a crítica completa segue no botão "Ver detalhes da carga");
+     • uma planilha / OFX / CSV / JSON escolhida em qualquer tela já abre a janela (ligarGlobal).
+   ===================================================================== */
+(function ligarPainelCarga157() {
+  const M = PainelCargaModal;
+  if (typeof UI !== 'undefined') {
+    if (typeof UI.carregando === 'function' && !UI.carregando._pcm157) { const o = UI.carregando, f = function (msg) { return M.carregando(msg); }; f._pcm157 = true; f._orig = o; UI.carregando = f; }
+    if (typeof UI.toast === 'function' && !UI.toast._pcm157) { const o = UI.toast, f = function (msg) { try { M.avisou(msg); } catch { /* ignorar */ } return o.apply(this, arguments); }; f._pcm157 = true; f._orig = o; UI.toast = f; }
+  }
+  if (typeof CargaFeedback !== 'undefined' && !CargaFeedback._pcm157) {
+    const CF = CargaFeedback; CF._pcm157 = true; CF._mostrar0 = CF.mostrar;
+    /** a crítica completa (a do v13.99), sem depender da flag: é o "Ver detalhes da carga" do desfecho */
+    CF.mostrarCritica = function (r) {
+      let n; try { n = r && r.titulos && r.em instanceof Date ? r : this.normalizar(r); } catch (e) { console.warn('[carga v15.7]', e); return Promise.resolve(false); }
+      return new Promise(res => {
+        UI.modal({ titulo: 'Crítica da carga · ' + n.origem, corpo: this.html(n), largo: true,
+          acoes: [{ rotulo: 'Copiar Relatório de Carga', classe: 'sec', acao: async () => { await this.copiar(n); return false; } }, { rotulo: 'Fechar', classe: n.status === 'erro' ? 'danger' : '' }],
+          aoAbrir: m => { m.classList.add('cf-modal'); const b = m.querySelector('footer .btn:last-child'); if (b) b.focus(); }, aoFechar: () => res(true) });
+      });
+    };
+    /** relatório de LEITURA com a conferência ainda por vir ("Nada foi gravado ainda: confirme na próxima tela"): continua sendo a crítica da carga (v13.99), não o fim da operação */
+    CF.RE_PENDENTE = /nada foi (gravado|restaurado|lan[çc]ado|importado)[^.]*ainda|confirme (a importa|na pr[óo]xima|na janela)|aberta por baixo/i;
+    CF.pendente157 = function (n, r) { return !!(r && r.pendente157) || (n.status !== 'erro' && this.RE_PENDENTE.test(n.mensagem || '')); };
+    CF.mostrar = function (r) {
+      let n; try { n = this.normalizar(r); } catch (e) { console.warn('[carga v15.7]', e); return Promise.resolve(false); }
+      if (this.pendente157(n, r)) { if (!this.ativo()) return Promise.resolve(false); this.ultimo = n; this.historico.push(n); if (this.historico.length > 20) this.historico.shift(); return this.mostrarCritica(n); }
+      this.ultimo = n; this.historico.push(n); if (this.historico.length > 20) this.historico.shift();
+      return M.desfecho(n, { resumo: r && (r.resumoModal || r.resumo157), detalhes: () => this.mostrarCritica(n) });
+    };
+  }
+  M.ocupado = () => { try { return typeof Sync !== 'undefined' && Sync.n > 0; } catch { return false; } }; // gravação na nuvem em curso
+  M.ligarGlobal();
+})();
+/* ---- fim das ligações do PainelCargaModal v15.7 ---- */
 
 /* =====================================================================
    v14.19.2 · ITEM 1 · CONTRATO "SEM MOVIMENTO NO MÊS" (Auditoria de Adquirentes, Bloco 3) — recurso gestao_v1419. Desligado, o contrato sem arquivo continua "sem arquivo na competência".
@@ -33523,7 +33710,7 @@ if (typeof TabelaPro !== 'undefined') {
    o tempo gasto respondendo não conta no cronômetro. Se a pessoa desiste na confirmação, o modal fecha sem resumo.
    ===================================================================== */
 (function ligarCargas19() {
-  const M = ModalProgressoCarga, on = () => typeof g19 === 'function' && g19(), nomeArq = f => (f && f.name) || 'o arquivo';
+  const M = ModalProgressoCarga, on = () => true /* v15.7: sempre ligado */, nomeArq = f => (f && f.name) || 'o arquivo';
   /** a rotina avisou algo por toast? (sem toast = nada aconteceu: a pessoa desistiu na confirmação) */
   const semAviso = (r, h) => (h.mensagens.length ? undefined : false);
 
@@ -36187,7 +36374,7 @@ App.iniciarPainel = function () {
   BackupDiario.iniciar(); // v13.64: trava do backup diário obrigatório
   BackupNuvem.primeiroAcesso(); // v13.95: ponto de restauração do primeiro acesso do dia, em segundo plano (qualquer perfil)
   SnapshotRecebivel.iniciar(); // v14.00: publica o Resumo do Recebível para o relatório matinal executivo (Master ou quem vê o FCX; só com o recurso ativo)
-  Recursos.garantirHomolog(); // v13.65: correções novas ficam ativas na Homologação até a liberação
+  Promise.resolve(Recursos.garantirHomolog()).then(() => Recursos.sincronizarCodigo()); // v13.65: correções novas ficam ativas na Homologação até a liberação · v15.7: depois, o registro de versão do ambiente acompanha o código (um de cada vez: os dois gravam config/recursos)
 };
 
 /* ------------------- v13.64 · Backup diário obrigatório (trava de segurança) ------------------- */
@@ -36304,6 +36491,11 @@ window.Recursos = Recursos; /* v13.77: o FCX (iframe) consulta os recursos liber
 /* v13.78 · ponte de leitura para o Recebível Diário do FCX (iframe): cartão do Resumo do Fechamento (Auditoria de
    Adquirentes) e prestação da Conciliação dos recebimentos (Retaguarda) do dia — só leitura, pelo banco do ambiente. */
 window.PainelFCX = {
+  /** v15.7 · % Crescimento Faturamento Bruto (global, em pontos percentuais) do Ponto de Equilíbrio para o ano projetado (2027): a base da meta comercial sugerida pelo FCX para cada mês de 2027.
+      Só quem abre o PE (pe.ver) tem o documento carregado; sem ele (ou sem % informado) devolve 0. */
+  crescimento157() {
+    try { if (!Auth.can('pe.ver')) return 0; const v = Number(PontoEquilibrio.cresc156('')); return Number.isFinite(v) ? v : 0; } catch { return 0; }
+  },
   /** v15.4 · Contratos de Locação ativos (normalizados) para o Gerador de Orçamento de Caixa 2027 do FCX: valor_atual, índice, data-base do próximo reajuste, vigência e a loja. Só quem abre os Contratos (lojas.contratos.ver) e com a tabela carregada; senão { ok:false, erro } e o gerador usa o último aluguel pago. */
   contratosLocacao154() {
     try {
@@ -36588,6 +36780,1017 @@ Object.assign(DFC_RESUMO, {
     const r = origResumo.apply(this, arguments); if (tr) this._rd1541 = { k, r }; return r;
   };
 })();
+/* =====================================================================
+   v15.8 · HOTFIX CRÍTICO — PERSISTÊNCIA DA AUDITORIA DE ADQUIRENTES › REGRAS DE TAXA CONTRATUAIS
+   (contratos, vigências de antecipação, regras de MDR por bandeira e Aluguel de POS)
+
+   O defeito: a tela "parecia" gravar e nada ficava no PostgreSQL —
+     1) contrato LEGADO (Empresa / CNPJ solta, ex.: "safrapay", ou empresa cadastrada sem CNPJ): no "Editar" o campo Empresa / CNPJ aparecia VAZIO e TRAVADO; ao salvar, a validação
+        recusava com um aviso (toast) de poucos segundos e a janela ficava aberta — a vigência "entrava" na tabela do modal, mas nada era gravado e não havia como corrigir;
+     2) o único retorno de erro era um toast que some sozinho (quem desviava o olhar não via que a gravação foi recusada);
+     3) Aluguel de POS e Empresas (config/pos_aluguel, config/empresas) são gravados com a permissão "Regras de taxa", mas o servidor só aceitava o Master (a tela oferecia o botão e o
+        servidor recusava);
+     4) o contrato era gravado em DUAS gravações (contrato e, depois, vigências): se a segunda falhasse, a primeira já tinha ficado.
+
+   Agora (sem recurso novo: vale para todos, como correção):
+     • GRAVAÇÃO CONFIRMADA — cada gravação roda dentro do PainelCargaModal (cronômetro; "✅ Operação Concluída" + OK, ou "❌ Falha na Operação" com o MOTIVO EXATO devolvido pelo servidor),
+       é aguardada (await), e SÓ conta como feita depois que o painel LÊ O REGISTRO DE VOLTA do banco (GET direto, sem esperar a assinatura) e confere campo a campo. Se o banco não
+       confirmar, a janela de edição NÃO fecha e o erro fica fixo dentro dela (caixa vermelha, não é toast);
+     • CONTRATO em UMA gravação só (contrato + vigências), com a Empresa / CNPJ escolhida da lista das empresas cadastradas (Razão Social / CNPJ) — nunca um nome solto. Contrato legado
+       tem o campo liberado: escolhe-se a empresa oficial (com sugestão automática pelo CNPJ dos lotes ou pelo nome) e o contrato é MIGRADO (novo identificador), junto com os lotes cujo
+       CNPJ confere e as regras de taxa da empresa antiga; o vínculo antigo é encerrado (ativo:false) só depois de tudo confirmado, e a migração pode ser retomada se for interrompida;
+     • Regra de MDR, remoção de regra, "100% antecipado", Aluguel de POS (criar/editar/remover) e remoção de contrato: o mesmo padrão (await + leitura de volta + janela de resultado);
+     • servidor: contrato só grava com Empresa / CNPJ cadastrada e com CNPJ válido (422 com o motivo); remover contrato nunca depende da conta; Aluguel de POS e Empresas gravam com a
+       permissão "Regras de taxa" (como a tela já oferecia).
+   ===================================================================== */
+const Adq158 = {
+  VERSAO: 'v15.8',
+  esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+  canon(x) { if (Array.isArray(x)) return x.map(v => this.canon(v)); if (x && typeof x === 'object') return Object.keys(x).sort().reduce((o, k) => { if (x[k] !== undefined) o[k] = this.canon(x[k]); return o; }, {}); return x; },
+  igual(a, b) { return JSON.stringify(this.canon(a ?? null)) === JSON.stringify(this.canon(b ?? null)); },
+  /** nomes dos campos de `esperado` que o documento lido do banco não tem iguais ('' = confere) */
+  difere(real, esperado) { return Object.keys(esperado).filter(k => !this.igual(real ? real[k] : undefined, esperado[k])).join(', '); },
+  mensagem(e) { return String((e && e.message) || e || 'Falha inesperada.'); },
+  onde() { return typeof Cloud !== 'undefined' && Cloud.nuvem ? 'no banco de dados (PostgreSQL)' : 'neste navegador'; },
+
+  /* ---------- empresas oficiais (Razão Social / CNPJ) ---------- */
+  cnpjOk(e) { return !!e && CNPJ.valido(e.cnpj); },
+  empresasOficiais() { return ConcMP.empresas().filter(e => e && e.id && this.cnpjOk(e)); },
+  empresaOficial(id) { const e = id ? ConcMP.empresa(id) : null; return this.cnpjOk(e) ? e : null; },
+  /** contrato cuja Empresa / CNPJ não é uma empresa cadastrada com CNPJ válido (nome solto, empresa apagada, empresa sem CNPJ) */
+  legado(c) { return !!c && !this.empresaOficial(c.empresaId); },
+  lotesDoContrato(idC) { return Repo.todos(ADQ14.COL_L).filter(l => Adq14.idContrato(l.adquirente, l.empresaId) === idC); },
+  /** empresa oficial provável para um contrato legado: CNPJ único nos lotes já importados; senão o nome (só se houver UMA candidata). Nunca grava sozinha. */
+  sugerirEmpresa(c) {
+    if (!c) return null;
+    const cnpjs = [...new Set(this.lotesDoContrato(c.id).map(l => ConcMP.dig(l.cnpj)).filter(x => x.length === 14))];
+    if (cnpjs.length === 1) { const e = ConcMP.empresaPorCnpj(cnpjs[0]); if (this.cnpjOk(e)) return { empresa: e, motivo: 'pelo CNPJ dos lotes já importados' }; }
+    const n = s => ConcMP.norm(s).replace(/%/g, ''), k = n(c.empresaId);
+    if (k.length >= 4) {
+      const m = this.empresasOficiais().filter(e => [e.id, e.nome, e.razao].some(x => { const y = n(x); return y.length >= 4 && (y === k || y.includes(k) || k.includes(y)); }));
+      if (m.length === 1) return { empresa: m[0], motivo: 'pelo nome' };
+    }
+    return null;
+  },
+
+  /* ---------- leitura de volta do banco ---------- */
+  async lerDoBanco(col, id) {
+    const a = typeof Cloud !== 'undefined' ? Cloud.adapter : null;
+    if (!a || typeof a.get !== 'function') { const d = Repo.get(col, id); return d ? clone(d) : null; }
+    return a.get(col + '/' + id); // GET direto no banco (a fila de gravações já foi esvaziada pelo adaptador)
+  },
+  /** Lê o registro de volta do banco e confere com `esperado` (campo a campo). Lança com o motivo se faltar ou divergir; confere, devolve o documento lido e atualiza a tela com ele. */
+  async confirmar(col, id, esperado, rotulo = '') {
+    const doc = await this.lerDoBanco(col, id), nome = rotulo || `${col}/${id}`;
+    if (!doc) throw new Error(`O banco não devolveu o registro "${nome}" logo depois de gravar — a gravação NÃO foi confirmada. Nada foi dado como salvo.`);
+    const dif = typeof esperado === 'function' ? esperado(doc) : this.difere(doc, esperado);
+    if (dif) throw new Error(`O banco não confirmou a gravação de "${nome}" (campo(s) diferente(s) do que foi enviado: ${dif}). Nada foi dado como salvo.`);
+    if (Repo.cols[col]) { Repo.cols[col].set(id, Repo.norm(col, { ...doc, id })); Repo._bump(col); }
+    return doc;
+  },
+
+  /* ---------- janela de resultado + erro fixo ---------- */
+  erroNoModal(m, msg) {
+    try {
+      const corpo = m && m.querySelector && m.querySelector('.body'); if (!corpo) return;
+      let el = m.querySelector('#a158-erro');
+      if (!el) { el = document.createElement('div'); el.id = 'a158-erro'; el.className = 'note bad a158-erro'; el.setAttribute('role', 'alert'); el.style.margin = '0 0 12px'; corpo.insertBefore(el, corpo.firstChild); }
+      el.textContent = msg;
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    } catch { /* sem DOM (testes de unidade) */ }
+  },
+  limparErro(m) { try { const el = m && m.querySelector && m.querySelector('#a158-erro'); if (el) el.remove(); } catch { /* ignorar */ } },
+  /** recusa de validação: erro FIXO na janela (além do aviso rápido) e a janela segue aberta */
+  recusa(m, msg) { this.erroNoModal(m, msg); try { UI.toast(msg); } catch { /* ignorar */ } return false; },
+  /**
+   * Roda a gravação `fn(h)` no PainelCargaModal. Sucesso → "✅ Operação Concluída" com as linhas de `resumo(r)`; falha → "❌ Falha na Operação" com o motivo exato.
+   * `m` (opcional) é a janela de edição: na falha ela fica aberta com o erro fixo. Devolve { ok, r, erro }.
+   */
+  async executar(m, titulo, fn, resumo) {
+    this.limparErro(m);
+    try {
+      const r = await PainelCargaModal.executar(titulo, async h => { h.atualizar({ etapa: 'Gravando e conferindo no banco…', cancelavel: false }); return fn(h); },
+        { cancelavel: false, unidade: 'registros', resumo: r => typeof resumo === 'function' ? resumo(r) : (resumo || { linhas: ['Gravado e conferido no banco.'] }) });
+      return { ok: true, r };
+    } catch (e) { const erro = this.mensagem(e); this.erroNoModal(m, erro); return { ok: false, erro }; }
+  },
+  etapa(h, t) { try { if (h) h.atualizar({ etapa: t }); } catch { /* ignorar */ } },
+  limparCaches() { Adq14._rev++; Adq15._memo = null; Adq18._sg = null; if (Adq18.vig) Adq18.vig._ix = null; AdqTaxas.limparCache(); },
+
+  /* ---------- contrato (uma gravação, leitura de volta, migração do legado) ---------- */
+  /** vigências no formato gravado (mesmo da Adq18.vig.gravar) */
+  vigGravar(itens) { return Adq18.vig.ordenar(itens.map(x => Adq18.vig.normalizar(x))).map(v => ({ id: v.id, ini: v.ini, fim: v.fim, taxa: v.taxa, unidade: v.unidade, metodo: v.metodo, obs: v.obs, ...(v.migrada ? { migrada: true } : {}) })); },
+  /** o contrato está pronto para importar arquivos na Conciliação de Cartões? ('' = sim; senão o motivo) */
+  prontoParaImportar(idC) {
+    const c = Adq14.contrato(idC); if (!c) return 'o contrato não aparece na lista de contratos ativos';
+    if (!this.empresaOficial(c.empresaId)) return 'a Empresa / CNPJ do contrato não é uma empresa cadastrada com CNPJ válido';
+    if (!Adq14.conta(c.contaId)) return 'a conta bancária do contrato não está cadastrada';
+    return '';
+  },
+  async salvarContrato({ idAntigo = '', antigo = null, v, est = null, h = null }) {
+    const err = Adq14.validarContrato(v); if (err) throw new Error(err);
+    if (est && est.tocou) { const ev = Adq18.vig.validarLista(est.itens); if (!ev.ok) throw new Error(ev.erro); }
+    const A = Adq14.chave(v.adquirente), idNovo = Adq14.idContrato(A, v.empresaId), migrar = !!idAntigo && idAntigo !== idNovo;
+    const emp = ConcMP.empresa(v.empresaId), nomeEmp = ConcMP.nomeEmpresa(v.empresaId), cnpjFmt = CNPJ.formatar(emp.cnpj), linhas = [], avisos = [];
+    const semId = d => { if (!d) return null; const { id: _i, ...r } = d; return r; };
+    let ant = semId(antigo), atual = null;
+    /* a base da gravação é o documento ATUAL do banco (não o cache da tela): uma alteração feita por outra pessoa no meio tempo não é desfeita (o servidor grava o documento inteiro, último a gravar vence) */
+    this.etapa(h, 'Lendo o contrato atual do banco…');
+    if (migrar) {
+      const velho = semId(await this.lerDoBanco(ADQ14.COL_C, idAntigo)); if (velho) ant = velho;
+      const ex = await this.lerDoBanco(ADQ14.COL_C, idNovo);
+      if (ex && ex.ativo !== false && ex.migradoDe !== idAntigo) throw new Error(`Já existe um contrato de ${A} para ${nomeEmp}. Edite esse contrato (ou remova-o) em vez de migrar o contrato antigo "${antigo.empresaId}".`);
+    } else atual = semId(await this.lerDoBanco(ADQ14.COL_C, idNovo));
+    const base = migrar ? ant : (atual || ant || {});
+    const vig = est && est.tocou ? this.vigGravar(est.itens) : (Array.isArray(base.vigAnt) ? base.vigAnt : undefined);
+    const doc = { ...base, adquirente: A, empresaId: v.empresaId, contaId: v.contaId, observacao: String(v.observacao || '').trim(), ativo: true, ...(vig !== undefined ? { vigAnt: vig } : {}), ...(migrar ? { migradoDe: idAntigo } : {}) };
+    delete doc.migradoPara;
+    const detVig = est && est.tocou ? ` · Vigências de antecipação (${vig.length}): ${vig.length ? vig.map(x => `${Adq18.vig.br(x.ini)} → ${x.fim ? Adq18.vig.br(x.fim) : 'em aberto'} · ${Adq18.vig.rotTaxa(x)}${x.obs ? ' · ' + x.obs : ''}`).join(' | ') : 'removidas (o contrato volta a usar a taxa da regra)'}` : '';
+    this.etapa(h, 'Gravando o contrato…');
+    await Repo.salvar(ADQ14.COL_C, idNovo, doc, { modulo: 'conciliacao', rotulo: `Contrato · ${A} · ${nomeEmp}`, detalhe: `Conta de crédito: ${Adq14.rotuloConta(v.contaId)}${migrar ? ` · migrado do vínculo antigo "${antigo.empresaId}" para ${nomeEmp} (${cnpjFmt})` : ''}${detVig}` });
+    this.etapa(h, 'Lendo o contrato de volta do banco para conferir…');
+    const esperado = { adquirente: A, empresaId: v.empresaId, contaId: v.contaId, observacao: doc.observacao, ativo: true }; if (vig !== undefined) esperado.vigAnt = vig;
+    await this.confirmar(ADQ14.COL_C, idNovo, esperado, `Contrato · ${A} · ${nomeEmp}`);
+    linhas.push(`Contrato ${A} · ${nomeEmp} (${cnpjFmt}) gravado e conferido ${this.onde()}.`, `Conta de crédito (OFX): ${Adq14.rotuloConta(v.contaId)}.`);
+    if (vig !== undefined) linhas.push(vig.length ? `${vig.length} vigência(s) de antecipação gravada(s) no contrato.` : 'Sem vigências de antecipação no contrato (vale a taxa da regra).');
+    if (migrar) {
+      const cnpj14 = ConcMP.dig(emp.cnpj); let movidos = 0, deixados = 0, regrasMov = 0;
+      this.etapa(h, 'Migrando os lotes importados do vínculo antigo…');
+      for (const l of this.lotesDoContrato(idAntigo)) {
+        if (ConcMP.dig(l.cnpj) !== cnpj14) { deixados++; continue; }
+        const { id: lid, ...ld } = l;
+        await Repo.salvar(ADQ14.COL_L, lid, { ...ld, empresaId: v.empresaId }, { modulo: 'conciliacao', rotulo: `Lote · ${lid}`, detalhe: `Empresa do lote: "${antigo.empresaId}" → ${nomeEmp} (migração do contrato legado)` });
+        await this.confirmar(ADQ14.COL_L, lid, { empresaId: v.empresaId }, `Lote ${lid}`); movidos++;
+      }
+      if (movidos) linhas.push(`${movidos} lote(s) importado(s) passaram para ${nomeEmp}.`);
+      if (deixados) avisos.push(`${deixados} lote(s) do vínculo antigo têm CNPJ diferente do de ${nomeEmp} e foram mantidos como estavam.`);
+      this.etapa(h, 'Migrando as regras de taxa do vínculo antigo…');
+      for (const r of Repo.todos(AdqTaxas.COL).filter(x => x.ativo !== false && x.empresaId === antigo.empresaId && AdqTaxas.chave(x.adquirente) === A)) {
+        const n = AdqTaxas.norm(r), rid = AdqTaxas.idRegra(n.adquirente, n.bandeira, v.empresaId), rot = AdqTaxas.rotulo(n.adquirente, n.bandeira, antigo.empresaId);
+        const ex = await this.lerDoBanco(AdqTaxas.COL, rid);
+        if (ex && ex.ativo !== false) { avisos.push(`Regra ${rot}: ${nomeEmp} já tem regra própria — a regra do vínculo antigo foi mantida.`); continue; }
+        const { id: oid, ...od } = r;
+        await AdqTaxas.salvar(null, { ...od, adquirente: n.adquirente, bandeira: n.bandeira, empresaId: v.empresaId });
+        await this.confirmar(AdqTaxas.COL, rid, d => (d.empresaId === v.empresaId && d.ativo !== false) ? '' : 'empresa/ativo', `Regra ${rot}`);
+        await AdqTaxas.remover(oid);
+        await this.confirmar(AdqTaxas.COL, oid, { ativo: false }, `Regra antiga ${rot}`); regrasMov++;
+      }
+      if (regrasMov) linhas.push(`${regrasMov} regra(s) de taxa passaram para ${nomeEmp}.`);
+      this.etapa(h, 'Encerrando o vínculo antigo…');
+      const velho = Repo.get(ADQ14.COL_C, idAntigo);
+      if (velho) {
+        const { id: _v, ...vd } = velho;
+        await Repo.salvar(ADQ14.COL_C, idAntigo, { ...vd, ativo: false, migradoPara: idNovo }, { modulo: 'conciliacao', rotulo: `Contrato · ${A} · ${antigo.empresaId}`, detalhe: `Vínculo antigo encerrado: migrado para ${nomeEmp} (${cnpjFmt})` });
+        await this.confirmar(ADQ14.COL_C, idAntigo, { ativo: false, migradoPara: idNovo }, `Contrato antigo · ${A} · ${antigo.empresaId}`);
+      }
+      linhas.push(`Vínculo antigo "${antigo.empresaId}" encerrado (migrado para ${nomeEmp}).`);
+    }
+    this.limparCaches();
+    const pend = this.prontoParaImportar(idNovo); if (pend) throw new Error(`O contrato foi gravado, mas não está pronto para importação: ${pend}.`);
+    linhas.push('Pronto para importar o arquivo da adquirente na Conciliação de Cartões (por Contrato / CNPJ).');
+    return { id: idNovo, titulo: 'Contrato salvo', linhas, avisos };
+  },
+  /** remover contrato: soft delete (ativo:false) conferido no banco */
+  async removerContrato(id, h = null) {
+    const c = Adq14.contrato(id); if (!c) throw new Error('O contrato não existe mais na lista.');
+    this.etapa(h, 'Removendo o contrato…');
+    await Adq14.removerContrato(id);
+    this.etapa(h, 'Lendo o contrato de volta do banco para conferir…');
+    await this.confirmar(ADQ14.COL_C, id, { ativo: false }, `Contrato · ${Adq14.rotuloContrato(c)}`);
+    this.limparCaches();
+    if (Adq14.contrato(id)) throw new Error('O banco marcou o contrato como removido, mas ele ainda aparece na lista de contratos ativos.');
+    return { titulo: 'Contrato removido', linhas: [`Contrato ${Adq14.rotuloContrato(c)} removido e conferido ${this.onde()}.`, 'Os lotes já importados continuam guardados.'], avisos: [] };
+  },
+
+  /* ---------- regra de taxa (MDR por bandeira) ---------- */
+  /** `d` = o mesmo objeto que o modal passava a AdqTaxas.salvar. Grava, lê de volta e confere. */
+  async salvarRegra(id, d, h = null) {
+    const adquirente = AdqTaxas.chave(d.adquirente), bandeira = d.bandeira && d.bandeira !== '*' ? AdqTaxas.chave(d.bandeira) : adquirente === ADQ_CREDSYSTEM ? ADQ_ESPOSENDE_CARD : '*', empresaId = d.empresaId || '';
+    this.etapa(h, 'Gravando a regra de taxa…');
+    const rid = await AdqTaxas.salvar(id, d);
+    this.etapa(h, 'Lendo a regra de volta do banco para conferir…');
+    const esperado = { adquirente, bandeira, empresaId, ativo: true }; ['antecipado', 'prazoRepasse', 'aliases', 'antecipacao', 'mdr'].forEach(k => { if (d[k] !== undefined) esperado[k] = JSON.parse(JSON.stringify(d[k])); });
+    await this.confirmar(AdqTaxas.COL, rid, esperado, `Regra · ${AdqTaxas.rotulo(adquirente, bandeira, empresaId)}`);
+    return { id: rid, titulo: 'Regra de taxa salva', linhas: [`Regra ${AdqTaxas.rotulo(adquirente, bandeira, empresaId)} gravada e conferida ${this.onde()}.`, `${(d.mdr || []).length} faixa(s) de MDR · antecipação ${d.antecipacao && d.antecipacao.taxa != null && d.antecipacao.taxa !== '' ? d.antecipacao.taxa + '% ' + (d.antecipacao.unidade === 'aa' ? 'a.a.' : 'a.m.') : 'sem taxa informada'}.`], avisos: [] };
+  },
+  async removerRegra(id, h = null) {
+    const r = AdqTaxas.norm(Repo.get(AdqTaxas.COL, id)); if (!r) throw new Error('A regra não existe mais.');
+    this.etapa(h, 'Removendo a regra…');
+    await AdqTaxas.remover(id);
+    await this.confirmar(AdqTaxas.COL, id, { ativo: false }, `Regra · ${AdqTaxas.rotulo(r.adquirente, r.bandeira, r.empresaId)}`);
+    return { titulo: 'Regra removida', linhas: [`Regra ${AdqTaxas.rotulo(r.adquirente, r.bandeira, r.empresaId)} removida e conferida ${this.onde()}.`], avisos: [] };
+  },
+  /** "100% antecipado" (caixa de seleção da tabela): grava e confere; falhando, a caixa volta ao valor gravado */
+  async alternarAntecipado(id, marcado, h = null) {
+    const { id: _i, ...x } = Repo.get(AdqTaxas.COL, id);
+    this.etapa(h, 'Gravando a regra…');
+    await AdqTaxas.salvar(id, { ...AdqTaxas.norm({ ...x, id: _i }), id: undefined, adq: undefined, antecipado: marcado });
+    await this.confirmar(AdqTaxas.COL, id, { antecipado: marcado }, `Regra · ${AdqTaxas.rotulo(x.adquirente, x.bandeira, x.empresaId)}`);
+    return { titulo: marcado ? '100% antecipado' : 'Só MDR', linhas: [marcado ? '100% antecipado: antecipação calculada pelos dias — gravado e conferido no banco.' : 'Só MDR: repasse no vencimento original — gravado e conferido no banco.'], avisos: [] };
+  },
+
+  /* ---------- Aluguel de POS ---------- */
+  async salvarPos(lista, rotulo, detalhe, h = null) {
+    this.etapa(h, 'Gravando o Aluguel de POS…');
+    await Repo.salvar('config', 'pos_aluguel', { lista }, { modulo: 'conciliacao', rotulo, ...(detalhe ? { detalhe } : {}) });
+    this.etapa(h, 'Lendo o Aluguel de POS de volta do banco para conferir…');
+    await this.confirmar('config', 'pos_aluguel', { lista }, 'Aluguel de POS');
+    return { titulo: 'Aluguel de POS salvo', linhas: [`${rotulo} — gravado e conferido ${this.onde()} (${lista.length} linha(s) na tabela).`], avisos: [] };
+  },
+
+  /* ---------- ações dos modais (a lógica de validação é a de sempre; muda só a GRAVAÇÃO: await + leitura de volta + janela de resultado + erro fixo) ---------- */
+  /** "Salvar regra" do modal de Regras de Taxa (Retaguarda.abrirAdqRegra) */
+  async acaoRegra(m, id, pre = {}) {
+    const r = id ? AdqTaxas.norm(Repo.get(AdqTaxas.COL, id)) : { adquirente: pre.adquirente || '', bandeira: pre.bandeira || '*' };
+    const f = UI.lerForm(m), adquirente = AdqTaxas.chave(f.adquirente || r.adquirente), bandeira = id ? r.bandeira : (f.bandeira && f.bandeira !== '*' ? f.bandeira : adquirente === ADQ_CREDSYSTEM ? ADQ_ESPOSENDE_CARD : '*');
+    this.limparErro(m);
+    if (!adquirente) return this.recusa(m, 'Informe o adquirente.');
+    if (AdqTaxas.porEmpresa() && !id && !f.empresaId) return this.recusa(m, 'Informe a Empresa / CNPJ da regra (ou Todas / Padrão).');
+    const empresaId = id ? (r.empresaId || '') : AdqTaxas.porEmpresa() && f.empresaId !== '*' ? f.empresaId : '';
+    const mdr = $$('#faixas tr', m).map(tr => { const i = tr.dataset.i; return { modalidade: f['mod_' + i], de: Number(f['de_' + i]) || 1, ate: Number(f['ate_' + i]) || Number(f['de_' + i]) || 1, taxa: f['tx_' + i] == null ? null : Number(f['tx_' + i]) }; });
+    if (mdr.some(x => x.ate < x.de)) return this.recusa(m, 'Em cada faixa, “até” deve ser maior ou igual a “de”.');
+    const ja = Repo.get(AdqTaxas.COL, AdqTaxas.idRegra(adquirente, bandeira, empresaId));
+    if (!id && ja && ja.ativo !== false) return this.recusa(m, `Já existe regra para esse adquirente e bandeira${empresaId ? ' nesta empresa' : ''}.`);
+    const dados = { adquirente, bandeira, empresaId, antecipado: !!$('[name="antecipado"]', m).checked, prazoRepasse: Number(f.prazoRepasse) || 0, aliases: String(f.aliases || '').split(',').map(s => s.trim()).filter(Boolean), antecipacao: { taxa: f.ant_taxa, unidade: f.ant_unidade, metodo: f.ant_metodo }, mdr };
+    const gr = await this.executar(m, 'Gravando a regra de taxa…', h => this.salvarRegra(id, dados, h), x => ({ titulo: x.titulo, linhas: x.linhas }));
+    if (!gr.ok) return false;
+    UI.toast('Regra salva');
+  },
+  /** "Salvar" do modal de Aluguel de POS (ConcMP.abrirPos) */
+  async acaoPos(m, i) {
+    const l = clone(ConcMP.posLista()), d = UI.lerForm(m), A = ConcMP.canonAdq(d.adquirente);
+    this.limparErro(m);
+    if (!A) return this.recusa(m, 'Informe a adquirente.');
+    if (d.valor == null || !(d.valor >= 0)) return this.recusa(m, 'Informe o aluguel por POS (R$ 0 ou mais).');
+    if (l.some((x, j) => j !== (i != null ? +i : -1) && x.adquirente === A && (x.empresaId || '') === (d.empresaId || ''))) return this.recusa(m, 'Já existe aluguel de POS para esta adquirente e empresa.');
+    const novo = { adquirente: A, empresaId: d.empresaId || '', valor: ConcMP.r2(d.valor) }; if (i != null) l[+i] = novo; else l.push(novo);
+    const rot = `Aluguel de POS · ${A}${novo.empresaId ? ' [' + ConcMP.nomeEmpresa(novo.empresaId) + ']' : ''}`;
+    const gr = await this.executar(m, 'Gravando o Aluguel de POS…', h => this.salvarPos(l, rot, '', h), x => ({ titulo: x.titulo, linhas: x.linhas }));
+    if (!gr.ok) return false;
+    UI.toast('Aluguel de POS salvo');
+  },
+  /** o modal original é montado pela função antiga; só a ação de salvar (`rotulo`) é trocada pela nova, sem copiar o HTML do modal */
+  interceptarSalvar(rotulo, nova, chamar) {
+    const orig = UI.modal;
+    UI.modal = function (o) { UI.modal = orig; return orig.call(this, { ...o, acoes: (o.acoes || []).map(a => a.rotulo === rotulo ? { ...a, acao: nova } : a) }); };
+    try { return chamar(); } finally { UI.modal = orig; }
+  },
+};
+Object.assign(Adq14, { _o158: { removerContratoUI: Adq14.removerContratoUI } });
+Object.assign(Adq14, {
+  /** v15.8 · remover contrato com janela de resultado e leitura de volta */
+  async removerContratoUI(id) {
+    const c = this.contrato(id); if (!c || !this.podeTaxas()) return; const n = this.nLotes(c);
+    if (!(await UI.confirmarImpacto('Remover contrato', `O contrato <b>${esc(this.rotuloContrato(c))}</b> deixa de aparecer para novas importações.${n ? ` Os <b>${n} lote(s)</b> já importados continuam guardados, mas só voltam a ser conferidos com o OFX se o contrato for cadastrado de novo (a conta de crédito vem do contrato).` : ''}`))) return;
+    const r = await Adq158.executar(null, 'Removendo o contrato…', h => Adq158.removerContrato(id, h), r => ({ titulo: r.titulo, linhas: r.linhas }));
+    if (r.ok) UI.toast('Contrato removido');
+  },
+});
+
+/* ---------- camadas v15.8: as funções antigas ficam intactas; tudo é por cima ---------- */
+NetlifyAdapter.prototype.lerAgora = function (path) { return this._req('GET', this.api + '?caminho=' + encodeURIComponent(path)).then(r => r.doc || null); }; /* leitura direta de um documento, SEM esperar a fila de gravações (a conferência de uma gravação já confirmada não depende de gravações alheias, ex.: o FCX salvando dados grandes) */
+PrefixAdapter.prototype.lerAgora = function (p) { return typeof this.base.lerAgora === 'function' ? this.base.lerAgora(this._(p)) : this.base.get(this._(p)); };
+Object.assign(Retaguarda, { _o158: { abrirAdqRegra: Retaguarda.abrirAdqRegra, acaoAdq: Retaguarda.acaoAdq, mudancaAdq: Retaguarda.mudancaAdq } });
+Object.assign(Retaguarda, {
+  /** v15.8 · regra de MDR: mesmo modal; "Salvar regra" grava, lê de volta do banco e só então fecha */
+  abrirAdqRegra(id, pre = {}) { return Adq158.interceptarSalvar('Salvar regra', m => Adq158.acaoRegra(m, id, pre), () => Retaguarda._o158.abrirAdqRegra.call(this, id, pre)); },
+  /** v15.8 · remover regra: confirmação de sempre; a remoção é aguardada, lida de volta e mostrada na janela de resultado */
+  async acaoAdq(a, el) {
+    if (a === 'rt-adq-regra-del') {
+      const r = AdqTaxas.norm(Repo.get(AdqTaxas.COL, el.dataset.id)); if (!r) return;
+      if (!(await UI.confirmar('Remover regra', `Remover a regra ${esc(AdqTaxas.rotulo(r.adquirente, r.bandeira))}?`, 'Remover', true))) return;
+      await Adq158.executar(null, 'Removendo a regra…', h => Adq158.removerRegra(el.dataset.id, h), x => ({ titulo: x.titulo, linhas: x.linhas })); return;
+    }
+    return Retaguarda._o158.acaoAdq.apply(this, arguments);
+  },
+  /** v15.8 · "100% antecipado": grava e confere; se o banco não confirmar, a caixa volta ao valor gravado */
+  async mudancaAdq(a, el) {
+    if (a === 'rt-adq-antecip') {
+      const marcado = el.checked, gr = await Adq158.executar(null, 'Gravando a regra…', h => Adq158.alternarAntecipado(el.dataset.id, marcado, h), x => ({ titulo: x.titulo, linhas: x.linhas }));
+      if (!gr.ok) { el.checked = !marcado; return; }
+      return UI.toast(marcado ? '100% antecipado: antecipação calculada pelos dias' : 'Só MDR: repasse no vencimento original');
+    }
+    return Retaguarda._o158.mudancaAdq.apply(this, arguments);
+  },
+});
+Object.assign(ConcMP, { _o158: { abrirPos: ConcMP.abrirPos, removerPos: ConcMP.removerPos } });
+Object.assign(ConcMP, {
+  /** v15.8 · Aluguel de POS: mesmo modal; "Salvar" grava, lê de volta do banco e só então fecha */
+  abrirPos(i) { return Adq158.interceptarSalvar('Salvar', m => Adq158.acaoPos(m, i), () => ConcMP._o158.abrirPos.call(this, i)); },
+  async removerPos(i) {
+    const l = clone(this.posLista()), p = l[+i]; if (!p || !this.podeTaxas()) return;
+    if (!(await UI.confirmarImpacto('Remover aluguel de POS', `O aluguel de <b>${esc(p.adquirente)}</b> (${p.empresaId ? esc(this.nomeEmpresa(p.empresaId)) : 'Todas / Padrão'}, ${Fmt.brl(p.valor)} por POS) deixa de ser abatido na conferência da antecipação das lojas que usam este padrão.`))) return;
+    l.splice(+i, 1);
+    const gr = await Adq158.executar(null, 'Removendo o Aluguel de POS…', h => Adq158.salvarPos(l, `Aluguel de POS · ${p.adquirente}`, 'Removido', h), x => ({ titulo: 'Aluguel de POS removido', linhas: x.linhas }));
+    if (gr.ok) UI.toast('Aluguel de POS removido');
+  },
+});
+Object.assign(Adq14, { _o158c: { renderContratos: Adq14.renderContratos } });
+Object.assign(Adq14, {
+  /** v15.8 · contrato legado (Empresa / CNPJ que não é empresa cadastrada com CNPJ válido) vem marcado e o botão vira "Corrigir" */
+  renderContratos() {
+    const h = Adq14._o158c.renderContratos.apply(this, arguments); if (!g19() || typeof h !== 'string') return h;
+    return h.split('<tr data-id="').map((seg, i) => {
+      if (!i) return seg; const c = Adq14.contrato(seg.slice(0, seg.indexOf('"'))); if (!c || !Adq158.legado(c)) return seg;
+      return seg.replace('</div></td>', '</div> <span class="pill bad" title="Esta Empresa / CNPJ não é uma empresa cadastrada com CNPJ válido. Clique em Corrigir e escolha a empresa oficial: o contrato é migrado.">empresa não cadastrada · Corrigir</span></td>').replace('>Editar</button>', '>Corrigir</button>');
+    }).join('<tr data-id="');
+  },
+});
+Object.assign(Adq15, { _o158: { abrirContrato: Adq15.abrirContrato } });
+Object.assign(Adq15, {
+  /** v15.8 · modal do contrato: Empresa / CNPJ só das empresas cadastradas (campo liberado no contrato legado), UMA gravação aguardada e conferida no banco, erro fixo na janela */
+  abrirContrato(id, pre = {}) {
+    if (!g19()) return Adq15._o158.abrirContrato.apply(this, arguments);
+    if (!Adq14.podeTaxas()) return;
+    const c = id ? Repo.get(ADQ14.COL_C, id) : { adquirente: Adq14.chave(pre.adquirente || 'GETNET'), empresaId: Adq158.empresaOficial(pre.empresaId) ? pre.empresaId : '', contaId: '', observacao: '' };
+    if (id && !c) return;
+    const legado = !!id && Adq158.legado(c), sug = legado ? Adq158.sugerirEmpresa(c) : null, emps = ConcMP.empresas(), contas = Adq14.contas();
+    const adqs = [...new Set([...ADQ14.ADQS, ADQ_CREDSYSTEM, ...AdqTaxas.adquirentes().filter(a => a !== ADQ_CREDSYSTEM)])], dis = id ? 'disabled' : '';
+    const est = Adq18.vig.estadoInicial(legado && sug ? { ...c, empresaId: sug.empresa.id, vigAnt: c.vigAnt } : c);
+    const empSel = legado ? (sug ? sug.empresa.id : '') : c.empresaId;
+    const aviso = legado ? `<div class="field full"><div class="note warn a158-legado" role="status">Este contrato está vinculado a <b>“${esc(ConcMP.nomeEmpresa(c.empresaId))}”</b>, que não é uma empresa cadastrada com CNPJ válido. Escolha abaixo a <b>Empresa / CNPJ</b> oficial e salve: o contrato (com os lotes de mesmo CNPJ e as regras de taxa desse vínculo) é migrado para ela e o vínculo antigo é encerrado.${sug ? ` <b>Sugestão ${esc(sug.motivo)}: ${esc(sug.empresa.nome)}</b> — confira antes de salvar.` : ''}</div></div>` : '';
+    UI.modal({ titulo: id ? (legado ? 'Contrato · corrigir Empresa / CNPJ' : 'Contrato · editar') : 'Novo contrato', largo: true, corpo: `<div class="form-grid a14">${aviso}
+        ${campo('Adquirente', 'adquirente', c.adquirente, { opcoes: adqs.map(a => [a, a + (ADQ14.ADQS.includes(a) ? '' : a === ADQ_CREDSYSTEM ? ' (conciliação direta ERP × OFX, sem arquivo da adquirente)' : ' (sem leitor de arquivo ainda)')]), attrs: dis })}
+        ${campo('Empresa / CNPJ', 'empresaId', empSel, { opcoes: [['', 'Selecione a empresa cadastrada…'], ...emps.map(e => [e.id, `${e.nome}${Adq158.cnpjOk(e) ? ' · ' + CNPJ.formatar(e.cnpj) : ' · (sem CNPJ válido — cadastre em Empresas)'}`])], attrs: legado ? 'required' : dis, dica: Adq158.empresasOficiais().length ? '' : '<b>Nenhuma empresa com CNPJ válido cadastrada.</b> Cadastre em Regras de Taxa › Empresas (Razão Social / CNPJ).' })}
+        ${campo('Conta Bancária de Crédito (OFX) — obrigatória', 'contaId', c.contaId, { full: true, opcoes: [['', 'Selecione a conta que recebe o repasse…'], ...contas.map(x => [x.id, ContasBancarias.rotulo(x)])], dica: contas.length ? 'Só aparecem as contas já cadastradas no FCX / Extratos OFX.' : '<b>Nenhuma conta cadastrada.</b> Cadastre a conta em FCX › Extratos OFX (De-para de contas) antes de criar o contrato.' })}
+        ${campo('Observação (opcional)', 'observacao', c.observacao || '', { full: true })}
+        <div class="field full"><span class="hint" style="margin:0">As <b>Regras de Taxa</b> (MDR por bandeira e modalidade) ficam na seção de regras desta tela; a antecipação deste contrato é a lista de vigências abaixo. O ERP é conferido por adquirente (todos os contratos juntos): não é preciso vincular lojas.</span></div>
+        ${Adq18.vig.blocoHtml(est)}</div>`,
+      aoAbrir: m => {
+        const $n = n => m.querySelector(`[name="${n}"]`);
+        [...$n('empresaId').options].forEach(o => { const e = o.value ? ConcMP.empresa(o.value) : null; if (o.value && !Adq158.cnpjOk(e)) o.disabled = true; }); // sem CNPJ válido: não dá para escolher
+        Adq18.vig.ligar(m, est);
+        if (!id || legado) { const re = () => { if (est.tocou) return; const x = Adq18.vig.estadoInicial({ adquirente: $n('adquirente').value, empresaId: $n('empresaId').value }); est.itens = x.itens; est.virtual = x.virtual; est.divergentes = x.divergentes; est.repintar && est.repintar(); }; ['adquirente', 'empresaId'].forEach(n => $n(n).addEventListener('change', re)); }
+      },
+      acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: 'Salvar contrato', acao: async m => {
+        const d = UI.lerForm(m), v = { adquirente: id ? c.adquirente : d.adquirente, empresaId: id && !legado ? c.empresaId : d.empresaId, contaId: d.contaId, observacao: d.observacao };
+        Adq158.limparErro(m);
+        const err = Adq14.validarContrato(v); if (err) return Adq158.recusa(m, err);
+        const ev = est.tocou ? Adq18.vig.validarLista(est.itens) : { ok: true }; if (!ev.ok) return Adq158.recusa(m, ev.erro);
+        const gr = await Adq158.executar(m, id ? 'Gravando o contrato…' : 'Gravando o novo contrato…', h => Adq158.salvarContrato({ idAntigo: legado ? id : '', antigo: legado ? c : null, v, est, h }), r => ({ titulo: r.titulo, linhas: r.linhas, avisos: r.avisos }));
+        if (!gr.ok) return false;
+        UI.toast('Contrato salvo');
+      } }] });
+  },
+});
+/* ---- fim do hotfix v15.8 ---- */
+/* =====================================================================================================
+   v15.9 · (1) MÚLTIPLOS PROPRIETÁRIOS / LOCADORES E RATEIO DO ALUGUEL · (2) DECLARAÇÃO DE FATURAMENTO OFICIAL
+   Bloco ACRESCENTADO ao final do painel (nenhum bloco antigo foi editado): motores puros primeiro (testáveis em Node), depois as camadas.
+   ===================================================================================================== */
+
+/* RATEIO159:INI */
+/** v15.9 · Rateio do aluguel entre proprietários. Dinheiro sempre em CENTAVOS inteiros; participação em milionésimos de % (inteiros) — divisão
+ *  pelo método dos maiores restos, então a soma dos R$ de todos os proprietários é SEMPRE exatamente o aluguel, e o % contratado nunca muda sozinho. */
+const Rateio159 = {
+  MAX: 30,
+  c(n) { const x = Number(n); return Number.isFinite(x) ? Math.round(x * 100 + (x >= 0 ? 1e-7 : -1e-7)) : 0; },
+  r(c) { return Math.round(c) / 100; },
+  /** "1.234,56" · "1234.5" · "R$ 1.000" → número; vazio/ilegível → null. (valor em R$: o ponto seguido de 3 dígitos é milhar) */
+  num(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    let s = String(v).trim().replace(/R\$\s*/i, '').replace(/%/g, '').replace(/\s/g, ''); if (!s) return null;
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d+,\d+$/.test(s)) s = s.replace(',', '.');
+    else if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+    const n = Number(s); return Number.isFinite(n) ? n : null;
+  },
+  /** percentual: o ponto é SEMPRE decimal ("33.333" = 33,333 %); com vírgula, o ponto é milhar */
+  numPct(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+    let s = String(v).trim().replace(/%/g, '').replace(/\s/g, ''); if (!s) return null;
+    if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+    if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
+    const n = Number(s); return Number.isFinite(n) ? n : null;
+  },
+  brl(n) { return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); },
+  fpct(n, d = 2) { return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: Math.max(d, 4) }) + '%'; },
+  mpct(p) { return Math.round(Number(p) * 1e6); },
+  /** Divide `totalC` (centavos) em proporção a `pesos` (inteiros ≥ 0), maiores restos (desempate pela ordem). A soma é exatamente `totalC`. */
+  distribuir(totalC, pesos) {
+    const n = pesos.length; if (!n) return [];
+    const W = pesos.map(p => Math.max(0, Math.round(Number(p) || 0))), S = W.reduce((a, b) => a + b, 0);
+    if (!(S > 0)) return W.map(() => 0);
+    const T = BigInt(Math.round(totalC)), Sb = BigInt(S), base = W.map(w => (T * BigInt(w)) / Sb), resto = W.map((w, i) => T * BigInt(w) - base[i] * Sb);
+    let falta = Number(T - base.reduce((a, b) => a + b, 0n));
+    const ordem = resto.map((_, i) => i).sort((a, b) => (resto[b] > resto[a] ? 1 : resto[b] < resto[a] ? -1 : a - b));
+    for (let k = 0; falta > 0 && k < ordem.length; k++, falta--) base[ordem[k]] += 1n;
+    return base.map(x => Number(x));
+  },
+  cpf(d) { if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false; const dv = n => { let s = 0; for (let i = 0; i < n; i++) s += +d[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +d[9] && dv(10) === +d[10]; },
+  cnpj(d) { if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false; const calc = n => { let s = 0, p = n - 7; for (let i = 0; i < n; i++) { s += +d[i] * p--; if (p < 2) p = 9; } const r = s % 11; return r < 2 ? 0 : 11 - r; }; return calc(12) === +d[12] && calc(13) === +d[13]; },
+  modo(c) { return c && c.rateio_modo === 'valor' ? 'valor' : 'percentual'; },
+  /** Proprietários do contrato. Retrocompatível: contrato antigo com um só `locador` vira o 1º proprietário, com 100 %. */
+  lista(c) {
+    const ps = Array.isArray(c && c.proprietarios) ? c.proprietarios.filter(p => p && String(p.nome || '').trim()) : [];
+    if (ps.length) return ps.map(p => ({ nome: String(p.nome).trim(), documento: String(p.documento || '').trim(), pix: String(p.pix || '').trim(), pct: Number(p.pct) || 0, valor: Number(p.valor) || 0 }));
+    const nome = String((c && c.locador) || '').trim(); if (!nome) return [];
+    return [{ nome, documento: String((c && c.locador_cnpj) || '').trim(), pix: '', pct: 100, valor: this.r(this.c(c && c.valor_atual)) }];
+  },
+  nomes(props) { return props.map(p => p.nome).join(' / '); },
+  /** R$ de cada proprietário para um total (R$), preservando os % exatamente (maiores restos; soma = total). */
+  valores(pcts, total) { return this.distribuir(this.c(total), pcts.map(p => this.mpct(p))).map(x => this.r(x)); },
+  aplicarValor(props, total) { const v = this.valores(props.map(p => p.pct), total); return props.map((p, i) => ({ ...p, valor: v[i] })); },
+  /** Aluguel do mês (final = maior entre mínimo e % das vendas, + 13º) repartido entre os proprietários do contrato. */
+  ratearFinal(contrato, final) { return this.aplicarValor(this.lista(contrato), final); },
+  /** Valida e completa a lista digitada: [{ nome, documento, pix, pct, valor }] → { ok, erros, props } (props com pct E valor calculados). */
+  normalizar(entrada, modo, total) {
+    const erros = [], tot = this.c(total);
+    const rows = (Array.isArray(entrada) ? entrada : []).map(e => ({ nome: String((e && e.nome) ?? '').trim(), documento: String((e && e.documento) ?? '').trim(), pix: String((e && e.pix) ?? '').trim(), pct: this.numPct(e && e.pct), valor: this.num(e && e.valor) }));
+    if (!rows.length) return { ok: false, erros: ['informe ao menos um proprietário'], props: [] };
+    if (rows.length > this.MAX) return { ok: false, erros: [`no máximo ${this.MAX} proprietários por contrato`], props: [] };
+    const docs = new Set();
+    rows.forEach((r, i) => {
+      const q = rows.length > 1 ? `proprietário ${i + 1}` : 'proprietário';
+      if (!r.nome) erros.push(`informe o nome / razão social do ${q}`);
+      const dg = r.documento.replace(/\D/g, '');
+      if (dg) {
+        if (!(dg.length === 11 ? this.cpf(dg) : dg.length === 14 ? this.cnpj(dg) : false)) erros.push(`o CPF / CNPJ do ${q} é inválido (confira os dígitos)`);
+        else if (docs.has(dg)) erros.push(`o CPF / CNPJ do ${q} está repetido na lista`);
+        docs.add(dg);
+      }
+    });
+    if (erros.length) return { ok: false, erros, props: [] };
+    if (modo === 'valor') {
+      rows.forEach((r, i) => { if (!(r.valor > 0)) erros.push(`informe o valor em R$ do proprietário ${i + 1}`); });
+      if (erros.length) return { ok: false, erros, props: [] };
+      const cents = rows.map(r => this.c(r.valor)), soma = cents.reduce((a, b) => a + b, 0);
+      if (soma !== tot) return { ok: false, erros: [`a soma dos valores (${this.brl(soma / 100)}) precisa fechar o aluguel mínimo / fixo atual (${this.brl(total)}): ${soma < tot ? 'faltam' : 'passam'} ${this.brl(Math.abs(tot - soma) / 100)}`], props: [] };
+      const pcts = this.distribuir(100000000, cents).map(x => x / 1e6);
+      return { ok: true, erros: [], props: rows.map((r, i) => ({ nome: r.nome, documento: r.documento, pix: r.pix, pct: pcts[i], valor: this.r(cents[i]) })) };
+    }
+    rows.forEach((r, i) => { if (!(r.pct > 0)) erros.push(`informe o percentual do proprietário ${i + 1} (maior que zero)`); else if (r.pct > 100) erros.push(`o percentual do proprietário ${i + 1} passa de 100%`); });
+    if (erros.length) return { ok: false, erros, props: [] };
+    const un = rows.map(r => Math.round(r.pct * 1e4)), soma = un.reduce((a, b) => a + b, 0);
+    if (soma !== 1000000) return { ok: false, erros: [`a soma dos percentuais (${this.fpct(soma / 1e4)}) precisa fechar exatamente 100,00%: ${soma < 1000000 ? 'faltam' : 'passam'} ${this.fpct(Math.abs(1000000 - soma) / 1e4)}`], props: [] };
+    const pcts = un.map(x => x / 1e4), val = this.valores(pcts, total);
+    return { ok: true, erros: [], props: rows.map((r, i) => ({ nome: r.nome, documento: r.documento, pix: r.pix, pct: pcts[i], valor: val[i] })) };
+  },
+  /** Linhas { nome, doc, pct, de, para } para o histórico de reajustes. */
+  detalheReajuste(antes, depois) { return depois.map((p, i) => ({ nome: p.nome, documento: p.documento, pct: p.pct, de: antes[i] ? antes[i].valor : null, para: p.valor })); },
+  /**
+   * Chamado ao SALVAR o contrato (formulário, reajuste individual/em lote, aplicação pela ficha da loja, migração):
+   *  · veio do formulário (`proprietarios_json`): valida e grava `proprietarios` + `rateio_modo`, e deixa `locador`/`locador_cnpj` coerentes (nomes unidos / 1º documento);
+   *  · veio de outra rotina (reajuste etc.): MANTÉM os % e recalcula os R$ para o novo aluguel; se o histórico ganhou uma linha, nela vai o detalhe por proprietário.
+   * → { dados, erros }
+   */
+  preparar(dados, antes = {}) {
+    const d = { ...dados }, tv = d.valor_atual != null && d.valor_atual !== '' ? Number(d.valor_atual) : Number(antes.valor_atual);
+    const json = d.proprietarios_json; delete d.proprietarios_json;
+    if (json != null && json !== '') {
+      let ent; try { ent = JSON.parse(json); } catch { return { dados: d, erros: ['a lista de proprietários está ilegível: feche e reabra o formulário'] }; }
+      if (Array.isArray(ent) && ent.length) { if (d.locador != null) ent[0].nome = d.locador; if (d.locador_cnpj != null) ent[0].documento = d.locador_cnpj; } // 1ª linha: os campos nomeados (a leitura por IA preenche só eles)
+      const modo = d.rateio_modo === 'valor' ? 'valor' : 'percentual', r = this.normalizar(ent, modo, tv);
+      if (!r.ok) return { dados: d, erros: r.erros };
+      d.proprietarios = r.props; d.rateio_modo = modo; d.locador = this.nomes(r.props); d.locador_cnpj = r.props[0].documento || '';
+      return { dados: d, erros: [] };
+    }
+    const props = Array.isArray(d.proprietarios) && d.proprietarios.length ? d.proprietarios : Array.isArray(antes.proprietarios) && antes.proprietarios.length ? antes.proprietarios : null;
+    if (!props || !(tv > 0)) return { dados: d, erros: [] };
+    const base = this.lista({ proprietarios: props }), soma = base.reduce((a, p) => a + this.c(p.valor), 0);
+    const novos = soma === this.c(tv) ? base : this.aplicarValor(base, tv); // aluguel inalterado: nada muda; aluguel novo (reajuste, edição): os % ficam, os R$ são refeitos
+    d.proprietarios = novos;
+    const ha = Array.isArray(antes.historico_reajustes) ? antes.historico_reajustes : [], hn = d.historico_reajustes;
+    if (Array.isArray(hn) && hn.length > ha.length) {
+      const ult = { ...hn[hn.length - 1] };
+      if (!ult.rateio) ult.rateio = this.detalheReajuste(this.lista({ proprietarios: Array.isArray(antes.proprietarios) && antes.proprietarios.length ? antes.proprietarios : props }), novos);
+      d.historico_reajustes = [...hn.slice(0, -1), ult];
+    }
+    return { dados: d, erros: [] };
+  },
+};
+/* RATEIO159:FIM */
+
+/* DECL159:INI */
+/** v15.9 · Declaração de Faturamento oficial: totais mensais (Matriz consolidada ou por CNPJ) e o texto do documento A4. Puro: os dados entram por `acc`. */
+const Decl159 = {
+  MESES: ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'],
+  p2: n => String(n).padStart(2, '0'),
+  dig: s => String(s == null ? '' : s).replace(/\D/g, ''),
+  c(n) { const x = Number(n); return Number.isFinite(x) ? Math.round(x * 100 + (x >= 0 ? 1e-7 : -1e-7)) : 0; },
+  r(c) { return Math.round(c) / 100; },
+  e(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); },
+  brl(n) { return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); },
+  cnpjF(s) { const d = this.dig(s); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : String(s || ''); },
+  cpfF(s) { const d = this.dig(s); return d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : String(s || ''); },
+  cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; },
+  rotMes(ym) { const [a, m] = String(ym).split('-'); return `${this.cap(this.MESES[+m - 1])}/${a}`; },
+  rotMes3(ym) { const [a, m] = String(ym).split('-'); return `${this.MESES[+m - 1].slice(0, 3)}/${a}`; },
+  dataExtenso(iso) { const [a, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${d} de ${this.MESES[m - 1]} de ${a}`; },
+  /** Meses do período: { tipo: 'ano', ano } → jan–dez · { tipo: '12m', hoje: 'AAAA-MM-DD' } → os 12 meses que terminam no mês ANTERIOR ao de hoje. */
+  meses({ tipo, ano, hoje }) {
+    if (tipo === 'ano') return Array.from({ length: 12 }, (_, i) => `${ano}-${this.p2(i + 1)}`);
+    const [y, m] = String(hoje).slice(0, 7).split('-').map(Number);
+    return Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(y, m - 1 - 12 + i, 1)); return `${d.getUTCFullYear()}-${this.p2(d.getUTCMonth() + 1)}`; });
+  },
+  /** CNPJs únicos do Cadastro de Lojas: [{ cnpj, razao, lojas, ativas, matriz }] (a razão vem da loja Matriz do CNPJ, senão de uma loja ativa, senão de qualquer uma). */
+  cnpjs(lojas) {
+    const mapa = new Map();
+    (lojas || []).forEach(l => {
+      const d = this.dig(l && l.cnpj); if (d.length !== 14) return;
+      if (!mapa.has(d)) mapa.set(d, []);
+      mapa.get(d).push(l);
+    });
+    return [...mapa.entries()].map(([cnpj, ls]) => {
+      const rep = this.representante(ls);
+      return { cnpj, razao: this.razaoDe(rep), lojas: ls.length, ativas: ls.filter(l => l.ativa !== false).length, matriz: ls.some(l => l.matriz === true && l.ativa !== false), rep };
+    }).sort((a, b) => (b.matriz - a.matriz) || a.razao.localeCompare(b.razao, 'pt-BR'));
+  },
+  razaoDe(l) { return String((l && (l.razaoSocial || (l.receita && l.receita.razaoSocial))) || '').trim(); },
+  /** Loja que "dá a cara" do CNPJ no cabeçalho: a Matriz; senão ativa de menor código com razão social; senão a primeira. */
+  representante(ls) {
+    const cod = l => String(l.codigo || l.id || '');
+    const ord = [...ls].sort((a, b) => cod(a).localeCompare(cod(b), 'pt-BR', { numeric: true }));
+    return ord.find(l => l.matriz === true && l.ativa !== false) || ord.find(l => l.ativa !== false && this.razaoDe(l)) || ord.find(l => this.razaoDe(l)) || ord[0] || null;
+  },
+  /** A loja marcada como Matriz (ativa; com duas, a de menor código). */
+  lojaMatriz(lojas) { return this.representante((lojas || []).filter(l => l && l.matriz === true && l.ativa !== false)) || null; },
+  /** Lojas do escopo: { tipo: 'matriz' } → TODAS as filiais ativas do grupo · { tipo: 'cnpj', cnpj } → as lojas daquele CNPJ. `inativas`: inclui as inativas (para quem faturou no período). */
+  lojasDoEscopo(lojas, escopo, { inativas = false } = {}) {
+    const ok = l => l && (inativas || l.ativa !== false);
+    const todas = (lojas || []).filter(ok);
+    return escopo && escopo.tipo === 'cnpj' ? todas.filter(l => this.dig(l.cnpj) === this.dig(escopo.cnpj)) : todas;
+  },
+  /** Cabeçalho do documento: dados cadastrais da Matriz (consolidado) ou da loja representante do CNPJ. */
+  entidade(lojas, escopo) {
+    let rep = null;
+    if (escopo && escopo.tipo === 'cnpj') rep = this.representante((lojas || []).filter(l => this.dig(l.cnpj) === this.dig(escopo.cnpj)));
+    else rep = this.lojaMatriz(lojas);
+    if (!rep) return null;
+    const rec = rep.receita && typeof rep.receita === 'object' ? rep.receita : {}, cidade = String(rep.cidade || rec.cidade || '').trim(), uf = String(rep.uf || rec.uf || '').trim().toUpperCase();
+    const end = [String(rep.endereco || rec.endereco || '').trim(), String(rep.bairro || '').trim(), cidade && uf ? `${cidade}/${uf}` : cidade || uf, String(rep.cep || rec.cep || '').trim() ? 'CEP ' + String(rep.cep || rec.cep).trim() : ''].filter(Boolean).join(' · ');
+    return { lojaId: rep.id, razao: this.razaoDe(rep), cnpj: this.dig(rep.cnpj), ie: String(rep.inscricaoEstadual || '').trim(), endereco: end, cidade, uf };
+  },
+  /**
+   * Totais mensais. acc = { realizado(lojaId, 'AAAA-MM') → R$|null, meta(lojaId, 'AAAA-MM') → R$|null }.
+   * Por padrão só o REALIZADO; com incluirMeta, a loja sem realizado no mês entra pela meta orçada e o mês fica sinalizado (fonte 'meta' ou 'misto').
+   * → { linhas:[{ ym, v, real, meta, fonte, nReal, nMeta }], total, media, nMeses, temMeta, faltantes:[ym] }  (centavos somados: sem deriva)
+   */
+  consolidar({ lojas, meses, acc, incluirMeta = false }) {
+    const linhas = meses.map(ym => {
+      let real = 0, meta = 0, nReal = 0, nMeta = 0;
+      (lojas || []).forEach(l => {
+        const r = acc.realizado(l.id, ym); if (r != null && Number(r) > 0) { real += this.c(r); nReal++; return; }
+        if (incluirMeta) { const m = acc.meta(l.id, ym); if (m != null && Number(m) > 0) { meta += this.c(m); nMeta++; } }
+      });
+      const tot = real + meta;
+      return { ym, v: tot > 0 ? this.r(tot) : null, real: this.r(real), meta: this.r(meta), nReal, nMeta, fonte: tot <= 0 ? null : nMeta && !nReal ? 'meta' : nMeta ? 'misto' : 'realizado' };
+    });
+    const com = linhas.filter(x => x.v != null), tc = com.reduce((a, x) => a + this.c(x.v), 0);
+    return { linhas, total: this.r(tc), media: com.length ? this.r(Math.round(tc / com.length)) : 0, nMeses: com.length, temMeta: com.some(x => x.fonte !== 'realizado'), faltantes: linhas.filter(x => x.v == null).map(x => x.ym) };
+  },
+  /** Frase do período: "janeiro/2026 a dezembro/2026". */
+  periodoTxt(linhas) {
+    const com = linhas.filter(x => x.v != null), a = (com[0] || linhas[0] || {}).ym, b = (com[com.length - 1] || linhas[linhas.length - 1] || {}).ym;
+    const f = ym => { const [y, m] = String(ym).split('-'); return `${this.MESES[+m - 1]}/${y}`; };
+    return a ? (a === b ? f(a) : `${f(a)} a ${f(b)}`) : '';
+  },
+  css() {
+    return `.dc{font-size:12.5px;line-height:1.6;color:#151934;} .dc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding-bottom:12px;border-bottom:2.5px solid #1B2362;margin-bottom:18px;}
+      .dc-head img{height:52px;max-width:210px;object-fit:contain;} .dc-emp{text-align:right;font-size:11.5px;line-height:1.5;color:#3A4065;} .dc-emp b{font-family:'Sora',Arial,sans-serif;font-size:13.5px;color:#1B2362;}
+      .dc-tit{font-family:'Sora',Arial,sans-serif;font-size:21px;letter-spacing:.04em;text-align:center;color:#1B2362;margin:2px 0 16px;} .dc-txt{text-align:justify;margin:0 0 12px;}
+      .dc-tab{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:12px;} .dc-tab th{background:#1B2362;color:#fff;text-align:left;padding:6px 10px;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+      .dc-tab th.r,.dc-tab td.r{text-align:right;} .dc-tab td{padding:4px 10px;border-bottom:1px solid #DDE0EE;} .dc-tab tbody tr:nth-child(even) td{background:#F6F7FB;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+      .dc-tab tfoot td{padding:5px 10px;font-weight:600;border-top:2px solid #1B2362;border-bottom:0;background:#EEF0F8;-webkit-print-color-adjust:exact;print-color-adjust:exact;} .dc-meta{color:#8A5A00;font-weight:600;} .dc-nota{font-size:10.5px;color:#585E7F;margin:2px 0 0;}
+      .dc-local{margin:22px 0 0;text-align:right;} .dc-ass{display:grid;grid-template-columns:1fr 1fr;gap:46px;margin-top:52px;break-inside:avoid;} .dc-ass>div{text-align:center;font-size:11.5px;line-height:1.5;}
+      .dc-ass .lin{border-top:1px solid #151934;margin-bottom:5px;} .dc-ass .nome{font-weight:600;font-size:12px;} .dc-rod{margin-top:24px;font-size:9.5px;color:#8E93AE;text-align:center;}`;
+  },
+  /** Corpo do documento A4 (retrato). `o`: { entidade, escopo, consolidado, nLojas, local, data, socio:{nome,cpf}, contador:{nome,cpf,crc}, logo, emitidoEm } */
+  corpo(o) {
+    const E = o.entidade || {}, e = x => this.e(x), C = o.consolidado, bruto = 'faturamento bruto mensal';
+    const ie = E.ie ? `, Inscrição Estadual nº <b>${e(E.ie)}</b>` : '', sede = E.endereco ? `, com sede em ${e(E.endereco)}` : '';
+    const abr = o.escopo && o.escopo.tipo === 'cnpj'
+      ? `, considerando ${o.nLojas === 1 ? 'a unidade' : `as ${o.nLojas} unidades`} inscrita${o.nLojas === 1 ? '' : 's'} neste CNPJ`
+      : `, em base consolidada (a própria Matriz e as ${o.nLojas > 1 ? o.nLojas - 1 : 0} filiais ativas do grupo, ${o.nLojas} unidade${o.nLojas === 1 ? '' : 's'} no total)`;
+    const com = C.linhas.filter(x => x.v != null);
+    const linhas = com.map(x => `<tr><td>${e(this.rotMes(x.ym))}${x.fonte !== 'realizado' ? ' <span class="dc-meta" title="meta orçada">(meta)*</span>' : ''}</td><td class="r">${this.brl(x.v)}</td></tr>`).join('');
+    const rod = `<tr><td>Total Acumulado no Período</td><td class="r">${this.brl(C.total)}</td></tr><tr><td>Média Mensal (${C.nMeses} ${C.nMeses === 1 ? 'mês' : 'meses'})</td><td class="r">${this.brl(C.media)}</td></tr>`;
+    const s = o.socio || {}, k = o.contador || {};
+    return `<div class="dc">
+      <div class="dc-head"><img src="${e(o.logo || 'logo_navy.png')}" alt="Esposende"><div class="dc-emp"><b>${e(E.razao || '')}</b><br>CNPJ: ${e(this.cnpjF(E.cnpj))}${E.ie ? `<br>Inscrição Estadual: ${e(E.ie)}` : ''}${E.endereco ? `<br>${e(E.endereco)}` : ''}</div></div>
+      <h1 class="dc-tit">DECLARAÇÃO DE FATURAMENTO</h1>
+      <p class="dc-txt">Declaramos, para os devidos fins comerciais e bancários, que a empresa <b>${e(E.razao || '')}</b>, inscrita no CNPJ sob o nº <b>${e(this.cnpjF(E.cnpj))}</b>${ie}${sede}${abr}, auferiu, no período de <b>${e(this.periodoTxt(C.linhas))}</b>, o ${bruto} discriminado a seguir, conforme seus registros internos de vendas.</p>
+      <table class="dc-tab"><thead><tr><th>Mês / Competência</th><th class="r">Faturamento Bruto (R$)</th></tr></thead><tbody>${linhas || '<tr><td colspan="2">Sem faturamento apurado no período.</td></tr>'}</tbody><tfoot>${rod}</tfoot></table>
+      ${C.temMeta ? '<p class="dc-nota">* Competência com valor de <b>meta orçada</b> (ainda sem faturamento realizado apurado), incluída por opção do emitente.</p>' : ''}
+      <p class="dc-local">${e(o.local || '')}${o.local ? ', ' : ''}${e(this.dataExtenso(o.data))}.</p>
+      <div class="dc-ass">
+        <div><div class="lin"></div><div class="nome">${e(s.nome || '______________________________')}</div>CPF: ${e(s.cpf ? this.cpfF(s.cpf) : '_______________')}<br>Sócio / Representante Legal<br>${e(E.razao || '')}</div>
+        <div><div class="lin"></div><div class="nome">${e(k.nome || '______________________________')}</div>CPF: ${e(k.cpf ? this.cpfF(k.cpf) : '_______________')}${k.crc ? ` · CRC: ${e(String(k.crc).replace(/^CRC[\s:.-]*/i, '') || k.crc)}` : ' · CRC: _____________'}<br>Contador Responsável</div>
+      </div>
+      <div class="dc-rod">Documento emitido pelo Painel de Gestão Esposende${o.emitidoEm ? ' em ' + e(o.emitidoEm) : ''}.</div></div>`;
+  },
+};
+/* DECL159:FIM */
+
+/* ---- v15.9 · camadas de interface (por cima dos módulos existentes; nada antigo foi editado) ---- */
+
+/** Lista dinâmica de proprietários / beneficiários do aluguel (formulário do contrato). Os campos "Locador" e "CNPJ do locador" originais viram a 1ª linha
+ *  (mesmos `name`), então a leitura por IA, a validação e o salvar antigos continuam funcionando; a lista inteira viaja num campo oculto (JSON). */
+const Prop159UI = {
+  CSS: `.p159-cab,.p159-linha{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.3fr) minmax(0,1.6fr) 92px 112px 34px;gap:8px;align-items:center}
+    .p159-cab{font-size:11px;color:var(--ink-soft);margin:6px 0 4px;font-weight:600}.p159-linha{margin-bottom:6px}.p159-linha input{width:100%;min-width:0}
+    .p159-linha input[readonly]{background:var(--bg-soft,#F1F2F8);color:var(--ink-soft);cursor:default}.p159-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px}
+    .p159-soma{font-size:12.5px;font-weight:600}.p159-soma.ok{color:var(--ok)}.p159-soma.bad{color:var(--bad)}.p159-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+    .p159-linha [hidden]{display:none!important}.p159-fi{padding:3px 0}.p159-rat{color:var(--ink-soft)}.p159-hrat td{padding-top:0;color:var(--ink-soft);font-size:12px}
+    @media (max-width:760px){.p159-cab{display:none}.p159-linha{grid-template-columns:1fr 1fr}.p159-linha input:first-child{grid-column:1/-1}}
+    .d159-res{margin:10px 0;font-size:12.5px}.d159-res .bad{color:var(--bad)}`,
+  _css: false,
+  css() { if (this._css || typeof document === 'undefined') return; this._css = true; const s = document.createElement('style'); s.id = 'css159'; s.textContent = this.CSS; document.head.appendChild(s); },
+  num4(v) { const n = Number(v); return Number.isFinite(n) ? String(Number(n.toFixed(4))) : ''; },
+  moeda(v) { const n = Number(v); return Number.isFinite(n) ? n.toFixed(2) : ''; },
+  /** Do que foi digitado (pct/valor em texto) para o que cada linha mostra: a coluna calculada e o % exato que o modo "R$" preserva. */
+  derivar(modo, ent, total) {
+    const R = Rateio159, T = Number(total) > 0 ? Number(total) : 0;
+    if (modo === 'valor') {
+      const cents = ent.map(e => { const v = R.num(e.valor); return v > 0 ? R.c(v) : 0; }), soma = cents.reduce((a, b) => a + b, 0), pcts = soma > 0 ? R.distribuir(100000000, cents).map(x => x / 1e6) : cents.map(() => 0);
+      return ent.map((e, i) => ({ pct: this.num4(pcts[i]), valor: e.valor, dpct: pcts[i] }));
+    }
+    const pcts = ent.map(e => { const p = R.numPct(e.pct); return p > 0 ? p : 0; }), un = pcts.map(p => Math.round(p * 1e4)), fecha = un.reduce((a, b) => a + b, 0) === 1000000;
+    const vals = T > 0 ? (fecha ? R.valores(pcts, T) : pcts.map(p => R.r(R.c(T * p / 100)))) : pcts.map(() => null);
+    return ent.map((e, i) => ({ pct: e.pct, valor: vals[i] == null ? '' : this.moeda(vals[i]), dpct: pcts[i] }));
+  },
+  /** { ok, texto } da faixa de soma ("Soma: 100,00% · fecha" / "faltam …"). */
+  soma(modo, ent, total) {
+    const R = Rateio159, T = Number(total) > 0 ? Number(total) : 0;
+    if (modo === 'valor') {
+      const s = ent.reduce((a, e) => { const v = R.num(e.valor); return a + (v > 0 ? R.c(v) : 0); }, 0), t = R.c(T), d = t - s;
+      return d === 0 && t > 0 ? { ok: true, texto: `Soma: ${R.brl(s / 100)} · fecha o aluguel` } : { ok: false, texto: `Soma: ${R.brl(s / 100)} de ${R.brl(T)}${t > 0 ? ` — ${d > 0 ? 'faltam' : 'passam'} ${R.brl(Math.abs(d) / 100)}` : ' (informe o aluguel mínimo / fixo atual)'}` };
+    }
+    const s = ent.reduce((a, e) => { const p = R.numPct(e.pct); return a + (p > 0 ? Math.round(p * 1e4) : 0); }, 0), d = 1000000 - s;
+    return d === 0 ? { ok: true, texto: 'Soma: 100,00% · fecha' } : { ok: false, texto: `Soma: ${R.fpct(s / 1e4)} — ${d > 0 ? 'faltam' : 'passam'} ${R.fpct(Math.abs(d) / 1e4)}` };
+  },
+  linha(p, i, modo, n = 2) {
+    const nm = i === 0 ? ' name="locador"' : '', dc = i === 0 ? ' name="locador_cnpj"' : '', q = i + 1;
+    return `<div class="p159-linha" data-p159-linha data-pct="${esc(String(p.dpct ?? 0))}">
+      <input type="text"${nm} data-p159="nome" value="${esc(p.nome || '')}" ${i === 0 ? 'required' : ''} placeholder="Nome / Razão Social" aria-label="Nome ou razão social do proprietário ${q}" autocomplete="off">
+      <input type="text"${dc} data-p159="documento" value="${esc(p.documento || '')}" inputmode="numeric" maxlength="18" placeholder="CPF ou CNPJ" aria-label="CPF ou CNPJ do proprietário ${q}" autocomplete="off">
+      <input type="text" data-p159="pix" value="${esc(p.pix || '')}" placeholder="Chave PIX ou banco / ag. / conta" aria-label="Chave PIX ou dados bancários do proprietário ${q}" autocomplete="off">
+      <input type="text" data-p159="pct" inputmode="decimal" value="${esc(p.pctTxt ?? '')}" ${modo === 'percentual' ? '' : 'readonly tabindex="-1"'} aria-label="Percentual do proprietário ${q}">
+      <input type="text" data-p159="valor" inputmode="decimal" value="${esc(p.valorTxt ?? '')}" ${modo === 'valor' ? '' : 'readonly tabindex="-1"'} aria-label="Valor em reais do proprietário ${q}">
+      <button type="button" class="iconbtn" data-p159-del ${n > 1 ? '' : 'hidden'} aria-label="Remover proprietário ${q}" title="Remover este proprietário">${ICON.lixo}</button></div>`;
+  },
+  /** Substitui os dois campos antigos (Locador + CNPJ do locador) no formulário de contrato de locação. */
+  bloco(c) {
+    const R = Rateio159, modo = R.modo(c); let rows = null;
+    if (typeof c.proprietarios_json === 'string' && c.proprietarios_json) { // redesenho do formulário (troca de tipo etc.): vale o que estava na tela
+      try { rows = JSON.parse(c.proprietarios_json); } catch { rows = null; }
+      if (Array.isArray(rows) && rows.length) { if (c.locador != null) rows[0].nome = c.locador; if (c.locador_cnpj != null) rows[0].documento = c.locador_cnpj; } else rows = null;
+    }
+    if (!rows) {
+      const l = R.lista(c);
+      rows = (l.length ? l : [{ nome: c.locador || '', documento: c.locador_cnpj || '', pix: '', pct: 100, valor: R.r(R.c(c.valor_atual)) }]).map(p => ({ nome: p.nome, documento: p.documento, pix: p.pix, pct: this.num4(p.pct), valor: this.moeda(p.valor) }));
+    }
+    const ent = rows.map(r => ({ nome: r.nome, documento: r.documento, pix: r.pix, pct: r.pct, valor: r.valor })), d = this.derivar(modo, ent, c.valor_atual), sm = this.soma(modo, ent, c.valor_atual);
+    const lin = ent.map((e, i) => this.linha({ ...e, dpct: d[i].dpct, pctTxt: modo === 'percentual' ? e.pct : d[i].pct, valorTxt: modo === 'valor' ? e.valor : d[i].valor }, i, modo, ent.length)).join('');
+    return `<div class="field full" data-p159-box>
+      <div class="p159-top"><label class="lbl" style="margin:0">Proprietários / Beneficiários do aluguel</label>
+        <div class="row" style="gap:8px;align-items:center"><label class="lbl" for="f_rateio_modo" style="margin:0">Rateio</label><select id="f_rateio_modo" name="rateio_modo" data-p159-modo><option value="percentual" ${modo === 'percentual' ? 'selected' : ''}>Por percentual (%)</option><option value="valor" ${modo === 'valor' ? 'selected' : ''}>Por valor (R$)</option></select></div></div>
+      <div class="p159-cab" aria-hidden="true"><span>Nome / Razão Social</span><span>CPF / CNPJ</span><span>Chave PIX / Dados bancários (opcional)</span><span>%</span><span>R$ / mês</span><span></span></div>
+      <div data-p159-linhas>${lin}</div>
+      <div class="p159-bar"><button type="button" class="btn sec sm" data-p159-add>+ Adicionar proprietário</button><span class="p159-soma ${sm.ok ? 'ok' : 'bad'}" data-p159-soma aria-live="polite">${esc(sm.texto)}</span></div>
+      <span class="hint" style="margin-top:4px">Cada proprietário recebe a parte contratada. Nos reajustes (IPCA, IGP-M, % manual ou edição do aluguel) o <b>%</b> fica como está e o <b>R$</b> de cada um é refeito.</span>
+      <input type="hidden" name="proprietarios_json" value="${esc(JSON.stringify(ent))}"></div>`;
+  },
+  /* ---- comportamento (delegado no document: o formulário é redesenhado várias vezes) ---- */
+  caixa() { return typeof document === 'undefined' ? null : document.querySelector('[data-p159-box]'); },
+  total() { const el = document.querySelector('[name="valor_atual"]'); const n = el ? Number(String(el.value).replace(',', '.')) : 0; return n > 0 ? n : 0; },
+  linhasDe(box) { return [...box.querySelectorAll('[data-p159-linha]')]; },
+  ler(box) {
+    return this.linhasDe(box).map(l => { const g = k => l.querySelector(`[data-p159="${k}"]`); return { nome: g('nome').value.trim(), documento: g('documento').value.trim(), pix: g('pix').value.trim(), pct: g('pct').value, valor: g('valor').value }; });
+  },
+  modoDe(box) { return box.querySelector('[data-p159-modo]').value === 'valor' ? 'valor' : 'percentual'; },
+  /** Reescreve as colunas calculadas (somente leitura), o % exato de cada linha, a faixa de soma e o campo oculto. */
+  recalc(box, { escalar = false } = {}) {
+    const R = Rateio159, modo = this.modoDe(box), ent = this.ler(box), linhas = this.linhasDe(box), T = this.total();
+    if (modo === 'valor' && escalar) { // o aluguel mudou: o % de cada um fica e o R$ é refeito (soma = aluguel)
+      const pcts = linhas.map(l => Number(l.dataset.pct) || 0), soma = pcts.reduce((a, b) => a + b, 0);
+      if (soma > 0 && T > 0) { const v = R.valores(pcts, T); linhas.forEach((l, i) => { l.querySelector('[data-p159="valor"]').value = this.moeda(v[i]); }); ent.forEach((e, i) => { e.valor = this.moeda(v[i]); }); }
+    }
+    const d = this.derivar(modo, ent, T);
+    linhas.forEach((l, i) => {
+      if (modo === 'percentual') l.querySelector('[data-p159="valor"]').value = d[i].valor; else { l.querySelector('[data-p159="pct"]').value = d[i].pct; l.dataset.pct = String(d[i].dpct); }
+    });
+    const sm = this.soma(modo, this.ler(box), T), el = box.querySelector('[data-p159-soma]');
+    if (el) { el.textContent = sm.texto; el.classList.toggle('ok', sm.ok); el.classList.toggle('bad', !sm.ok); }
+    this.sync(box);
+  },
+  sync(box) {
+    const h = box.querySelector('[name="proprietarios_json"]'); if (h) h.value = JSON.stringify(this.ler(box));
+  },
+  /** 1ª linha leva os `name` originais (locador / locador_cnpj); só ela é obrigatória; o lixo só aparece com 2 ou mais. */
+  renumerar(box) {
+    const ls = this.linhasDe(box);
+    ls.forEach((l, i) => {
+      const n = l.querySelector('[data-p159="nome"]'), dc = l.querySelector('[data-p159="documento"]');
+      if (i === 0) { n.setAttribute('name', 'locador'); dc.setAttribute('name', 'locador_cnpj'); n.setAttribute('required', ''); } else { n.removeAttribute('name'); dc.removeAttribute('name'); n.removeAttribute('required'); }
+      l.querySelectorAll('input').forEach(x => { const a = x.getAttribute('aria-label'); if (a) x.setAttribute('aria-label', a.replace(/proprietário \d+/, 'proprietário ' + (i + 1))); });
+      const b = l.querySelector('[data-p159-del]'); if (b) b.hidden = ls.length < 2;
+    });
+  },
+  aoEditar(t) {
+    const box = t.closest('[data-p159-box]'); if (!box) return;
+    const k = t.dataset.p159;
+    if (k === 'pct' || k === 'valor') this.recalc(box); else this.sync(box);
+  },
+  aoMudarModo(sel) {
+    const box = sel.closest('[data-p159-box]'); if (!box) return;
+    const R = Rateio159, novo = sel.value === 'valor' ? 'valor' : 'percentual', antigo = novo === 'valor' ? 'percentual' : 'valor', T = this.total(), linhas = this.linhasDe(box);
+    const ent = this.ler(box);
+    if (novo === 'valor') { // % → R$: cada um vira editável já com o valor calculado
+      const d = this.derivar('percentual', ent, T);
+      linhas.forEach((l, i) => { l.querySelector('[data-p159="valor"]').value = d[i].valor; });
+    } else { // R$ → %: o % equivalente (4 casas, soma exata 100,0000) vira editável
+      const cents = ent.map(e => { const v = R.num(e.valor); return v > 0 ? R.c(v) : 0; }), soma = cents.reduce((a, b) => a + b, 0);
+      const p = soma > 0 ? R.distribuir(1000000, cents).map(x => x / 1e4) : cents.map(() => 0);
+      linhas.forEach((l, i) => { l.querySelector('[data-p159="pct"]').value = this.num4(p[i]); });
+    }
+    linhas.forEach(l => { const pc = l.querySelector('[data-p159="pct"]'), vl = l.querySelector('[data-p159="valor"]'); const ed = novo === 'percentual' ? pc : vl, ro = novo === 'percentual' ? vl : pc;
+      ed.removeAttribute('readonly'); ed.removeAttribute('tabindex'); ro.setAttribute('readonly', ''); ro.setAttribute('tabindex', '-1'); });
+    this.recalc(box);
+  },
+  adicionar(box) {
+    const ls = this.linhasDe(box); if (ls.length >= Rateio159.MAX) return UI.toast(`No máximo ${Rateio159.MAX} proprietários por contrato.`);
+    const modo = this.modoDe(box), R = Rateio159;
+    let pct = ''; if (modo === 'percentual') { const s = this.ler(box).reduce((a, e) => a + Math.round((R.numPct(e.pct) || 0) * 1e4), 0); if (s < 1000000) pct = this.num4((1000000 - s) / 1e4); }
+    const tpl = document.createElement('template'); tpl.innerHTML = this.linha({ nome: '', documento: '', pix: '', dpct: 0, pctTxt: pct, valorTxt: '' }, ls.length, modo);
+    box.querySelector('[data-p159-linhas]').appendChild(tpl.content); this.renumerar(box); this.recalc(box);
+    const novo = this.linhasDe(box).at(-1); novo.querySelector('[data-p159="nome"]').focus();
+  },
+  remover(btn) {
+    const box = btn.closest('[data-p159-box]'); if (!box) return; const ls = this.linhasDe(box);
+    if (ls.length < 2) return UI.toast('O contrato precisa de ao menos um proprietário.');
+    btn.closest('[data-p159-linha]').remove(); this.renumerar(box); this.recalc(box);
+  },
+  /** Histórico de reajustes: depois de cada linha que tem detalhe por proprietário, uma linha extra com `nome % · de → para`. `hist` na ordem em que a tabela mostra
+   *  (do mais novo ao mais antigo); `inicio` é o começo exato da linha de cada item; `colspan` = nº de colunas da tabela. Só insere o que achar (nunca quebra a tabela). */
+  injetarHist(html, hist, inicio, colspan) {
+    let cursor = 0, out = '', ultimo = 0;
+    for (const h of hist) {
+      const ini = html.indexOf(inicio(h), cursor); if (ini < 0) continue;
+      const fim = html.indexOf('</tr>', ini); if (fim < 0) continue;
+      cursor = fim + 5;
+      if (!Array.isArray(h.rateio) || !h.rateio.length) continue;
+      out += html.slice(ultimo, cursor) + `<tr class="p159-hrat"><td colspan="${colspan}">Rateio: ${h.rateio.map(p => `${esc(p.nome)} ${Fmt.pct(p.pct, 2)} · ${Fmt.brl(p.de)} → ${Fmt.brl(p.para)}`).join(' | ')}</td></tr>`;
+      ultimo = cursor;
+    }
+    return out + html.slice(ultimo);
+  },
+  /** Ficha da loja: os proprietários do contrato com % e R$ (contrato antigo: o locador único com 100 %). */
+  fichaLista(doc, props) {
+    const modo = Rateio159.modo(doc), mono = props.length > 1;
+    return `<div>${props.map(p => `<div class="p159-fi"><b>${esc(p.nome)}</b>${p.documento ? ` <span class="mono hint">${esc(p.documento)}</span>` : ''} · <span class="pill info">${Fmt.pct(p.pct, 2)}</span> <span class="mono">${Fmt.brl(p.valor)}</span>${p.pix ? `<div class="cell-sub">PIX / banco: ${esc(p.pix)}</div>` : ''}</div>`).join('')}
+      ${mono ? `<div class="cell-sub">Rateio por ${modo === 'valor' ? 'valor (R$)' : 'percentual (%)'}; a soma fecha o aluguel mínimo.</div>` : ''}</div>`;
+  },
+};
+
+(function ligarCamadas159() {
+  const seguro = (nome, fn) => { try { fn(); } catch (e) { console.error('v15.9 · camada "' + nome + '" não foi ligada:', e); } };
+  seguro('validar/salvar', () => {
+    /* ---- 1 · validação e gravação do contrato ---- */
+    const _val = ContratosLocacao.validar, _sal = ContratosLocacao.salvar;
+    ContratosLocacao.validar = function (d, id = null) {
+      const e = _val.call(this, d, id);
+      if (this.tipo(d) === 'locacao' && d && d.proprietarios_json) { const r = Rateio159.preparar(d, id ? this.get(id) || {} : {}); r.erros.forEach(x => { if (!e.includes(x)) e.push(x); }); }
+      return e;
+    };
+    ContratosLocacao.salvar = async function (id, dados, detalhe = '') {
+      if (this.tipo(dados) !== 'locacao') return _sal.call(this, id, dados, detalhe);
+      const r = Rateio159.preparar(dados, (id && this.get(id)) || {});
+      if (r.erros.length) throw new Error('Confira os proprietários: ' + r.erros.join('; ') + '.');
+      return _sal.call(this, id, r.dados, detalhe);
+    };
+
+  });
+  seguro('formulario', () => {
+    /* ---- 2 · formulário: a lista de proprietários no lugar de Locador + CNPJ do locador ---- */
+    const _cl = Contratos.camposLocacao;
+    Contratos.camposLocacao = function (c) {
+      const html = _cl.call(this, c);
+      const a = campo('Locador', 'locador', c.locador, { full: true, attrs: 'required placeholder="Nome ou razão social do locador / administradora"' });
+      const b = campo('CNPJ do locador', 'locador_cnpj', c.locador_cnpj || '', { attrs: 'inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" autocomplete="off"', dica: 'Opcional. A IA preenche pelo contrato.' });
+      if (!html.includes(a) || !html.includes(b)) return html; // a marcação mudou: não mexe
+      Prop159UI.css();
+      return html.replace(a, () => Prop159UI.bloco(c)).replace(b, () => '');
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('input', e => {
+        const t = e.target; if (!t || !t.matches) return;
+        if (t.matches('[data-p159]')) return Prop159UI.aoEditar(t);
+        if (t.matches('[name="valor_atual"]')) { const box = Prop159UI.caixa(); if (box) Prop159UI.recalc(box, { escalar: true }); }
+      }, true);
+      document.addEventListener('change', e => { const t = e.target; if (t && t.matches && t.matches('[data-p159-modo]')) Prop159UI.aoMudarModo(t); }, true);
+      document.addEventListener('click', e => {
+        const t = e.target && e.target.closest ? e.target.closest('[data-p159-add],[data-p159-del]') : null; if (!t) return;
+        e.preventDefault(); if (t.matches('[data-p159-add]')) Prop159UI.adicionar(t.closest('[data-p159-box]')); else Prop159UI.remover(t);
+      }, true);
+    }
+
+  });
+  seguro('ficha e historico', () => {
+    /* ---- 3 · ficha da loja (Contrato e Aluguel): proprietários, rateio e o detalhe nos reajustes ---- */
+    const _ab = Lojas.abaContrato;
+    Lojas.abaContrato = function (l) {
+      let html = _ab.call(this, l);
+      try {
+        const cl = this.contratoLoja(l); if (cl.fonte !== 'global') return html;
+        const props = Rateio159.lista(cl.doc); if (!props.length) return html;
+        Prop159UI.css();
+        const velho = this.item('Locador', esc(cl.view.locador));
+        if (html.includes(velho)) html = html.replace(velho, () => this.item(props.length > 1 ? 'Proprietários / Locadores' : 'Locador', Prop159UI.fichaLista(cl.doc, props)));
+        const hist = (cl.view.historico || []).slice().reverse();
+        if (hist.some(h => Array.isArray(h.rateio) && h.rateio.length)) html = Prop159UI.injetarHist(html, hist, h => `<tr><td class="mono">${Fmt.data(h.data)}</td><td>${esc(h.indice)} ${Fmt.pct(h.percentual)}</td>`, 4);
+      } catch (e) { console.warn('v15.9 · ficha do contrato:', e); }
+      return html;
+    };
+    /* Módulo 3 · Contratos › Recalcular › histórico de reajustes do contrato */
+    const _hh = Reajustes11.histHTML;
+    Reajustes11.histHTML = function (c) {
+      const html = _hh.call(this, c);
+      try {
+        const hist = (c.historico_reajustes || []).slice().reverse();
+        if (!html || !hist.some(h => Array.isArray(h.rateio) && h.rateio.length)) return html;
+        Prop159UI.css();
+        return Prop159UI.injetarHist(html, hist, x => `<tr><td class="mono">${Fmt.data(x.data)}</td><td>${esc(x.indice || '')} ${Fmt.pct(x.percentual)}</td>`, 5);
+      } catch { return html; }
+    };
+
+  });
+  seguro('projecao', () => {
+    /* ---- 4 · Projeção de Ocupação / motor de aluguel: o aluguel final de cada mês repartido entre os proprietários ---- */
+    const _lh = ProjecaoOcupacao.linhaHTML;
+    ProjecaoOcupacao.linhaHTML = function (l, ed, passado) {
+      const html = _lh.call(this, l, ed, passado);
+      try {
+        const ps = Rateio159.lista(l.contrato); if (ps.length < 2) return html;
+        Prop159UI.css();
+        const rat = Rateio159.aplicarValor(ps, l.final), det = `<div class="cell-sub p159-rat" title="Rateio do aluguel final do mês entre os proprietários do contrato">${rat.map(p => `${esc(p.nome)} ${Fmt.pct(p.pct, 2)} · ${Fmt.brl(p.valor)}`).join(' | ')}</div>`;
+        const marca = '</td>\n      <td>', i = html.lastIndexOf(marca); return i < 0 ? html : html.slice(0, i) + det + html.slice(i);
+      } catch { return html; }
+    };
+    const _pl = MotorAluguel.plano;
+    MotorAluguel.plano = function (r, api) {
+      const p = _pl.call(this, r, api);
+      try {
+        p.upserts.forEach(u => {
+          const l = r.linhas.find(x => this.idLinha(r.mes, x.cc) === u.id), ps = l ? Rateio159.lista(l.contrato) : []; if (ps.length < 2) return;
+          u.obs += ` · Rateio entre proprietários: ${Rateio159.aplicarValor(ps, l.final).map(x => `${x.nome} ${Rateio159.fpct(x.pct)} = ${Fmt.brl(x.valor)}`).join('; ')}`;
+        });
+      } catch { /* o rateio é informativo: nunca trava o motor */ }
+      return p;
+    };
+    const _sy = MotorAluguel.sincronizar;
+    MotorAluguel.sincronizar = async function (meses, motivo = 'manual') {
+      const res = await _sy.call(this, meses, motivo);
+      if (!res) return res;
+      try {
+        const api = FCX.api(); if (!api) return res;
+        for (const mes of res.map(x => x.mes)) {
+          const r = this.calcular(mes, api); if (!r) continue;
+          const rateio = r.linhas.map(l => { const ps = Rateio159.lista(l.contrato); return ps.length > 1 ? { contrato: l.contrato.id, loja: l.cc.nome, final: l.final, proprietarios: Rateio159.aplicarValor(ps, l.final).map(p => ({ nome: p.nome, documento: p.documento, pct: p.pct, valor: p.valor })) } : null; }).filter(Boolean);
+          const { id: _i, ...x } = Repo.get('aluguel_projecoes', mes) || {};
+          if (JSON.stringify(x.rateio || []) === JSON.stringify(rateio) || (!rateio.length && !x.rateio)) continue;
+          await Repo.salvar('aluguel_projecoes', mes, { ...x, mes, rateio }, { semAudit: true });
+        }
+      } catch (e) { console.warn('v15.9 · rateio na projeção:', e); }
+      return res;
+    };
+  });
+})();
+
+/** v15.9 · Declaração de Faturamento (Gestão de Lojas › Cadastro de Lojas): escolha do escopo e do período, prévia dos totais e documento A4. */
+const Decl159UI = {
+  K: 'esp-painel:decl159',
+  podeEmitir() { return typeof Auth !== 'undefined' && Auth.can('lojas.ver') && Auth.can('pe.ver'); },
+  lembrar(ler, v) {
+    try { const k = this.K + (typeof Ambiente !== 'undefined' ? Ambiente.sufixo : ''); if (ler) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento */ }
+    return null;
+  },
+  /** O faturamento de cada loja por mês: o do Ponto de Equilíbrio (informado ou importado) e, depois, o histórico de "Importar Vendas". Meta: a orçada no PE. */
+  acc() {
+    return {
+      realizado: (id, ym) => {
+        const [a, mm] = ym.split('-'), pe = Repo.get('pe_simulador', a), f = pe && pe.fat && pe.fat[id];
+        const v = f ? (f[mm] ?? f[String(+mm)] ?? f[ym]) : null, o = pe && pe.fatOrigem && pe.fatOrigem[id] && pe.fatOrigem[id][mm];
+        if (v != null && v !== '' && Number(v) > 0 && o !== 'simulacao') return Number(v);
+        const h = Repo.get('lojas_faturamento', id)?.meses?.[ym]; return h && Number(h.valor) > 0 ? Number(h.valor) : null;
+      },
+      meta: (id, ym) => { const [a, mm] = ym.split('-'), v = Repo.get('pe_simulador', a)?.meta?.[id]?.[mm]; return Number(v) > 0 ? Number(v) : null; },
+    };
+  },
+  opcoes(d) {
+    const lojas = Repo.todos('lojas'), hoje = Datas.hojeISO();
+    const esc_ = d.escopo === 'cnpj' ? { tipo: 'cnpj', cnpj: Decl159.dig(d.cnpj) } : { tipo: 'matriz' };
+    const meses = Decl159.meses({ tipo: d.per === 'ano' ? 'ano' : '12m', ano: Number(d.ano) || Number(hoje.slice(0, 4)), hoje });
+    const dosLojas = Decl159.lojasDoEscopo(lojas, esc_, { inativas: !!d.inativas });
+    return { lojas, escopo: esc_, meses, dosLojas, incluirMeta: !!d.meta };
+  },
+  calcular(d) {
+    const o = this.opcoes(d), acc = this.acc(), C = Decl159.consolidar({ lojas: o.dosLojas, meses: o.meses, acc, incluirMeta: o.incluirMeta });
+    const comMeta = o.incluirMeta ? C : Decl159.consolidar({ lojas: o.dosLojas, meses: o.meses, acc, incluirMeta: true });
+    return { ...o, C, extraMeta: comMeta.linhas.filter(x => x.v != null && x.fonte !== 'realizado').map(x => x.ym), entidade: Decl159.entidade(o.lojas, o.escopo) };
+  },
+  async carregarContabil() { // Módulo Contábil (só com o servidor Netlify e a permissão de leitura): sócios (QSA) e contador / CRC por CNPJ
+    try { if (!(typeof Cloud !== 'undefined' && Cloud.base && Cloud.base.netlify)) return []; const r = await Cloud.base._req('GET', '/api/contabil/empresas'); return Array.isArray(r && r.empresas) ? r.empresas : []; } catch { return []; }
+  },
+  abrir() {
+    if (!this.podeEmitir()) return UI.toast('Seu acesso não inclui a Declaração de Faturamento (exige ver Lojas e o Ponto de Equilíbrio).');
+    if (!['lojas', 'pe_simulador', 'lojas_faturamento'].every(c => Repo.prontas.has(c))) return UI.toast('Aguarde: o cadastro de lojas e as vendas ainda estão carregando.');
+    Prop159UI.css();
+    const lojas = Repo.todos('lojas'), cn = Decl159.cnpjs(lojas), mat = Decl159.lojaMatriz(lojas), hoje = Datas.hojeISO(), ano = Number(hoje.slice(0, 4));
+    const lem = this.lembrar(true) || {}, dfc = (typeof FluxoDFC !== 'undefined' && FluxoDFC.lembrar06 ? FluxoDFC.lembrar06(true) : null) || {}, s1 = dfc.s1 || {}, s2 = dfc.s2 || {};
+    const sem = !mat, entM = mat ? Decl159.entidade(lojas, { tipo: 'matriz' }) : null;
+    const opCn = cn.map(x => [x.cnpj, `${x.matriz ? '[Matriz] ' : ''}${x.razao || 'Sem razão social'} · ${CNPJ.formatar(x.cnpj)} · ${x.ativas} loja(s) ativa(s)`]);
+    const anos = [...new Set([ano + 1, ano, ano - 1, ano - 2])].sort((a, b) => b - a);
+    UI.modal({
+      titulo: 'Emitir Declaração de Faturamento', largo: true,
+      corpo: `<p class="hint" style="margin-top:0">Documento oficial em A4 (retrato) com o faturamento bruto mensal, lido das vendas já importadas (Importar Vendas / Ponto de Equilíbrio), com o bloco duplo de assinaturas do sócio e do contador.</p>
+        <div class="form-grid">
+          <fieldset class="full ct-grupo"><legend>Escopo</legend>
+            <label class="check"><input type="radio" name="escopo" value="matriz" ${sem ? 'disabled' : 'checked'}> Empresa Matriz · consolidado de todas as filiais ativas do grupo${entM ? `<span class="hint"> — ${esc(entM.razao || 'Matriz')} · ${esc(CNPJ.formatar(entM.cnpj))}</span>` : ''}</label>
+            ${sem ? `<div class="hint">Nenhuma loja está marcada como Matriz: abra a ficha da loja da matriz (Gestão de Lojas) e marque “Esta unidade é a Empresa Matriz”. Enquanto isso, use “Por CNPJ”.</div>` : ''}
+            <label class="check"><input type="radio" name="escopo" value="cnpj" ${sem ? 'checked' : ''}> Por CNPJ (todas as lojas daquele CNPJ)</label>
+            ${campo('CNPJ', 'cnpj', (cn.find(x => x.matriz) || cn[0] || {}).cnpj || '', { opcoes: opCn.length ? opCn : [['', 'Nenhum CNPJ cadastrado nas lojas']], full: true })}
+          </fieldset>
+          <fieldset class="full ct-grupo"><legend>Período</legend>
+            <label class="check"><input type="radio" name="per" value="12m" checked> Últimos 12 meses (até o último mês fechado)</label>
+            <label class="check"><input type="radio" name="per" value="ano"> Ano-calendário</label>${campo('Ano', 'ano', String(ano), { opcoes: anos.map(a => [String(a), String(a)]) })}
+            <label class="check"><input type="checkbox" name="meta"> Incluir a <b>meta orçada</b> dos meses ainda sem realizado (ex.: dezembro), sinalizada na declaração</label>
+            <label class="check"><input type="checkbox" name="inativas"> Incluir lojas inativas que faturaram no período</label>
+            <div class="d159-res" data-d159-res aria-live="polite"></div>
+          </fieldset>
+          <fieldset class="full ct-grupo"><legend>Emissão e assinaturas</legend><div class="form-grid">
+            ${campo('Local', 'local', lem.local || [entM && entM.cidade, entM && entM.uf].filter(Boolean).join('/') || 'Recife/PE')}${campo('Data de emissão', 'data', hoje, { tipo: 'date' })}
+            ${campo('Sócio / Representante Legal · Nome', 'socio_nome', (lem.socio || {}).nome || s1.nome || '', { attrs: 'maxlength="80" autocomplete="off"' })}${campo('Sócio · CPF', 'socio_cpf', (lem.socio || {}).cpf || '', { attrs: 'inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off"' })}
+            ${campo('Contador Responsável · Nome', 'cont_nome', (lem.contador || {}).nome || s2.nome || '', { attrs: 'maxlength="80" autocomplete="off"' })}${campo('Contador · CPF', 'cont_cpf', (lem.contador || {}).cpf || '', { attrs: 'inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off"' })}
+            ${campo('Contador · Registro no CRC', 'cont_crc', (lem.contador || {}).crc || s2.registro || '', { full: true, attrs: 'maxlength="40" placeholder="Ex.: CRC-PE 000000/O-0"', dica: '<span data-d159-auto></span>' })}
+          </div></fieldset>
+          <div class="full" data-d159-erros role="alert" aria-live="polite"></div>
+        </div>`,
+      acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: 'Gerar pré-visualização A4', fechar: false, acao: m => { this.gerar(m); return false; } }],
+      aoAbrir: m => {
+        const atualizar = () => this.resumo(m), preencher = () => this.preencherContabil(m);
+        m.addEventListener('change', () => { atualizar(); preencher(); }); atualizar();
+        this.carregarContabil().then(emps => { m._emps = emps; if (m.isConnected) preencher(); });
+      },
+    });
+  },
+  /** Faixa com o que será declarado (antes de gerar): unidades, período, total e avisos de meses sem dado ou só com meta. */
+  resumo(m) {
+    const box = $('[data-d159-res]', m); if (!box) return;
+    const d = UI.lerForm(m), r = this.calcular(d), C = r.C, f = ym => Decl159.rotMes3(ym), avisos = [];
+    if (!r.dosLojas.length) avisos.push('Nenhuma loja neste escopo.');
+    if (C.faltantes.length) avisos.push(`Sem faturamento apurado em: ${C.faltantes.map(f).join(', ')} (esses meses não entram na declaração).`);
+    if (!d.meta && r.extraMeta.length) avisos.push(`Há meta orçada para ${r.extraMeta.map(f).join(', ')}: marque “Incluir a meta orçada…” se quiser incluir (ficará sinalizada).`);
+    box.innerHTML = `<b>${r.dosLojas.length}</b> unidade(s) · ${esc(Decl159.periodoTxt(C.linhas) || '—')} · <b>${C.nMeses}</b> mês(es) com faturamento · total <b>${Fmt.brl(C.total)}</b> · média <b>${Fmt.brl(C.media)}</b>${avisos.map(a => `<div class="hint bad">${esc(a)}</div>`).join('')}`;
+  },
+  /** Preenche sócio e contador a partir do Módulo Contábil (QSA e CRC do CNPJ), sem sobrescrever o que a pessoa digitou. */
+  preencherContabil(m) {
+    const emps = m._emps || []; if (!emps.length) return;
+    const d = UI.lerForm(m), r = this.calcular(d), cnpj = r.entidade && r.entidade.cnpj; if (!cnpj) return;
+    const e = emps.find(x => Decl159.dig(x.cnpj) === cnpj); if (!e) return;
+    const set = (nome, v) => { const el = $(`[name="${nome}"]`, m); if (!el || !v) return false; if (el.value.trim() && el.dataset.auto !== '1') return false; el.value = v; el.dataset.auto = '1'; return true; };
+    m.addEventListener('input', ev => { if (ev.isTrusted && ev.target.dataset) ev.target.dataset.auto = ''; }, { once: false });
+    const so = (e.socios || []).find(s => /administra/i.test(s.qualificacao || '')) || (e.socios || [])[0] || null, c = e.contador || {};
+    const a = [so && set('socio_nome', so.nome), so && Decl159.dig(so.documento).length === 11 && set('socio_cpf', Decl159.cpfF(so.documento)), set('cont_nome', c.nome), set('cont_crc', c.crc ? (/^CRC/i.test(c.crc) ? c.crc : 'CRC ' + c.crc) : '')].some(Boolean);
+    const aviso = $('[data-d159-auto]', m); if (aviso && a) aviso.textContent = 'Sócio e contador preenchidos a partir do Módulo Contábil (confira antes de assinar).';
+  },
+  gerar(m) {
+    const d = UI.lerForm(m), box = $('[data-d159-erros]', m), er = [];
+    const r = this.calcular(d), E = r.entidade;
+    if (!E) er.push(d.escopo === 'cnpj' ? 'Escolha um CNPJ cadastrado nas lojas.' : DFC_MATRIZ.MSG08.SEM_MATRIZ);
+    else { if (!E.razao) er.push('A loja representante do CNPJ não tem Razão Social no Cadastro de Lojas: preencha a ficha da loja (use “Consultar Receita”).'); if (!CNPJ.valido(E.cnpj)) er.push('O CNPJ da empresa no Cadastro de Lojas está em branco ou inválido: corrija na ficha da loja.'); }
+    if (!r.dosLojas.length) er.push('Nenhuma loja neste escopo.');
+    if (!r.C.nMeses) er.push('Não há faturamento apurado no período escolhido (importe as vendas ou inclua a meta orçada).');
+    ['socio_cpf', 'cont_cpf'].forEach(k => { const v = String(d[k] || '').trim(); if (v && !CPF.valido(v)) er.push(`O CPF ${k === 'socio_cpf' ? 'do sócio' : 'do contador'} é inválido (confira os dígitos).`); });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) er.push('Informe a data de emissão.');
+    if (box) box.innerHTML = er.length ? `<div class="note warn"><b>Falta ajustar:</b><ul style="margin:4px 0 0 18px">${er.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+    if (er.length) return UI.toast(er[0]);
+    this.lembrar(false, { local: d.local, socio: { nome: d.socio_nome, cpf: d.socio_cpf }, contador: { nome: d.cont_nome, cpf: d.cont_cpf, crc: d.cont_crc } });
+    const corpo = Decl159.corpo({ entidade: E, escopo: r.escopo, consolidado: r.C, nLojas: r.dosLojas.length, local: String(d.local || '').trim(), data: d.data, socio: { nome: String(d.socio_nome || '').trim(), cpf: d.socio_cpf }, contador: { nome: String(d.cont_nome || '').trim(), cpf: d.cont_cpf, crc: String(d.cont_crc || '').trim() }, logo: LOGO_NAVY, emitidoEm: new Date().toLocaleString('pt-BR') });
+    const html = Documento.montar('Declaração de Faturamento', corpo, { css: Decl159.css(), margem: '16mm 16mm' });
+    const rot = `${E.razao} · ${Decl159.periodoTxt(r.C.linhas)}${r.escopo.tipo === 'matriz' ? ' · consolidado' : ''}`;
+    try { Audit.registrar({ modulo: 'lojas', acao: 'emitiu', entidade: 'documento', entidadeId: 'declaracao-faturamento-' + E.cnpj + '-' + d.data, rotulo: 'Declaração de Faturamento · ' + rot, detalhe: `${r.dosLojas.length} unidade(s) · ${r.C.nMeses} mês(es) · total ${Fmt.brl(r.C.total)}${r.C.temMeta ? ' · inclui meta' : ''}`, mudancas: [] }); } catch { /* auditoria nunca trava a emissão */ }
+    Documento.previaA4('Declaração de Faturamento', html, Documento.nomeArquivo(`Declaracao_Faturamento_${E.razao}_${Decl159.periodoTxt(r.C.linhas)}`));
+  },
+  acao(a) { if (a === 'd159-abrir') return this.abrir(); },
+};
+ROTEADOR.push([/^d159-/, () => Decl159UI]);
+(function ligarBotaoDecl159() {
+  const _rd = Lojas.render;
+  Lojas.render = function () {
+    const html = _rd.call(this);
+    try {
+      if (this.ui.sel || typeof html !== 'string' || !Decl159UI.podeEmitir()) return html;
+      const marca = '<button class="btn sec" data-a="lj-resumo-rede">', i = html.indexOf(marca); if (i < 0) return html;
+      const fim = html.indexOf('</button>', i) + 9;
+      return html.slice(0, fim) + `<button class="btn sec" data-a="d159-abrir" title="Faturamento bruto mensal da Matriz (consolidado) ou de um CNPJ, em A4 com assinaturas do sócio e do contador">${ICON.pdf} Emitir Declaração de Faturamento</button>` + html.slice(fim);
+    } catch { return html; }
+  };
+})();
+/* ---- fim do hotfix v15.9 ---- */
+
 Tema.aplicar(Tema.atual());
 (async function iniciar() {
   $('#main').innerHTML = '<div class="panel" style="margin-top:30px"><p class="muted" style="margin:0">Conectando ao Painel de Gestão…</p></div>';

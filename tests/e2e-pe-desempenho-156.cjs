@@ -38,7 +38,7 @@ const derrubar = async () => { if (srv) { srv.kill('SIGTERM'); await sleep(500);
   p.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|ERR_TUNNEL|Failed to load|net::|404|401|403|409|429|502|503/.test(m.text())) erros.push(m.text()); });
   p.on('dialog', d => d.dismiss().catch(() => { }));
   await p.addInitScript(() => {
-    window.__QA_SEM_TRAVA_BACKUP = true;
+    window.__QA_SEM_TRAVA_BACKUP = true; window.__QA_MODAL_AUTO_OK = true;
     window.__t0 = 0; ['click', 'change', 'input'].forEach(ev => document.addEventListener(ev, () => { window.__t0 = performance.now(); }, true));
   });
   await p.goto(U);

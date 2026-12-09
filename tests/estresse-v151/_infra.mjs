@@ -39,7 +39,7 @@ export async function abrirPainel(browser, url, { medirQuadros = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 } }), p = await ctx.newPage(), erros = [];
   await p.route(/fonts\.g|awesomeapi|open-meteo|servicodados\.ibge/, r => r.abort());
   await p.route(/cdnjs/, r => r.abort()); /* bibliotecas externas não são necessárias para a Conciliação */
-  await p.addInitScript(() => { window.__QA_SEM_TRAVA_BACKUP = true; });
+  await p.addInitScript(() => { window.__QA_SEM_TRAVA_BACKUP = true; window.__QA_MODAL_AUTO_OK = true; });
   if (medirQuadros) await p.addInitScript(() => {
     window.__fr = { gaps: [], max: 0, n: 0 }; window.__lt = []; let ult = performance.now();
     /* o relógio de quadros avança de 16,7 em 16,7 ms: 3 quadros = 50,0 ms (tarefa de até ~50 ms). Só conta como BLOQUEADO o que passa de 55 ms; as tarefas longas (≥ 50 ms, definição do Chrome) são contadas à parte e têm de ser 0 */

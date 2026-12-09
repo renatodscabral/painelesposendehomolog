@@ -131,6 +131,11 @@ export const COLECOES_MATRIZ = {
    e só ele — o resto da coleção config (parâmetros do sistema, IEO, saldos…) segue só do Master. Excluir o documento continua só com o Master. */
 export const DOCS_MATRIZ = {
   'config/dfc': [['fcx.dfc.ver'], ['fcx.dfc.regras']],
+  /* v15.8 · a Auditoria de Adquirentes › Regras de Taxa Contratuais grava o Aluguel de POS (config/pos_aluguel) e as Empresas / CNPJ (config/empresas) com a permissão
+     "Regras de taxa" (retaguarda.adq.taxas) — era o que a tela já oferecia (botões liberados por esta permissão), mas o servidor só aceitava o Master: quem tinha a permissão via o botão,
+     clicava em Salvar e a gravação era recusada. Agora a tela e o servidor concordam. Excluir os documentos continua só com o Master. */
+  'config/pos_aluguel': [['retaguarda.adq.ver'], ['retaguarda.adq.taxas']],
+  'config/empresas': [['retaguarda.adq.ver'], ['retaguarda.adq.taxas']],
 };
 const semAmb = c => String(c).replace(/^amb\/[^/]+\//, '');
 /** A matriz libera esta leitura ('r') ou gravação ('w')? (só para as coleções e documentos da lista acima; Loja nunca grava por aqui) */

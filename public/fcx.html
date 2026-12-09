@@ -1120,6 +1120,7 @@ async function saveOrcamento(){ await window.storage.set('esp2:orcamento', JSON.
 let _autosaveTimer = null;
 let _autosavePending = false;
 async function persistAll(){
+  __stor157.n++; // v15.7: o PainelCargaModal só conclui depois que o salvamento terminar
   try{
     await fcxSet152('esp2:config', JSON.stringify(state.config), true);
     await fcxSet152('esp2:salesHistory', JSON.stringify(state.salesHistory), true);
@@ -1134,7 +1135,9 @@ async function persistAll(){
     await fcxSet152('esp2:orcamento', JSON.stringify(state.orcamento), true);
     if(state.orc154) await fcxSet152('esp2:orc154', JSON.stringify(state.orc154), true); // v15.4
     setSaveDot(false);
-  }catch(e){ setSaveDot(true, true); /* tenta novamente na próxima alteração */ }
+    return true;
+  }catch(e){ setSaveDot(true, true); /* tenta novamente na próxima alteração */ return false; }
+  finally{ __stor157.n--; }
 }
 function setSaveDot(unsaved, error){
   const dot = document.getElementById('saveDot');
@@ -1155,11 +1158,329 @@ function scheduleAutosave(){
 window.addEventListener('beforeunload', function(){ if(_autosavePending) persistAll(); });
 
 function showToast(msg){
+  try{ PainelCargaModal.avisou(msg); }catch(e){} // v15.7: o aviso alimenta o resumo da operação em andamento
   const t=document.getElementById('toast');
   t.textContent=msg; t.classList.add('show');
   clearTimeout(window._toastTimer);
   window._toastTimer=setTimeout(()=>t.classList.remove('show'),2200);
 }
+
+/* =====================================================================
+   v15.7 · PainelCargaModal NO FCX — o MESMO componente do painel (spinner + etapa + cronômetro; "✅ Operação Concluída" com tempo total e resumo objetivo,
+   que NÃO fecha sozinho; "❌ Falha na Operação" com o motivo). Aqui o "concluído" só aparece DEPOIS que a nuvem confirmou todas as gravações:
+   as chamadas a window.storage.set e o salvamento automático (persistAll / scheduleAutosave) são contados, e o desfecho espera a contagem zerar.
+   ===================================================================== */
+const PainelCargaModal = {
+  AUTO_FECHAR_MS: 0 /* v15.7: o desfecho NÃO fecha sozinho — fica na tela até a pessoa clicar em OK (ou Fechar, numa falha) */, MAX_ESPERA_MS: 120000, TICK_MS: 250, Z: 1000000, GRACE_MS: 450, OCIOSO_MS: 60000, ASSENTA_MS: 900,
+  _h: null, _estilo: false,
+  /** relógio e temporizadores injetáveis (os testes trocam por versões de brincadeira) */
+  agora() { return Date.now(); },
+  _setInterval(f, ms) { return setInterval(f, ms); },
+  _clearInterval(i) { clearInterval(i); },
+  _setTimeout(f, ms) { return setTimeout(f, ms); },
+  _clearTimeout(i) { clearTimeout(i); },
+  esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+  num: n => Number(n || 0).toLocaleString('pt-BR'),
+  /** 75 s → "01:15s" · 3 725 s → "1:02:05s" */
+  cronometro(ms) {
+    const t = Math.max(0, Math.floor((Number(ms) || 0) / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60, p = n => String(n).padStart(2, '0');
+    return (h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`) + 's'; // v15.7: 00:01s, 00:02s…
+  },
+  /** percentual 0–100 do estado, ou null quando não dá para saber (barra indeterminada) */
+  pct(e) {
+    if (e.pct != null && Number.isFinite(Number(e.pct))) return Math.max(0, Math.min(100, Number(e.pct)));
+    if (e.total > 0 && e.feito != null) return Math.max(0, Math.min(100, e.feito / e.total * 100));
+    return null;
+  },
+  /** a operação já terminou (concluída, com erro ou cancelada)? */
+  final(e) { return ['concluido', 'erro', 'cancelado'].includes(e.fase); },
+  /** HTML puro do cartão para um estado (usado pela tela e pelo teste).
+   *  v15.7 · em andamento: spinner + operação + etapa atual + cronômetro ao vivo (00:01s…). Desfecho: "✅ Operação Concluída" (tempo total + resumo objetivo, botão OK em destaque, NÃO fecha sozinho)
+   *  ou "❌ Falha na Operação" (motivo claro + botão Fechar). */
+  html(e) {
+    const E = this.esc, p = this.pct(e), fim = this.final(e), tempo = this.cronometro((e.fim != null ? e.fim : this.agora()) - e.ini), un = e.unidade || 'linhas';
+    const info = [e.total > 0 && e.feito != null ? `${this.num(e.feito)} de ${this.num(e.total)} ${E(un)}` : e.feito != null ? `${this.num(e.feito)} ${E(un)}` : '', p != null ? `${Math.round(p)}%` : ''].filter(Boolean).join(' · ');
+    const R = e.resumo, tom = e.tom || (e.fase === 'erro' ? 'erro' : (R && R.avisos && R.avisos.length ? 'aviso' : 'ok')), ruim = e.fase === 'erro' || (e.fase === 'concluido' && tom === 'erro') /* rotina que só avisou a falha por toast */, ok = e.fase === 'concluido' && !ruim;
+    const lista = (ls, cls) => (ls || []).length ? `<ul${cls ? ` class="${cls}"` : ''}>${ls.map(l => `<li>${E(l)}</li>`).join('')}</ul>` : '';
+    const resumo = fim && R ? `<div class="mpc19-resumo ${E(tom)}" role="${ruim ? 'alert' : 'status'}">${R.titulo ? `<b>${E(R.titulo)}</b>` : ''}${lista(R.linhas)}${lista(R.avisos, 'av')}</div>` : '';
+    const topo = fim
+      ? `<h2 id="mpc19-t" class="mpc19-fim ${ruim ? 'erro' : 'ok'}">${ok ? '✅ Operação Concluída' : ruim ? '❌ Falha na Operação' : 'Operação cancelada'}</h2>`
+      : `<div class="mpc19-topo"><span class="mpc19-spin" aria-hidden="true"></span><h2 id="mpc19-t">${E(e.titulo)}</h2></div>`;
+    const etapa = e.fase === 'cancelando' ? 'Cancelando… aguardando o fim da etapa em andamento (nada é interrompido no meio de uma gravação).' : fim ? e.titulo : e.etapa;
+    const linha = fim ? `<div class="mpc19-linha mpc19-total"><span class="mpc19-info">Tempo total</span><span class="mpc19-tempo" role="timer" aria-label="Tempo total">${tempo}</span></div>`
+      : `<div class="mpc19-linha"><span class="mpc19-info">${info}</span><span class="mpc19-tempo" role="timer" aria-label="Tempo decorrido">${tempo}</span></div>`;
+    const barra = `<div class="mpc19-barra ${E(e.fase)}" role="progressbar" aria-label="Progresso da operação" aria-valuemin="0" aria-valuemax="100" ${p != null ? `aria-valuenow="${Math.round(p)}"` : ''} ${p == null || fim ? 'hidden' : ''}><i style="width:${p != null ? p.toFixed(1) : 0}%"></i></div>`;
+    const botao = fim ? `${e.detalhes ? '<button class="btn secondary" data-mpc19="detalhes" type="button">Ver detalhes da carga</button>' : ''}<button class="btn ${ruim ? '' : 'mpc19-ok'}" data-mpc19="fechar" type="button">${ruim ? 'Fechar' : 'OK'}</button>`
+      : `<button class="btn secondary" data-mpc19="cancelar" type="button" ${e.cancelavel && e.fase === 'rodando' ? '' : 'disabled'} ${e.cancelavel ? '' : 'hidden'}>Cancelar</button>`;
+    return `<div class="mpc19-fundo" data-mpc19-fundo><div class="mpc19-cartao" role="alertdialog" aria-modal="true" aria-labelledby="mpc19-t" aria-describedby="mpc19-e">
+      ${topo}<p id="mpc19-e" class="mpc19-etapa" aria-live="polite">${E(etapa || '')}</p>${barra}${linha}${resumo}<div class="mpc19-acoes">${botao}</div></div></div>`;
+  },
+  _css() {
+    return `.mpc19-fundo{position:fixed;inset:0;z-index:${this.Z};background:rgba(10,13,35,.62);display:flex;align-items:center;justify-content:center;padding:16px;cursor:progress;}
+      .mpc19-cartao{width:min(480px,100%);max-height:90vh;overflow:auto;background:var(--panel,#fff);color:var(--ink,#151934);border:1px solid var(--line,#E2E4EE);border-radius:var(--radius,14px);box-shadow:var(--shadow-md,0 14px 30px -14px rgba(17,22,63,.4));padding:20px 22px;cursor:default;}
+      .mpc19-topo{display:flex;align-items:center;gap:12px;margin:0 0 4px;} .mpc19-cartao h2{margin:0 0 4px;font-size:17px;} .mpc19-topo h2{margin:0;}
+      .mpc19-fim.ok{color:var(--green,#1D7A4E);font-size:19px;} .mpc19-fim.erro{color:var(--red,#B63A2F);font-size:19px;}
+      .mpc19-spin{flex:none;width:22px;height:22px;border-radius:50%;border:3px solid var(--line,#E2E4EE);border-top-color:var(--brand-light,#3D48A6);animation:mpc19-gira .8s linear infinite;}
+      @keyframes mpc19-gira{to{transform:rotate(360deg)}}
+      .mpc19-etapa{margin:0 0 14px;font-size:13px;color:var(--ink-soft,#585E7F);min-height:1.3em;word-break:break-word;}
+      .mpc19-barra{height:10px;border-radius:99px;background:var(--line-soft,#ECEEF5);overflow:hidden;margin:0 0 4px;} .mpc19-barra[hidden]{display:none;} .mpc19-barra i{display:block;height:100%;border-radius:99px;background:var(--brand-light,#3D48A6);transition:width .25s var(--ease,ease);}
+      @media (prefers-reduced-motion:reduce){.mpc19-spin{animation-duration:2.4s;}.mpc19-barra i{transition:none;}}
+      .mpc19-linha{display:flex;justify-content:space-between;gap:10px;margin:7px 0 0;font-size:12.5px;color:var(--ink-soft,#585E7F);} .mpc19-tempo{font-family:var(--font-mono,monospace);font-variant-numeric:tabular-nums;color:var(--ink,#151934);font-weight:600;}
+      .mpc19-resumo{margin:14px 0 0;padding:10px 12px;border-radius:var(--radius-sm,9px);border:1px solid var(--line,#E2E4EE);border-left:4px solid var(--green,#1D7A4E);background:var(--panel-2,#F8F9FC);font-size:13px;word-break:break-word;}
+      .mpc19-resumo.aviso{border-left-color:var(--gold-2,#966108);} .mpc19-resumo.erro{border-left-color:var(--red,#B63A2F);} .mpc19-resumo ul{margin:6px 0 0;padding-left:18px;} .mpc19-resumo ul.av{color:var(--gold-2,#966108);}
+      .mpc19-acoes{display:flex;justify-content:flex-end;gap:8px;margin:16px 0 0;} .mpc19-acoes .btn[hidden]{display:none;}
+      .mpc19-ok{box-shadow:0 0 0 3px var(--accent-soft,rgba(63,91,216,.28));font-weight:700;min-width:96px;}`;
+  },
+  _estiloOk() {
+    if (this._estilo || typeof document === 'undefined' || !document.head) return;
+    try { const s = document.createElement('style'); s.id = 'mpc19-css'; s.textContent = this._css(); document.head.appendChild(s); this._estilo = true; } catch { /* sem DOM completo (testes) */ }
+  },
+  /** operação em andamento (ou resumo ainda na tela) */
+  ativo() { return this._h && !this._h.fechado ? this._h : null; },
+  _erroCancelamento() { const e = new Error('Operação cancelada pelo usuário.'); e.cancelamento19 = true; return e; },
+  ehCancelamento(e) { return !!(e && e.cancelamento19); },
+  /**
+   * Abre o modal e devolve o "handle" da operação:
+   *   { atualizar({etapa, feito, total, pct, unidade, cancelavel}), verificar() (lança se foi cancelada — chame só em pontos seguros), cancelar(), concluir(resumo), falhar(erro), fechar(), signal, cancelado, mensagem(txt) }
+   * Já havendo uma operação aberta, devolve a mesma (operações aninhadas dividem uma única janela).
+   */
+  abrir(o = {}) {
+    const atual = this.ativo(); if (atual && !atual.final) return atual; if (atual) atual.fechar(); // um resumo anterior ainda na tela é dispensado
+    const M = this, ctl = typeof AbortController !== 'undefined' ? new AbortController() : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
+    const h = {
+      e: { titulo: o.titulo || 'Processando…', etapa: o.etapa || 'Iniciando…', feito: null, total: null, pct: null, unidade: o.unidade || 'linhas', fase: 'rodando', cancelavel: o.cancelavel !== false, ini: M.agora(), fim: null, resumo: null, tom: null },
+      cancelado: false, final: false, fechado: false, mensagens: [], signal: ctl.signal, _ctl: ctl, _tick: null, _auto: null, _raiz: null, _foco: null, _aoFechar: o.aoFechar || null,
+      atualizar(p = {}) { if (this.final) return this; M._atividade(this); for (const k of ['etapa', 'feito', 'total', 'pct', 'unidade', 'cancelavel']) if (p[k] !== undefined) this.e[k] = p[k]; M._pintar(this); return this; },
+      /** ponto seguro: se o usuário cancelou, interrompe a rotina aqui */
+      verificar() { if (this.cancelado) throw M._erroCancelamento(); },
+      cancelar() { if (this.final || this.cancelado || !this.e.cancelavel) return false; this.cancelado = true; this.e.fase = 'cancelando'; try { this._ctl.abort(); } catch { /* sem AbortController */ } M._pintar(this); return true; },
+      mensagem(t) { const s = String(t ?? '').trim(); { const m = /…\s*(\d{1,3})\s*%\s*$/.exec(s); if (m && !this.final && this.e.fase === 'rodando') { this.e.etapa = s.replace(/\s*\d{1,3}\s*%\s*$/, '').trim(); this.e.pct = Math.min(100, +m[1]); M._pintar(this); } } if (s && !/^Lendo (o arquivo|o ERP)…/.test(s) && !this.mensagens.includes(s)) this.mensagens.push(s); },
+      concluir(resumo, tom) { if (this.final) return this; this.final = true; this.e.fase = 'concluido'; this.e.fim = M.agora(); this.e.resumo = resumo || { linhas: this.mensagens.length ? this.mensagens.slice(-6) : ['Operação concluída.'] }; this.e.tom = tom || null; M._parar(this); M._pintar(this); M._autoFechar(this); return this; },
+      falhar(erro) { if (this.final) return this; this.final = true; this.e.fase = 'erro'; this.e.fim = M.agora(); this.e.resumo = { titulo: 'O que aconteceu', linhas: [String((erro && erro.message) || erro || 'Falha inesperada.')] }; M._parar(this); M._pintar(this); M._autoFechar(this); return this; },
+      /** uma pergunta da rotina (confirmação, escolha de conta…) precisa da tela: a janela de progresso some enquanto houver diálogo aberto e volta sozinha */
+      ocultar() { if (this.fechado) return this; if (!this._dlg) { this._pausaIni = M.agora(); this._ultAoOcultar = this._ult; } this._dlg = (this._dlg || 0) + 1; this.oculto = true; if (this._raiz && this._raiz.style) this._raiz.style.display = 'none'; return this; },
+      mostrar() { this._dlg = Math.max(0, (this._dlg || 0) - 1); if (this._dlg > 0 || !this.oculto) return this; if (this._pausaIni != null) { this.e.ini += Math.max(0, M.agora() - this._pausaIni); this._pausaIni = null; } /* o tempo que a pessoa levou para responder não conta no cronômetro */ this.oculto = false; if (this._raiz && this._raiz.style) this._raiz.style.display = ''; M._pintar(this); return this; },
+      encerrarCancelada() { if (this.final) return this; this.final = true; this.e.fase = 'cancelado'; this.e.fim = M.agora(); M._parar(this); this.fechar(); return this; },
+      fechar() { if (this.fechado) return this; this.fechado = true; this.final = true; M._parar(this); M._desmontar(this); if (M._h === this) M._h = null; try { if (this._aoFechar) this._aoFechar(this); } catch { /* ignorar */ } return this; },
+    };
+    this._h = h; this._montar(h); return h;
+  },
+  _montar(h) {
+    if (typeof document === 'undefined' || !document.body) return;
+    try {
+      this._estiloOk(); h._foco = document.activeElement || null;
+      const r = document.createElement('div'); r.id = 'mpc19-raiz'; h._raiz = r; document.body.appendChild(r);
+      r.addEventListener('click', ev => { const b = ev.target && ev.target.closest ? ev.target.closest('[data-mpc19]') : null; if (!b) return; const ac = b.getAttribute('data-mpc19'); if (ac === 'cancelar') h.cancelar(); else if (ac === 'fechar') h.fechar(); else if (ac === 'detalhes' && typeof h.e.detalhes === 'function') { try { h._raiz.style.display = 'none'; Promise.resolve(h.e.detalhes()).catch(() => { }).then(() => { if (h._raiz && !h.fechado) h._raiz.style.display = ''; }); } catch { if (h._raiz) h._raiz.style.display = ''; } } });
+      r.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); return; } if (ev.key === 'Tab') { const bs = [...r.querySelectorAll('button:not([disabled])')]; if (!bs.length) { ev.preventDefault(); return; } const i = bs.indexOf(document.activeElement); ev.preventDefault(); bs[(i + (ev.shiftKey ? -1 : 1) + bs.length) % bs.length].focus(); } });
+      h._tick = this._setInterval(() => this._tempo(h), this.TICK_MS);
+      this._pintar(h);
+    } catch (e) { /* sem DOM completo: o estado continua funcionando */ }
+  },
+  _pintar(h) {
+    if (!h._raiz || h.oculto) return;
+    try {
+      const novo = this.html(h.e), R = h.e.resumo, assinatura = [h.e.fase, h.e.cancelavel ? 1 : 0, this.final(h.e) ? 1 : 0, R ? 1 : 0, h.e.detalhes ? 1 : 0].join('|');
+      /* mesma "estrutura" de antes (mesma fase e mesmos botões): só atualiza os textos e a barra NO LUGAR — o botão não é recriado e o clique (mousedown + mouseup) nunca se perde no meio de uma atualização */
+      if (h._assin === assinatura && this._remendar(h._raiz, novo)) return;
+      h._raiz.innerHTML = novo; h._assin = assinatura;
+      const b = h._raiz.querySelector('.mpc19-ok') || h._raiz.querySelector('[data-mpc19="fechar"]') || h._raiz.querySelector('button:not([disabled]):not([hidden])'); if (b && b.focus && !h._raiz.contains(document.activeElement)) b.focus();
+    } catch { /* ignorar */ }
+  },
+  /** atualiza título, etapa, informação, cronômetro e barra do cartão já na tela; false = não deu (a tela faz o desenho completo) */
+  _remendar(raiz, novo) {
+    try {
+      if (typeof document === 'undefined' || !document.createElement || !raiz.querySelector) return false;
+      const tpl = document.createElement('template'); tpl.innerHTML = novo; const n = tpl.content && tpl.content.querySelector && tpl.content.querySelector('.mpc19-cartao'), c = raiz.querySelector('.mpc19-cartao'); if (!n || !c) return false;
+      for (const sel of ['h2', '.mpc19-etapa', '.mpc19-info', '.mpc19-tempo']) { const a = c.querySelector(sel), b = n.querySelector(sel); if (!a || !b) return false; if (a.textContent !== b.textContent) a.textContent = b.textContent; }
+      const ba = c.querySelector('.mpc19-barra'), bb = n.querySelector('.mpc19-barra'); if (!ba || !bb) return false;
+      for (const at of [...ba.attributes]) if (!bb.hasAttribute(at.name)) ba.removeAttribute(at.name);
+      for (const at of [...bb.attributes]) if (ba.getAttribute(at.name) !== at.value) ba.setAttribute(at.name, at.value);
+      const ia = ba.querySelector('i'), ib = bb.querySelector('i'); if (!ia || !ib) return false; if (ia.getAttribute('style') !== ib.getAttribute('style')) ia.setAttribute('style', ib.getAttribute('style') || '');
+      return true;
+    } catch { return false; }
+  },
+  _tempo(h) { try { const t = h._raiz && h._raiz.querySelector('.mpc19-tempo'); if (t) t.textContent = this.cronometro((h.e.fim != null ? h.e.fim : this.agora()) - h.e.ini); } catch { /* ignorar */ } },
+  _parar(h) { if (h._tick != null) { try { this._clearInterval(h._tick); } catch { /* ignorar */ } h._tick = null; } },
+  _desmontar(h) { try { if (h._raiz && h._raiz.remove) h._raiz.remove(); else if (h._raiz && h._raiz.parentNode) h._raiz.parentNode.removeChild(h._raiz); if (h._auto != null) { this._clearTimeout(h._auto); h._auto = null; } if (h._foco && h._foco.focus) h._foco.focus(); } catch { /* ignorar */ } h._raiz = null; },
+  _qaOk() { try { return typeof window !== 'undefined' && !!(window.__QA_MODAL_AUTO_OK || (window.parent && window.parent !== window && window.parent.__QA_MODAL_AUTO_OK)); } catch { return false; } },
+  /** sem avisos, o resumo some sozinho depois de alguns segundos (o botão "Concluir" fecha na hora) */
+  _autoFechar(h) { const R = h.e.resumo; if (this._qaOk()) { h._auto = this._setTimeout(() => h.fechar(), 300); return; } /* só testes antigos: o OK é clicado sozinho */ if (this.AUTO_FECHAR_MS > 0 && !(R && R.avisos && R.avisos.length) && h.e.tom !== 'erro') h._auto = this._setTimeout(() => h.fechar(), this.AUTO_FECHAR_MS); },
+  /* ====================== v15.7 · PainelCargaModal: o mesmo componente para TODA carga / importação / recálculo em lote ======================
+     • iniciar(titulo, {etapa}) abre a janela central (spinner + etapa + cronômetro) e devolve o handle (atualizar / concluir / falhar / fechar);
+     • carregando(msg) é o "spinner de gravação" (UI.carregando): se já há uma operação na tela vira uma ETAPA dela; senão abre uma e a fecha logo depois de terminar,
+       a não ser que o desfecho (desfecho / toast) chegue em seguida — aí a mesma janela vira "Operação Concluída" com o tempo total;
+     • desfecho(relatorio) fecha a operação com "✅ Operação Concluída" + resumo objetivo (ou "❌ Falha na Operação" + motivo);
+     • iniciarArquivo(arquivos) começa sozinha quando uma planilha / OFX / CSV / JSON é escolhida (ligarGlobal) e assenta pelos avisos da própria rotina. */
+  /** há gravação na nuvem em curso? (o painel liga ao contador do Sync; o FCX, às gravações do window.storage e ao salvamento automático) */
+  ocupado() { return false; },
+  /** espera as gravações terminarem (no máximo MAX_ESPERA_MS), com a etapa "Gravando na nuvem…" e o cronômetro correndo */
+  _esperar() {
+    const M = this, c = this.carregando('Gravando na nuvem…'), t0 = this.agora();
+    return new Promise(res => { const volta = () => { let oc = false; try { oc = M.ocupado(); } catch { oc = false; } if (!oc || M.agora() - t0 > M.MAX_ESPERA_MS) { c.fechar(); res(); } else M._setTimeout(volta, 80); }; volta(); });
+  },
+  _refs(h, d) { h._refs = Math.max(0, (h._refs || 0) + d); return h._refs; },
+  _atividade(h) { if (h) h._ult = this.agora(); },
+  /** abre a operação já na tela (ou uma nova) — retorna o handle */
+  iniciar(titulo, o = {}) { return this.abrir({ titulo, cancelavel: false, ...o }); },
+  carregando(msg) {
+    const M = this; let h = this.ativo();
+    if (h && h.final) { h.fechar(); h = null; }
+    if (h) { clearTimeout(h._soltar); h._soltar = null; if (msg && h.e.fase === 'rodando') h.atualizar({ etapa: msg }); }
+    else { h = this.abrir({ titulo: msg || 'Processando…', etapa: '', cancelavel: false }); h.e.carregando = true; }
+    this._refs(h, 1); this._atividade(h); let aberto = true;
+    return {
+      el: h._raiz, h,
+      etapa: t => { if (!h.final && !h.fechado) { h.atualizar({ etapa: t }); M._atividade(h); } },
+      fechar: () => { if (!aberto) return; aberto = false; if (M._refs(h, -1) === 0 && !h.final && !h.fechado) M._soltarDepois(h); },
+    };
+  },
+  /** terminou o último passo: espera um instante pelo desfecho (relatório da carga ou aviso); se nada chegar, fecha como o spinner antigo fechava */
+  _soltarDepois(h) { clearTimeout(h._soltar); h._soltar = this._setTimeout(() => { if (!h.final && !h.fechado && !(h._refs > 0) && h.e.carregando) h.fechar(); }, this.GRACE_MS); },
+  /** monta o resumo objetivo ("18.949 linhas lidas · 334 dias gravados · R$ 334.730.076,06") a partir do relatório normalizado da carga */
+  resumoDe(n, extra) {
+    const F = v => Number(v).toLocaleString('pt-BR'), brl = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), plural = (k, um, mais) => `${F(k)} ${k === 1 ? um : mais}`;
+    const partes = [];
+    if (n.lidas != null) partes.push(plural(n.lidas, 'linha lida', 'linhas lidas'));
+    if (n.processadas != null) partes.push(plural(n.processadas, 'registro gravado', 'registros gravados'));
+    if (n.ignoradas) partes.push(plural(n.ignoradas, 'ignorada', 'ignoradas'));
+    if (n.duplicadas) partes.push(plural(n.duplicadas, 'duplicada', 'duplicadas'));
+    if (n.invalidas) partes.push(plural(n.invalidas, 'inválida', 'inválidas'));
+    if (n.total != null || n.totalTxt) partes.push(n.totalTxt || brl(n.total));
+    const linhas = [extra || (partes.length ? partes.join(' · ') : (n.mensagem || 'Operação concluída.'))];
+    if (n.mensagem && (extra || partes.length)) linhas.push(n.mensagem);
+    (n.campos || []).slice(0, 6).forEach(c => linhas.push(`${c[0]}: ${c[1]}`));
+    const inc = n.inconsistencias || [], avisos = n.status === 'aviso' ? inc.slice(0, 3).map(x => [x.linha != null ? (typeof x.linha === 'number' ? 'Linha ' + x.linha : x.linha) : '', x.item, x.motivo].filter(Boolean).join(' · ')).filter(Boolean) : [];
+    if (avisos.length && inc.length + (n.maisInc || 0) > avisos.length) avisos.push(`… e mais ${F(inc.length + (n.maisInc || 0) - avisos.length)} ponto(s) de atenção`);
+    else if (n.status === 'aviso' && !avisos.length) avisos.push('A carga terminou com pontos de atenção.');
+    return { linhas, avisos };
+  },
+  /** desfecho de uma carga (n = relatório normalizado da CargaFeedback; o.resumo = linha objetivo pronta; o.detalhes = abre a crítica completa). Devolve uma Promise que resolve quando a pessoa fecha a janela. */
+  desfecho(n, o = {}, _jaEsperou = false) {
+    if (!_jaEsperou) { let oc = false; try { oc = this.ocupado(); } catch { oc = false; } if (oc) return this._esperar().then(() => this.desfecho(n, o, true)); } // passou do limite de espera: conclui assim mesmo // gravação ainda em curso: só conclui quando a nuvem confirmou
+    return new Promise(res => {
+      let h = this.ativo(); if (h && h.final) { h.fechar(); h = null; }
+      if (!h) { h = this.abrir({ titulo: n.origem || 'Operação', cancelavel: false }); }
+      clearTimeout(h._soltar); clearTimeout(h._assenta); h._soltar = h._assenta = null; h._refs = 0;
+      h.e.titulo = n.origem || h.e.titulo; h.e.cancelavel = false;
+      const antes = h._aoFechar; h._aoFechar = hh => { try { if (antes) antes(hh); } catch { /* ignorar */ } res(true); };
+      if (typeof o.detalhes === 'function' && ((n.inconsistencias || []).length || (n.campos || []).length)) h.e.detalhes = o.detalhes;
+      if (n.status === 'erro') {
+        const motivo = n.erro || n.mensagem || ((n.processadas === 0) ? 'Nenhum registro foi processado: confira se o arquivo é o correto e se tem as colunas esperadas.' : 'A operação não foi concluída.');
+        h.falhar(new Error(motivo));
+      } else { const r = this.resumoDe(n, o.resumo); h.concluir({ linhas: r.linhas, avisos: r.avisos }, r.avisos.length ? 'aviso' : 'ok'); }
+    });
+  },
+  /** uma planilha / OFX / CSV / JSON foi escolhida: a janela já abre (a rotina original segue por baixo); assenta pelo desfecho, pelos avisos ou ao abrir uma conferência */
+  iniciarArquivo(arquivos) {
+    const ja = this.ativo(); if (ja && !ja.final) return ja; if (ja) ja.fechar();
+    const nome = arquivos.length > 1 ? `${arquivos.length} arquivos` : (arquivos[0] && arquivos[0].name) || 'o arquivo';
+    const h = this.abrir({ titulo: `Importando ${nome}…`, etapa: 'Lendo e validando o arquivo…', cancelavel: false }); h.auto = true; this._atividade(h); this._vigiar(h); return h;
+  },
+  /** a janela automática nunca prende a tela: se nada acontece por OCIOSO_MS, ela se fecha sozinha (e a rotina segue) */
+  _vigiar(h) { h._vig = this._setInterval(() => { if (h.final || h.fechado) { this._clearInterval(h._vig); return; } if (!(h._refs > 0) && this.agora() - (h._ult || h.e.ini) > this.OCIOSO_MS) { this._clearInterval(h._vig); h.fechar(); } }, 2000); },
+  /** o aviso (toast) de uma rotina que não chama o desfecho: a janela automática assenta ASSENTA_MS depois do último aviso, se não houver gravação em curso */
+  avisou(msg) {
+    const h = this.ativo(); if (!h || h.final || h.fechado) return;
+    try { h.mensagem(msg); } catch { /* ignorar */ }
+    this._atividade(h);
+    if (!(h.auto || h.e.carregando) || h._pausada) return;
+    clearTimeout(h._assenta); h._assenta = this._setTimeout(() => this._assentar(h), this.ASSENTA_MS);
+  },
+  _assentar(h) {
+    if (h.final || h.fechado) return;
+    let oc = false; try { oc = this.ocupado(); } catch { oc = false; }
+    if (h._refs > 0 || h.oculto || oc) { h._assenta = this._setTimeout(() => this._assentar(h), this.ASSENTA_MS); return; } // ainda gravando / conferência aberta: espera
+    const falha = h.mensagens.filter(m => this.RE_FALHA.test(m)), outras = h.mensagens.filter(m => !falha.includes(m));
+    if (falha.length && !outras.length) { h.falhar(new Error(falha.join(' '))); return; }
+    h.concluir({ linhas: (outras.length ? outras : ['Operação concluída.']).slice(-6), avisos: falha }, falha.length ? 'aviso' : 'ok');
+  },
+  /** ouve a escolha de arquivos de importação (xlsx, xls, xlsm, csv, ofx, json, txt) em qualquer tela */
+  ehImportacao(el) {
+    try { if (!el || el.tagName !== 'INPUT' || el.type !== 'file' || !el.files || !el.files.length) return false; if (el.hasAttribute && el.hasAttribute('data-sem-carga')) return false; return [...el.files].every(f => /\.(xlsx|xlsm|xls|csv|ofx|json|txt)$/i.test(f.name || '')); } catch { return false; }
+  },
+  ligarGlobal(doc) {
+    doc = doc || (typeof document !== 'undefined' ? document : null); if (!doc || doc.__pcm157) return false; doc.__pcm157 = true;
+    doc.addEventListener('change', ev => { try { if (this.ehImportacao(ev.target)) this.iniciarArquivo([...ev.target.files]); } catch { /* ignorar */ } }, true);
+    return true;
+  },
+  /** frases do toast que indicam falha (a rotina original avisa por toast e não lança erro) */
+  RE_FALHA: /n[ãa]o foi poss[ií]vel|n[ãa]o consegui|falha|n[ãa]o tem a permiss|n[ãa]o tem permiss|sem permiss|n[ãa]o existe mais|nada a gravar|n[ãa]o reconhecido|n[ãa]o lido/i,
+  RE_AVISO: /aten[çc][ãa]o|aguarde|recusad|divergen|n[ãa]o encontr|ignorad|mantid/i,
+  /**
+   * Roda `fn(h)` com o modal aberto. As mensagens (toasts) que a rotina emite durante a execução viram o resumo da conclusão;
+   * cancelar durante a rotina (em pontos seguros) devolve `{ cancelado: true }`. Operações aninhadas reaproveitam a janela já aberta.
+   */
+  async executar(titulo, fn, o = {}) {
+    const ja = this.ativo(); if (ja && !ja.final) return fn(ja);
+    const h = this.abrir({ titulo, ...o }), UIx = typeof UI !== 'undefined' ? UI : null, toastOrig = UIx && typeof UIx.toast === 'function' ? UIx.toast : null;
+    let embrulho = null;
+    if (toastOrig) { embrulho = function (m) { try { h.mensagem(m); } catch { /* ignorar */ } return toastOrig.apply(this, arguments); }; UIx.toast = embrulho; }
+    try {
+      const r = await fn(h);
+      if (r && r.cancelado === true) { h.encerrarCancelada(); return r; }
+      if (o.cancelaNoFim && h.cancelado) { h.encerrarCancelada(); try { if (toastOrig) toastOrig.call(UIx, `${titulo.replace(/…|\.\.\.$/, '').trim()}: operação cancelada. Nada foi gravado.`); } catch { /* ignorar */ } return { cancelado: true }; } // leitura que não tem como parar no meio: ao terminar, descarta o resultado
+      let resumo = typeof o.resumo === 'function' ? o.resumo(r, h) : o.resumo === false ? false : o.resumo || null, tom = null;
+      if (resumo === false) { h.fechar(); return r; } // nada aconteceu (ex.: a pessoa desistiu na confirmação): fecha sem resumo
+      if (!resumo) {
+        const falha = h.mensagens.filter(m => this.RE_FALHA.test(m)), av = h.mensagens.filter(m => !this.RE_FALHA.test(m) && this.RE_AVISO.test(m));
+        resumo = falha.length ? { titulo: 'Atenção', linhas: h.mensagens.filter(m => !falha.includes(m)).slice(-4), avisos: falha } : { linhas: h.mensagens.filter(m => !av.includes(m)).slice(-6), avisos: av };
+        if (!resumo.linhas.length && !resumo.avisos.length) resumo.linhas = ['Operação concluída.'];
+        if (falha.length) tom = 'erro';
+      }
+      if (resumo && resumo.tom) tom = resumo.tom;
+      h.concluir(resumo, tom); return r;
+    } catch (e) {
+      if (this.ehCancelamento(e)) { h.encerrarCancelada(); try { if (toastOrig) toastOrig.call(UIx, `${titulo.replace(/…|\.\.\.$/, '').trim()}: operação cancelada. O que já foi gravado foi mantido.`); } catch { /* ignorar */ } return { cancelado: true }; }
+      h.falhar(e); throw e;
+    } finally { if (embrulho && UIx.toast === embrulho) UIx.toast = toastOrig; }
+  },
+  /**
+   * Envolve `obj[nome]` para rodar dentro do modal quando a v14.19.2 está ligada. `o.titulo` pode ser função dos argumentos; `o.cancelavel` idem.
+   * Desligada (ou sem DOM de tela), chama o original sem tocar em nada.
+   */
+  envolver(obj, nome, o = {}) {
+    const M = this, orig = obj[nome]; if (typeof orig !== 'function' || orig._mpc19) return false;
+    const f = function () {
+      if (false) return orig.apply(this, arguments); // v15.7: sempre ligado (não depende mais da flag gestao_v1419)
+      const args = arguments, self = this, ti = typeof o.titulo === 'function' ? o.titulo.apply(self, args) : o.titulo;
+      return M.executar(ti || 'Processando…', h => { if (o.etapa) h.atualizar({ etapa: typeof o.etapa === 'function' ? o.etapa.apply(self, args) : o.etapa }); return orig.apply(self, args); }, { cancelavel: o.cancelavel, unidade: o.unidade, resumo: o.resumo });
+    };
+    f._mpc19 = true; f._orig = orig; obj[nome] = f; return true;
+  },
+};
+const ModalProgressoCarga = PainelCargaModal; // v15.7: nome antigo (v14.19.2) segue valendo — é o mesmo componente
+if (typeof window !== 'undefined') window.PainelCargaModal = window.ModalProgressoCarga = PainelCargaModal;
+const __stor157 = { n: 0 }; // gravações em curso (window.storage.set + persistAll)
+function fcxRastrear157(){
+  try{
+    const S = window.storage; if(!S || S.__rast157 || typeof S.set !== 'function') return;
+    window.storage = new Proxy(S, { get(t,k){
+      if(k === '__rast157') return true;
+      if(k === 'set') return function(){ __stor157.n++; let p; try{ p = Promise.resolve(t.set.apply(t, arguments)); }catch(e){ __stor157.n--; throw e; } return p.then(v=>{ __stor157.n--; return v; }, e=>{ __stor157.n--; throw e; }); };
+      const v = t[k]; return typeof v === 'function' ? v.bind(t) : v;
+    } });
+  }catch(e){ /* sem como interceptar: o desfecho ainda espera o salvamento automático e o persistAll */ }
+}
+fcxRastrear157();
+PainelCargaModal.ocupado = () => __stor157.n > 0 || !!_autosavePending;
+/** relatório normalizado: usa o normalizador do painel (mesmas regras de status) e, fora do painel, um equivalente local */
+function fcxNorm157(r){
+  try{ const P = window.__embed ? window.parent : null; if(P && P.CargaFeedback && typeof P.CargaFeedback.normalizar === 'function') return P.CargaFeedback.normalizar(r); }catch(e){}
+  r = r || {};
+  const num = v => (v==null || v==='' || !Number.isFinite(Number(v))) ? null : Number(v);
+  const inc = (r.inconsistencias||[]).map(x => (x && typeof x === 'object') ? x : {tipo:'aviso', item:String(x==null?'':x), motivo:''});
+  const cont = t => inc.filter(x => x.tipo === t).length;
+  const proc = num(r.processadas);
+  let status = r.status; if(!['ok','aviso','erro'].includes(status)) status = r.erro ? 'erro' : (proc === 0 && !r.vazioOk) ? 'erro' : (inc.length ? 'aviso' : 'ok');
+  return { origem:String(r.origem||'Importação de arquivo'), arquivos:(r.arquivos||[]), status, lidas:num(r.lidas), processadas:proc,
+    ignoradas: num(r.ignoradas)!=null ? num(r.ignoradas) : cont('ignorada'), duplicadas: num(r.duplicadas)!=null ? num(r.duplicadas) : cont('duplicada'), invalidas: num(r.invalidas)!=null ? num(r.invalidas) : cont('invalida'),
+    total:num(r.total), totalTxt:r.totalTxt||'', campos:(r.campos||[]).filter(c=>c && c[1]!=null && c[1]!==''), inconsistencias:inc, maisInc:0, erro:r.erro?String(r.erro):'', mensagem:r.mensagem?String(r.mensagem):'' };
+}
+function fcxCritica157(r){ try{ const P = window.__embed ? window.parent : null; if(P && P.CargaFeedback && typeof P.CargaFeedback.mostrarCritica === 'function') return P.CargaFeedback.mostrarCritica(r); }catch(e){} return Promise.resolve(false); }
+function fcxTemCritica157(){ try{ const P = window.__embed ? window.parent : null; return !!(P && P.CargaFeedback && typeof P.CargaFeedback.mostrarCritica === 'function'); }catch(e){ return false; } }
+try{ window.PainelCargaModal = window.ModalProgressoCarga = PainelCargaModal; }catch(e){}
+PainelCargaModal.ligarGlobal();
+/* ---- fim do PainelCargaModal no FCX (v15.7) ---- */
 
 /* =========================================================
    MOTOR DE CÁLCULO
@@ -1199,11 +1520,13 @@ function ensureMonthParams(mk){
   const [y,m] = mk.split('-').map(Number);
   const refMonth = (y-1)+'-'+pad(m);
   const stats = computeHistMonthStats(refMonth);
+  let partRef = stats.participacao;
+  if(!(stats.total>0) && typeof VEND157!=='undefined' && VEND157.alvo(mk)){ const c = VEND157.composicao(mk, {padrao:false, semParams:true, semHist:true, derivados:true}); if(c) partRef = c.part; } // v15.7: Dez/2026 e 2027 sem o mesmo mês do ano anterior herdam a composição do último mês com dados (nunca zerado)
   const methods = {};
   allMethodIds().forEach(id=>{
     const defaults = DEFAULT_TAXA_PRAZO[id] || {taxa:0, prazo:1};
     methods[id] = {
-      participacao: id==='esposende_card' ? 0 : (stats.participacao[id] || 0),
+      participacao: id==='esposende_card' ? 0 : (partRef[id] || 0),
       taxa: defaults.taxa,
       prazo: defaults.prazo,
       geraCaixa: !NON_CASH_METHODS.has(id),
@@ -1258,6 +1581,154 @@ const VEND156 = {
   },
 };
 window.VEND156 = VEND156;
+
+/* =========================================================
+   v15.7 · VENDA DIÁRIA COM COLUNA TOTALIZADORA + PROJEÇÃO AUTOMÁTICA 2027
+   (a) planilha com VALOR / VENDA / VENDAS / TOTAL / FATURAMENTO (e/ou várias lojas por data): soma por data (em centavos) e distribui o total do
+       dia pelos meios de pagamento do mês — assim "Total de vendas", a composição por meio e as participações de 2027 nunca ficam zeradas;
+   (b) ao abrir qualquer mês de 2027 (e no Fluxo de Caixa): pesos por dia da semana herdados da curva real do mês equivalente de 2026 e meta comercial
+       sugerida pela base 2026 (+ % Crescimento do Ponto de Equilíbrio) — só onde o usuário não editou. Marcadores em monthMeta[mk].auto157.
+   ========================================================= */
+const VEND157 = {
+  TOTAL_COLS: ['VALOR','VENDA','VENDAS','TOTAL','FATURAMENTO'],           // ordem de prioridade (normKey)
+  LOJA_COLS: ['FILIAL','LOJA','COD LOJA','CODLOJA','CODIGO LOJA','COD. LOJA','ID LOJA','N LOJA'],
+  cents(n){ return Math.round(n*100+(n>=0?1e-7:-1e-7)); },
+  /** número de célula (number ou texto "R$ 1.234,56" / "1234.56"); null = vazio ou inválido */
+  num(v){
+    if(v==null || v==='') return null;
+    if(typeof v==='number') return isFinite(v) ? v : null;
+    let s=String(v).replace(/R\$\s?/i,'').replace(/\s/g,'');
+    if(!s) return null;
+    if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s=s.replace(/\./g,'').replace(',','.'); else if(/^-?\d+,\d+$/.test(s)) s=s.replace(',','.');
+    const n=Number(s); return isFinite(n) ? n : null;
+  },
+  /** colunas do arquivo: qual é a totalizadora (primeira da lista de prioridade presente) e se há coluna de loja */
+  colunas(linhas){
+    const nk=new Set(); (linhas||[]).slice(0,50).forEach(r=>Object.keys(r||{}).forEach(k=>nk.add(normKey(k))));
+    const tot=this.TOTAL_COLS.find(c=>nk.has(c)) || null;
+    return { total: tot, loja: this.LOJA_COLS.some(c=>nk.has(c)) };
+  },
+  /** o meio de pagamento "padrão" (sem nenhuma quebra conhecida): Dinheiro — o primeiro do catálogo, sem taxa */
+  meioPadrao(){ return 'dinheiro'; },
+  somaPart(o){ return Object.values(o).reduce((a,v)=>a+(Number(v)||0),0); },
+  norm(o){ const s=this.somaPart(o); const r={}; if(s>0) Object.keys(o).forEach(id=>{ if(o[id]>0) r[id]=o[id]/s; }); return r; },
+  partDosParams(mk){
+    const p=state.monthParams[mk]; if(!p||!p.methods) return null;
+    const o={}; Object.keys(p.methods).forEach(id=>{ if(EXCLUDED_METHODS.has(id)) return; const v=Number(p.methods[id].participacao)||0; if(v>0) o[id]=v; });
+    return this.somaPart(o)>0 ? this.norm(o) : null;
+  },
+  /** composição REAL do histórico do mês (linhas com meios informados). Linhas derivadas da venda total (dist157) só entram com derivados=true: ao redistribuir, elas não valem como "composição conhecida" (reimportar o mesmo arquivo dá o mesmo resultado, ao centavo). */
+  partDoHistorico(mk, derivados){
+    const t={}; let tot=0;
+    (state.salesHistory||[]).forEach(r=>{ if(!r || monthKey(r.date)!==mk || !r.values || !Object.keys(r.values).length || (r.dist157 && !derivados)) return;
+      Object.keys(r.values).forEach(k=>{ if(EXCLUDED_METHODS.has(k)) return; const v=Number(r.values[k])||0; t[k]=(t[k]||0)+v; tot+=v; }); });
+    if(!(tot>0)) return null; const o={}; Object.keys(t).forEach(k=>{ if(t[k]>0) o[k]=t[k]; }); return this.somaPart(o)>0 ? this.norm(o) : null;
+  },
+  mesAnterior(mk,n){ const [y,m]=mk.split('-').map(Number); const d=new Date(Date.UTC(y,m-1-n,1)); return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1); },
+  /** Composição (participação por meio, soma 1) usada para distribuir a venda de um mês. Ordem: parâmetros do mês (Meios de Pagamento) → histórico do próprio mês →
+      mesmo mês do ano anterior → último mês anterior com composição → (opcional) meio padrão 100%. */
+  composicao(mk, opts){
+    opts = opts || {};
+    const ant = (Number(mk.slice(0,4))-1)+mk.slice(4);
+    let p;
+    const dv=!!opts.derivados;
+    if(!opts.semParams && (p=this.partDosParams(mk))) return {part:p, origem:'parâmetros do mês'};
+    if(!opts.semHist && (p=this.partDoHistorico(mk,dv))) return {part:p, origem:'histórico do mês'};
+    if((p=this.partDoHistorico(ant,dv)) || (p=this.partDosParams(ant))) return {part:p, origem:'mesmo mês do ano anterior'};
+    const meses=new Set(Object.keys(state.monthParams)); (state.salesHistory||[]).forEach(r=>{ if(r && r.values && Object.keys(r.values).length) meses.add(monthKey(r.date)); });
+    const ant2=[...meses].filter(m=>m<mk).sort().reverse();
+    for(const m of ant2){ if((p=this.partDoHistorico(m,dv)) || (p=this.partDosParams(m))) return {part:p, origem:'último mês com composição ('+monthLabel(m)+')'}; }
+    const pos=[...meses].filter(m=>m>mk).sort();
+    for(const m of pos){ if((p=this.partDoHistorico(m,dv)) || (p=this.partDosParams(m))) return {part:p, origem:'mês mais próximo com composição ('+monthLabel(m)+')'}; } // só quando nenhum mês anterior tem composição
+    if(opts.padrao===false) return null;
+    return {part:{[this.meioPadrao()]:1}, origem:'meio padrão ('+(METHOD_LABELS[this.meioPadrao()]||this.meioPadrao())+', 100%)'};
+  },
+  /** distribui 'centavos' (inteiro) pelos meios, na proporção 'part' (soma 1), pelo método dos maiores restos: a soma dos meios é EXATAMENTE o total do dia */
+  distribuir(centavos, part){
+    const ids=Object.keys(part).sort(), exatos=ids.map(id=>centavos*part[id]), base=exatos.map(x=>centavos>=0?Math.floor(x+1e-9):Math.ceil(x-1e-9));
+    let resto=centavos-base.reduce((a,x)=>a+x,0), passo=resto>=0?1:-1;
+    const ordem=ids.map((id,i)=>({i, r:Math.abs(exatos[i]-base[i])})).sort((a,b)=>b.r-a.r||a.i-b.i);
+    for(let k=0; k<Math.abs(resto); k++) base[ordem[k%ordem.length].i]+=passo;
+    const out={}; ids.forEach((id,i)=>{ out[id]=base[i]/100; }); return out;
+  },
+  /** linhas do histórico a partir de {data: centavos}: values distribuídos pela composição do mês (calculada ANTES de gravar) e vendaRede = total do dia. */
+  linhasDeTotais(totais){
+    const cache={}, linhas=[], origens={};
+    Object.keys(totais).sort().forEach(date=>{
+      const mk=monthKey(date); if(!cache[mk]) cache[mk]=this.composicao(mk);
+      const c=cache[mk]; origens[c.origem]=(origens[c.origem]||0)+1;
+      linhas.push({date, values:this.distribuir(totais[date], c.part), vendaRede:totais[date]/100, dist157:true}); // dist157: meios derivados da venda total (podem ser refeitos); linha com meios informados à mão/arquivo não leva a marca
+    });
+    return { linhas, origens, composicoes:cache };
+  },
+  /* ---------- projeção automática ---------- */
+  alvo(mk){ return mk==='2026-12' || /^2027-(0[1-9]|1[0-2])$/.test(mk); },
+  meses2027(){ return VEND156.meses('2027-01','2027-12'); },
+  /** % Crescimento do Ponto de Equilíbrio (global, em pontos percentuais; 0 se o Painel não informar) */
+  crescimento(){
+    try{ const P = window.__embed ? window.parent : null, f = P && P.PainelFCX && P.PainelFCX.crescimento157; const v = f ? Number(f.call(P.PainelFCX)) : 0; return isFinite(v) ? v : 0; }catch(e){ return 0; }
+  },
+  /** realizado do mês (venda da rede do dia; senão a soma dos meios) */
+  realizadoMes(mk){
+    let t=0, dias=0, ate=null;
+    (state.salesHistory||[]).forEach(r=>{ if(!r || monthKey(r.date)!==mk) return;
+      const v = r.vendaRede!=null ? Number(r.vendaRede) : Object.values(r.values||{}).reduce((a,x)=>a+(Number(x)||0),0);
+      if(v>0){ t+=this.cents(v); dias++; if(!ate||r.date>ate) ate=r.date; } });
+    return { total:t/100, dias, ate };
+  },
+  ultimoDiaComVenda(){ let u=null; (state.salesHistory||[]).forEach(r=>{ if(r && ((r.vendaRede!=null && Number(r.vendaRede)>0) || Object.values(r.values||{}).some(x=>Number(x)>0)) && (!u||r.date>u)) u=r.date; }); return u; },
+  /** base 2026 de um mês de 2027: realizado do mês equivalente (mês parcial no fim do arquivo é completado pela curva da semana); sem realizado, a meta do mês equivalente (ex.: Dez/26) */
+  baseMeta(mk){
+    const ref=(Number(mk.slice(0,4))-1)+mk.slice(4), rz=this.realizadoMes(ref);
+    if(rz.dias>0){
+      const nd=VEND156.diasNoMes(ref), ult=this.ultimoDiaComVenda();
+      if(rz.dias<nd && ult && monthKey(ult)===ref){
+        const g=VEND156.curva();
+        if(g){ const pw=VEND156.pesosDoMes(ref,g); let sw=0; (state.salesHistory||[]).forEach(r=>{ if(r && monthKey(r.date)===ref && ((r.vendaRede!=null && Number(r.vendaRede)>0) || Object.values(r.values||{}).some(x=>Number(x)>0))) sw+=pw[Number(r.date.slice(8,10))]||0; });
+          if(sw>0.05) return { valor:Math.round(rz.total/sw*100)/100, fonte:'realizado de '+monthLabel(ref)+' completado pela curva da semana ('+rz.dias+' de '+nd+' dias)' }; }
+      }
+      return { valor:rz.total, fonte:'realizado de '+monthLabel(ref) };
+    }
+    const mt=Number((state.monthMeta[ref]||{}).metaComercial)||0;
+    return mt>0 ? { valor:mt, fonte:'meta de '+monthLabel(ref) } : { valor:0, fonte:'' };
+  },
+  /** curva de pesos do mês: a do mês equivalente do ano anterior (todos os 7 dias da semana com venda); senão a curva geral da rede */
+  curvaMes(mk){
+    const ref=(Number(mk.slice(0,4))-1)+mk.slice(4), dias=VEND156.dias().filter(x=>monthKey(x.date)===ref), c=dias.length ? VEND156.curva(dias) : null;
+    if(c && c.dias.every(n=>n>0)) return { curva:c, base:monthLabel(ref) };
+    const g=VEND156.curva(); return g ? { curva:g, base:'curva geral da rede' } : null;
+  },
+  /** marca/limpa a origem automática de um campo (pesos/meta) — chamado quando o usuário edita à mão */
+  manual(mk, campo){ const mm=state.monthMeta[mk]; if(mm && mm.auto157 && mm.auto157[campo]) mm.auto157[campo]=false; },
+  /** Prepara um mês-alvo (Dez/2026 e 2027): pesos, meta e meios de pagamento. Só toca no que está vazio ou ainda é automático. Devolve {mudou, pesos, meta, params}. */
+  prepararMes(mk){
+    const r={ mk, mudou:false, pesos:false, meta:false, params:false };
+    if(!this.alvo(mk) || !state.loaded) return r;
+    const antes=JSON.stringify([state.weightsByMonth[mk], state.monthMeta[mk], state.monthParams[mk]]);
+    const mm0=state.monthMeta[mk], auto0=(mm0 && mm0.auto157) || {}, w=state.weightsByMonth[mk], semPesos=!w || !Object.keys(w).length;
+    if(semPesos || auto0.pesos){
+      const c=this.curvaMes(mk);
+      if(c){ const novo=VEND156.pesosDoMes(mk, c.curva); if(semPesos || JSON.stringify(novo)!==JSON.stringify(w)){ state.weightsByMonth[mk]=novo; r.pesos=true; }
+        const mm=ensureMonthMeta(mk); mm.auto157=Object.assign({}, mm.auto157, {pesos:true, pesosBase:c.base}); }
+    }
+    if(mk.startsWith('2027-')){
+      const mm=ensureMonthMeta(mk), meta=Number(mm.metaComercial)||0;
+      if(meta<=0 || (mm.auto157 && mm.auto157.meta)){
+        const b=this.baseMeta(mk);
+        if(b.valor>0){ const g=this.crescimento(), novo=Math.round(b.valor*(1+g/100)*100)/100;
+          if(novo!==meta) r.meta=true;
+          mm.metaComercial=novo; mm.auto157=Object.assign({}, mm.auto157, {meta:true, metaBase:b.valor, metaFonte:b.fonte, crescPct:g}); }
+      }
+    }
+    const p=state.monthParams[mk], soma=p && p.methods ? Object.values(p.methods).reduce((a,x)=>a+(Number(x.participacao)||0),0) : 0;
+    if(!p || soma<=0){ delete state.monthParams[mk]; ensureMonthParams(mk); r.params=!!(state.monthParams[mk] && Object.values(state.monthParams[mk].methods).some(x=>Number(x.participacao)>0)); }
+    r.mudou = antes!==JSON.stringify([state.weightsByMonth[mk], state.monthMeta[mk], state.monthParams[mk]]);
+    return r;
+  },
+  /** prepara Dez/2026 e os 12 meses de 2027; devolve quantos mudaram (quem chama grava) */
+  prepararTodos(){ let n=0; ['2026-12'].concat(this.meses2027()).forEach(mk=>{ if(this.prepararMes(mk).mudou) n++; }); return n; },
+};
+window.VEND157 = VEND157;
 
 // Parâmetro 2 — peso de cada dia do mês (soma dos pesos do mês)
 function pesosDoMes(mk){ return state.weightsByMonth[mk] || {}; }
@@ -1389,6 +1860,7 @@ function buildCashBook(startISO, endISO, centroFiltro, tipoSaidaFiltro, saidaGro
   const limite = new Date(end.getFullYear(), end.getMonth()+1, 1);
   while(cursor < limite){
     const mk = cursor.getFullYear()+'-'+pad(cursor.getMonth()+1);
+    if(VEND157.alvo(mk) && VEND157.prepararMes(mk).mudou) scheduleAutosave(); // v15.7: Dez/2026 e 2027 saem prontos (pesos, meta e meios) ao entrar no Fluxo de Caixa
     const metaCaixa = metaCaixaDoMes(mk);
     const pesos = pesosDoMes(mk);
     if(metaCaixa>0 && Object.keys(pesos).length>0 && state.monthParams[mk]){
@@ -2057,8 +2529,18 @@ function rdResumo1397(c, total){
         </tbody></table></div>`;
 }
 function fcxV1396(){ try{ const P = window.__embed ? window.parent : null; return !!(P && P.Recursos && P.Recursos.ativo('gestao_v1396') && P.PainelFCX && typeof P.PainelFCX.linhasPrestacao === 'function'); }catch(e){ return false; } } // v13.96: rótulo da prestação no débito = adquirente + forma de recebimento (+ bandeira), sem o identificador interno do ERP
-function fcxV1399(){ try{ const P = window.__embed ? window.parent : null; return !!(P && P.Recursos && P.Recursos.ativo('gestao_v1399') && P.CargaFeedback && typeof P.CargaFeedback.mostrar === 'function'); }catch(e){ return false; } } // v13.99: popup de crítica de carga (exibido pelo painel)
-function fcxCarga99(rel){ if(!fcxV1399()) return; try{ window.parent.CargaFeedback.mostrar(rel); }catch(e){} }
+function fcxV1399(){ return true; } // v15.7: o desfecho de toda carga (PainelCargaModal) é sempre exibido — não depende mais da flag gestao_v1399
+/** v15.7: desfecho da operação no PainelCargaModal. Espera as gravações disparadas logo depois do relatório e a confirmação da nuvem; devolve uma Promise que resolve quando a pessoa fecha a janela. */
+function fcxCarga99(rel){
+  return (async ()=>{
+    try{
+      fcxRastrear157();
+      await new Promise(r=>setTimeout(r,0)); // as gravações chamadas logo depois do relatório entram na contagem antes de decidir
+      const n = fcxNorm157(rel);
+      return await PainelCargaModal.desfecho(n, { resumo: rel && (rel.resumoModal || rel.resumo157), detalhes: fcxTemCritica157() ? (()=>fcxCritica157(rel)) : null });
+    }catch(e){ console.warn('[carga v15.7]', e); return false; }
+  })();
+}
 function fcxArq99(file){ return [{nome:file.name, tamanho:file.size}]; }
 function fcxV152(){ try{ const P = window.__embed ? window.parent : null; return !!(P && P.Recursos && P.Recursos.ativo('gestao_v152') && typeof P.g152==='function' && P.g152() && P.Saidas152 && typeof P.Saidas152.planejarImportacao==='function' && P.Pagto17 && typeof P.Pagto17.lerArquivo==='function'); }catch(e){ return false; } } // v15.2: fonte única de pagamentos (importação inteligente por mês + gravação conferida no banco)
 function fcxV1417(){ try{ const P = window.__embed ? window.parent : null; return !!(P && P.Pagto17 && typeof P.Pagto17.ativo==='function' && P.Pagto17.ativo() && typeof P.Pagto17.lerArquivo==='function' && typeof P.Pagto17.interpretar==='function' && typeof P.Pagto17.relatorioCarga==='function'); }catch(e){ return false; } } // v14.17 (complemento): Saídas reconhece os dois layouts do Contas a Pagar do ERP (leitor único no painel)
@@ -2554,7 +3036,7 @@ function normKey(s){
   return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 }
 function excelDateToISO(v){
-  if(v instanceof Date) return toISO(v);
+  if(v instanceof Date){ if(isNaN(v.getTime())) return null; const d = (v.getHours()*60+v.getMinutes()>=23*60+50) ? new Date(v.getFullYear(),v.getMonth(),v.getDate()+1) : v; return toISO(d); } // v15.7: data do Excel que chega alguns minutos ANTES da meia-noite (deriva de fuso da biblioteca) conta como o dia seguinte
   if(typeof v==='number'){ const d = new Date(Math.round((v-25569)*86400*1000)); return toISO(new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())); }
   if(typeof v==='string'){
     const m1 = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m1) return m1[1]+'-'+m1[2]+'-'+m1[3];
@@ -2592,18 +3074,33 @@ function importSalesFile(input){
   window.__origem99 = 'FCX · Vendas históricas';
   readWorkbookFile(file, rows=>{
     const parsed = [], inc99 = [], vistos99 = new Set();
+    const col157 = VEND157.colunas(rows), totais157 = {}, linhasTot157 = {}; let nTot157 = 0; // v15.7: coluna totalizadora (VALOR/VENDA/VENDAS/TOTAL/FATURAMENTO) e/ou várias lojas por data
+    const idx157 = new Map();
     rows.forEach((row,i99)=>{
-      const norm = {};
-      Object.keys(row).forEach(k=>{ const nk=normKey(k); if(SALES_COL_MAP[nk]) norm[SALES_COL_MAP[nk]]=row[k]; });
+      const norm = {}; let bruto157 = null;
+      Object.keys(row).forEach(k=>{ const nk=normKey(k); if(SALES_COL_MAP[nk]) norm[SALES_COL_MAP[nk]]=row[k]; if(col157.total && nk===col157.total) bruto157=row[k]; });
       if(!norm.date){ inc99.push({tipo:'invalida', linha:'Registro '+(i99+1), motivo:'data ausente'}); return; }
       const iso = excelDateToISO(norm.date); if(!iso){ inc99.push({tipo:'invalida', linha:'Registro '+(i99+1), item:String(norm.date), motivo:'data inválida'}); return; }
-      if(vistos99.has(iso)) inc99.push({tipo:'duplicada', linha:'Registro '+(i99+1), item:iso.split('-').reverse().join('/'), motivo:'data repetida no arquivo: vale a última linha'});
-      vistos99.add(iso);
       const values = {};
       Object.keys(SALES_COL_MAP).forEach(k=>{ const field=SALES_COL_MAP[k]; if(field!=='date') values[field]=Number(norm[field]||0); });
-      parsed.push({date:iso, values});
+      const somaMeios157 = Object.values(values).reduce((a,v)=>a+(Number(v)||0),0);
+      if(col157.total && !(somaMeios157>0)){ // linha só com o total do dia (por loja): soma por data, em centavos
+        const n157 = VEND157.num(bruto157);
+        if(n157==null){ inc99.push({tipo:'invalida', linha:'Registro '+(i99+1), item:iso.split('-').reverse().join('/'), motivo: (bruto157==null||bruto157==='') ? 'valor ausente na coluna '+col157.total : 'valor inválido na coluna '+col157.total+': '+String(bruto157)}); return; }
+        totais157[iso] = (totais157[iso]||0) + VEND157.cents(n157); linhasTot157[iso] = (linhasTot157[iso]||0) + 1; nTot157++;
+        return;
+      }
+      if(col157.loja && idx157.has(iso)){ const ex=idx157.get(iso); Object.keys(values).forEach(k=>{ ex.values[k]=(Number(ex.values[k])||0)+(Number(values[k])||0); }); return; } // várias lojas na mesma data: soma
+      if(vistos99.has(iso)) inc99.push({tipo:'duplicada', linha:'Registro '+(i99+1), item:iso.split('-').reverse().join('/'), motivo:'data repetida no arquivo: vale a última linha'});
+      vistos99.add(iso);
+      const ent = {date:iso, values}; parsed.push(ent); idx157.set(iso, ent);
     });
-    if(parsed.length===0){ showToast('Nenhuma linha reconhecida no arquivo'); fcxCarga99({origem:'FCX · Vendas históricas', arquivos:fcxArq99(file), lidas:rows.length, processadas:0, invalidas:inc99.length, inconsistencias:inc99, erro:'Nenhuma linha reconhecida no arquivo (colunas esperadas: Data e os meios de pagamento).'}); return; }
+    let res157 = null;
+    if(Object.keys(totais157).length){
+      const datasMeios = new Set(parsed.map(r=>r.date)); Object.keys(totais157).forEach(d=>{ if(datasMeios.has(d)) delete totais157[d]; }); // data com meios informados: vale a linha por meio
+      res157 = VEND157.linhasDeTotais(totais157); res157.linhas.forEach(l=>parsed.push(l));
+    }
+    if(parsed.length===0){ showToast('Nenhuma linha reconhecida no arquivo'); fcxCarga99({origem:'FCX · Vendas históricas', arquivos:fcxArq99(file), lidas:rows.length, processadas:0, invalidas:inc99.length, inconsistencias:inc99, erro:'Nenhuma linha reconhecida no arquivo (colunas esperadas: Data e os meios de pagamento, ou Data e uma coluna de total: Valor, Venda, Vendas, Total ou Faturamento).'}); return; }
     const mode = state._salesImportMode || 'merge';
     const ja99 = new Set(state.salesHistory.map(h=>h.date)), exist99 = mode==='replace' ? 0 : parsed.filter(r=>ja99.has(r.date)).length;
     const rede156 = {}; state.salesHistory.forEach(r=>{ if(r && r.vendaRede!=null) rede156[r.date]=r.vendaRede; }); // v15.6: a venda da rede (importador unificado) sobrevive a "mesclar" e a "substituir tudo"
@@ -2614,12 +3111,22 @@ function importSalesFile(input){
       state.salesHistory = Object.values(byDate);
     }
     { const idx156 = new Map(state.salesHistory.map(r=>[r.date,r]));
-      Object.entries(rede156).forEach(([d,v])=>{ const r=idx156.get(d); if(r) r.vendaRede=v; else state.salesHistory.push({date:d, values:{}, vendaRede:v}); }); }
+      Object.entries(rede156).forEach(([d,v])=>{ const r=idx156.get(d); if(r){ if(r.vendaRede==null) r.vendaRede=v; } else state.salesHistory.push({date:d, values:{}, vendaRede:v}); }); } // v15.7: a venda do arquivo atual (coluna de total) vale sobre a antiga
     state.salesHistory.sort((a,b)=>a.date<b.date?-1:1);
-    fcxCarga99({origem:'FCX · Vendas históricas', arquivos:fcxArq99(file), lidas:rows.length, processadas:parsed.length, invalidas:inc99.filter(x=>x.tipo==='invalida').length, duplicadas:inc99.filter(x=>x.tipo==='duplicada').length,
-      total:parsed.reduce((a,r)=>a+Object.values(r.values).reduce((b,v)=>b+(Number(v)||0),0),0), totalRotulo:'Total das vendas do arquivo', inconsistencias:inc99,
-      campos:[['Modo', mode==='replace' ? 'substituir tudo' : 'mesclar com o histórico'], ['Datas que já existiam (atualizadas)', String(exist99)]]});
-    saveSalesHistory().then(render);
+    const totalArq157 = parsed.reduce((a,r)=>a+VEND157.cents(Object.values(r.values).reduce((b,v)=>b+(Number(v)||0),0)),0)/100;
+    const prep157 = VEND157.prepararTodos(); // v15.7: Dez/2026 e 2027 (pesos, meta e meios) já saem prontos
+    const campos157 = [['Modo', mode==='replace' ? 'substituir tudo' : 'mesclar com o histórico'], ['Datas que já existiam (atualizadas)', String(exist99)]];
+    if(res157){ const nd=res157.linhas.length; campos157.push(['Coluna de total', col157.total+(col157.loja?' · várias lojas por data somadas':'')], ['Linhas de total lidas', String(nTot157)], ['Dias gravados', String(nd)], ['Lojas por dia (média)', (nTot157/Math.max(1,nd)).toFixed(1).replace('.',',')], ['Distribuição pelos meios de pagamento', Object.entries(res157.origens).map(([o,n])=>o+' ('+n+' dias)').join(' · ')]); }
+    if(prep157) campos157.push(['Projeção 2027 preparada', prep157+' mês(es) (pesos, meta e meios de pagamento)']);
+    const rel157b = {origem:'FCX · Vendas históricas', arquivos:fcxArq99(file), lidas:rows.length, processadas:parsed.length, invalidas:inc99.filter(x=>x.tipo==='invalida').length, duplicadas:inc99.filter(x=>x.tipo==='duplicada').length,
+      total:totalArq157, totalRotulo:'Total das vendas do arquivo', inconsistencias:inc99, campos:campos157,
+      resumo157: rows.length.toLocaleString('pt-BR')+' linhas lidas · '+parsed.length.toLocaleString('pt-BR')+' dias gravados · '+BRL2(totalArq157)};
+    (async()=>{ // v15.7: grava (histórico + projeção 2027) e SÓ ENTÃO conclui — "Operação Concluída" significa "já está na nuvem"
+      try{ await saveSalesHistory(); if(prep157 && (await persistAll())===false) throw new Error('o salvamento da projeção 2027 falhou — tente novamente'); }
+      catch(e){ rel157b.status='erro'; rel157b.erro='Não foi possível gravar na nuvem: '+String((e&&e.message)||e).replace(/[.\s]+$/,'')+'. Os dados lidos continuam na tela, mas não foram salvos.'; }
+      try{ render(); }catch(e){}
+      fcxCarga99(rel157b);
+    })();
   });
 }
 window.importSalesFile = importSalesFile;
@@ -2649,7 +3156,8 @@ function renderTabVendas(){
     if(tem){ byMonth[mk].dias++; byMonth[mk].total += Object.values(r.values).reduce((a,b)=>a+(Number(b)||0),0); }
     if(r.vendaRede!=null){ byMonth[mk].diasRede++; byMonth[mk].rede += Number(r.vendaRede)||0; } });
   const months = Object.keys(byMonth).sort(), comRede = months.some(mk=>byMonth[mk].diasRede>0);
-  const rows = months.map(mk=>`<tr><td>${monthLabel(mk)}</td><td class="num">${byMonth[mk].dias||'—'}</td><td class="num">${byMonth[mk].dias?BRL(byMonth[mk].total):'—'}</td>${comRede?`<td class="num">${byMonth[mk].diasRede||'—'}</td><td class="num" title="Venda diária da rede (todas as lojas), importada pelo Painel">${byMonth[mk].diasRede?BRL(byMonth[mk].rede):'—'}</td>`:''}</tr>`).join('');
+  const rows = months.map(mk=>`<tr><td>${monthLabel(mk)}</td><td class="num">${byMonth[mk].dias||'—'}</td><td class="num">${byMonth[mk].dias?BRL2(byMonth[mk].total):'—'}</td>${comRede?`<td class="num">${byMonth[mk].diasRede||'—'}</td><td class="num" title="Venda diária da rede (todas as lojas), importada pelo Painel">${byMonth[mk].diasRede?BRL2(byMonth[mk].rede):'—'}</td>`:''}</tr>`).join('');
+  const totalGeral157 = months.reduce((a,mk)=>a+VEND157.cents(byMonth[mk].total),0)/100, diasGeral157 = months.reduce((a,mk)=>a+byMonth[mk].dias,0);
   const curva156 = VEND156.curva(), sug156 = VEND156.mesesSugeridos(curva156), NOMES156=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
   const curvaHtml156 = curva156 ? `<div class="divider"></div>
     <h2 style="margin-top:0">Curva real por dia da semana</h2>
@@ -2665,7 +3173,7 @@ function renderTabVendas(){
   return `
   <div class="panel">
     <h2>Histórico de vendas diárias</h2>
-    <p class="desc">Esse histórico é a base para calcular o peso de cada dia (diarização) e, por padrão, a composição por meio de pagamento de cada mês futuro. Suba um arquivo (.xlsx ou .csv) com colunas: Data, Dinheiro, Crediário, Vale, Crédito, Débito, Crédito Cliente, Boleto, Depósito, PIX.</p>
+    <p class="desc">Esse histórico é a base para calcular o peso de cada dia (diarização) e, por padrão, a composição por meio de pagamento de cada mês futuro. Suba um arquivo (.xlsx ou .csv) com colunas: Data, Dinheiro, Crediário, Vale, Crédito, Débito, Crédito Cliente, Boleto, Depósito, PIX — <strong>ou</strong> Data (DATA VENDA) e uma coluna de total (VALOR, VENDA, VENDAS, TOTAL ou FATURAMENTO), mesmo com várias lojas por data: o painel soma por dia e distribui pelos meios de pagamento do mês.</p>
     <div class="dropzone">
       <div class="field" style="max-width:260px;margin:0 auto 10px;">
         <label>Ao importar</label>
@@ -2682,7 +3190,7 @@ function renderTabVendas(){
       ${comRede ? `<div class="stat" style="min-width:200px;"><div class="lbl">Dias com venda da rede</div><div class="val">${VEND156.dias().length}</div></div>` : ''}
       <button class="btn danger" onclick="clearSalesHistory()">Limpar histórico</button>
     </div>
-    ${months.length? `<table><thead><tr><th>Mês</th><th style="text-align:right;">Dias</th><th style="text-align:right;">Total de vendas</th>${comRede?'<th style="text-align:right;">Dias (rede)</th><th style="text-align:right;">Venda da rede</th>':''}</tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">Nenhum histórico cadastrado ainda.</div>'}
+    ${months.length? `<table id="tabVendas157"><thead><tr><th>Mês</th><th style="text-align:right;">Dias</th><th style="text-align:right;">Total de vendas</th>${comRede?'<th style="text-align:right;">Dias (rede)</th><th style="text-align:right;">Venda da rede</th>':''}</tr></thead><tbody>${rows}</tbody><tfoot><tr><td><strong>Total geral</strong></td><td class="num">${diasGeral157}</td><td class="num" id="vendasTotalGeral157"><strong>${BRL2(totalGeral157)}</strong></td>${comRede?`<td class="num">${months.reduce((a,mk)=>a+byMonth[mk].diasRede,0)}</td><td class="num"><strong>${BRL2(months.reduce((a,mk)=>a+VEND157.cents(byMonth[mk].rede),0)/100)}</strong></td>`:''}</tr></tfoot></table>` : '<div class="empty">Nenhum histórico cadastrado ainda.</div>'}
     ${curvaHtml156}
   </div>`;
 }
@@ -2781,6 +3289,7 @@ window.copyFromPrevMonth = copyFromPrevMonth;
 
 function renderTabMeios(){
   const mk = state._paramMonth;
+  if(VEND157.alvo(mk) && VEND157.prepararMes(mk).mudou) scheduleAutosave(); // v15.7: mês de 2027 aberto em Meios de Pagamento já vem com a composição herdada
   const params = ensureMonthParams(mk);
   const somaTotal = allMethodIds().reduce((a,id)=>a+(Number(params.methods[id]&&params.methods[id].participacao)||0),0);
   const somaCash = allMethodIds().filter(id=>params.methods[id]&&params.methods[id].geraCaixa).reduce((a,id)=>a+(Number(params.methods[id].participacao)||0),0);
@@ -2824,6 +3333,7 @@ function setPMonth(v){ state._pMonth=v; render(); } window.setPMonth=setPMonth;
 function updateMonthMeta(mk, field, val){
   const mm = ensureMonthMeta(mk);
   mm[field] = Number(val);
+  if(field==='metaComercial') VEND157.manual(mk,'meta'); // v15.7: meta digitada à mão deixa de ser "automática" (a projeção 2027 não a refaz)
   refreshMetaCaixaDisplay(mk);
   refreshLiveTables();
   scheduleAutosave();
@@ -2839,6 +3349,7 @@ window.handleSaveMeta = handleSaveMeta;
 
 // Parâmetro 2
 function updateWeightDay(mk, dia, val){
+  VEND157.manual(mk,'pesos'); // v15.7: peso editado à mão: o mês deixa de ser "automático"
   if(!state.weightsByMonth[mk]) state.weightsByMonth[mk]={};
   if(val===''){ delete state.weightsByMonth[mk][dia]; }
   else{ state.weightsByMonth[mk][dia] = Number(val)/100; }
@@ -2899,6 +3410,7 @@ function importWeightsFile(input){
       const soma = porMes[mk].reduce((a,p)=>a+p.peso,0);
       const div = soma>3 ? 100 : 1;
       if(!state.weightsByMonth[mk]) state.weightsByMonth[mk]={};
+      VEND157.manual(mk,'pesos'); // v15.7: pesos importados por planilha valem como edição manual
       porMes[mk].forEach(p=>{ state.weightsByMonth[mk][p.dia] = p.peso/div; });
       if(fcxV1377() && porMes[mk].some(p=>p.semana>=1 && p.semana<=6)){ if(!state.weeksByMonth) state.weeksByMonth={}; state.weeksByMonth[mk] = state.weeksByMonth[mk]||{}; porMes[mk].forEach(p=>{ if(p.semana>=1 && p.semana<=6) state.weeksByMonth[mk][p.dia] = p.semana; }); } // v13.77
     });
@@ -2991,8 +3503,16 @@ function refreshLiveTables(){
 }
 window.refreshLiveTables = refreshLiveTables;
 
+/* v15.7 · aviso de origem automática (projeção 2027): some quando o usuário edita o campo à mão */
+function hintAuto157(mk, campo){
+  const a = (state.monthMeta[mk]||{}).auto157; if(!a || !a[campo]) return '';
+  if(campo==='meta') return `<p class="hint auto157-hint" id="auto157Meta" style="margin:8px 0">Meta <strong>sugerida automaticamente</strong>: base ${esc157(a.metaFonte||'2026')} ${BRL2(a.metaBase||0)}${a.crescPct ? ' × (1 + '+String(a.crescPct).replace('.',',')+'% de crescimento do Ponto de Equilíbrio)' : ' (sem % de crescimento informado no Ponto de Equilíbrio)'}. Edite o valor para substituir.</p>`;
+  return `<p class="hint auto157-hint" id="auto157Pesos" style="margin:8px 0">Pesos <strong>gerados automaticamente</strong> pela curva real por dia da semana de ${esc157(a.pesosBase||'2026')}, fechando 100%. Edite um peso para assumir o controle do mês.</p>`;
+}
+function esc157(t){ return String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function renderTabParametros(){
   const mk = state._pMonth;
+  if(VEND157.alvo(mk) && VEND157.prepararMes(mk).mudou) scheduleAutosave(); // v15.7: ao abrir um mês de 2027, pesos e meta já vêm da base 2026
   const mm = ensureMonthMeta(mk);
   const metaComercial = Number(mm.metaComercial)||0;
   const redutorPct = Number(mm.redutorPct)||0;
@@ -3044,6 +3564,7 @@ function renderTabParametros(){
       <div class="field"><label>Meta comercial do mês (R$)</label><input type="number" step="0.01" value="${metaComercial||''}" oninput="updateMonthMeta('${mk}','metaComercial',this.value)"></div>
       <div class="field"><label>Aplicar redutor de caixa (%)</label><input type="number" step="0.1" value="${(redutorPct*100)||''}" oninput="updateMonthMeta('${mk}','redutorPct',this.value/100)" placeholder="Ex: 5 para 5%"></div>
     </div>
+    ${hintAuto157(mk,'meta')}
     <div class="stat" style="max-width:280px;"><div class="lbl">Meta de caixa (após redutor)</div><div class="val" style="color:var(--brand)" id="metaCaixaValor">${BRL(metaCaixa)}</div></div>
     <div class="savebar"><button class="btn" onclick="handleSaveMeta('${mk}')">Salvar meta de ${monthLabel(mk)}</button></div>
   </div>
@@ -3054,6 +3575,7 @@ function renderTabParametros(){
     <div class="dropzone">
       <input type="file" accept=".xlsx,.xls,.csv" onchange="importWeightsFile(this)" style="max-width:340px;margin:0 auto;">
     </div>
+    ${hintAuto157(mk,'pesos')}
     <div class="row-flex" style="margin:12px 0;gap:12px;flex-wrap:wrap;align-items:center">
       <span class="badge ${Math.abs(somaPesos-1)<0.01?'green':'red'}" id="weightSumBadge">Soma dos pesos de ${monthLabel(mk)}: ${PCT(somaPesos)}${Math.abs(somaPesos-1)<0.01?' — ok':' — ajuste para fechar 100%'}</span>
       ${VEND156.curva() ? `<button class="btn sec" id="btnPesosCurva156" onclick="gerarPesos156('${mk}')" title="Substitui os pesos de ${monthLabel(mk)} pela curva real por dia da semana (venda diária da rede importada pelo Painel)">Gerar pelos dias da semana (curva real)</button>` : ''}
@@ -4152,14 +4674,18 @@ window.FCXAPI = {
       Só mexe no que recebe: vendaRede nas datas (cria a linha, com values vazio, se a data não existe), metaComercial do mês (o redutor de caixa fica) e pesos dos meses pedidos
       (mês que já tem pesos é preservado sem sobrescrever). Grava na hora e redesenha. */
   async aplicarVendas156(p){
-    p = p || {}; const r = { dias:0, diasNovos:0, metas:[], pesos:{ gerados:[], preservados:[], semCurva:false } };
+    p = p || {}; const r = { dias:0, diasNovos:0, metas:[], pesos:{ gerados:[], preservados:[], semCurva:false }, distribuidos:0, origens:{}, prep157:0 };
     if(p.rede && Object.keys(p.rede).length){
-      const idx = new Map(state.salesHistory.map(x=>[x.date,x]));
-      Object.entries(p.rede).forEach(([date,v])=>{ const n=Number(v); if(!isFinite(n)) return; const x=idx.get(date); if(x) x.vendaRede=n; else { const nx={date, values:{}, vendaRede:n}; state.salesHistory.push(nx); idx.set(date,nx); r.diasNovos++; } r.dias++; });
+      const idx = new Map(state.salesHistory.map(x=>[x.date,x])), semMeios = {};
+      Object.entries(p.rede).forEach(([date,v])=>{ const n=Number(v); if(!isFinite(n)) return; const x=idx.get(date); if(x) x.vendaRede=n; else { const nx={date, values:{}, vendaRede:n}; state.salesHistory.push(nx); idx.set(date,nx); r.diasNovos++; } r.dias++;
+        const y=idx.get(date); if(VEND157.cents(n)>0 && (!y.values || !Object.keys(y.values).length || y.dist157)) semMeios[date]=VEND157.cents(n); });
+      // v15.7: a venda diária da rede também preenche os meios de pagamento do dia (composição do mês) — o "Total de vendas" e as participações de 2027 deixam de ficar zerados
+      if(Object.keys(semMeios).length){ const L=VEND157.linhasDeTotais(semMeios); L.linhas.forEach(l=>{ const y=idx.get(l.date); y.values=l.values; y.dist157=true; }); r.distribuidos=L.linhas.length; r.origens=L.origens; }
       state.salesHistory.sort((a,b)=>a.date<b.date?-1:(a.date>b.date?1:0));
     }
-    if(p.metas){ Object.entries(p.metas).forEach(([mk,v])=>{ const m=ensureMonthMeta(mk), n=Number(v); if(isFinite(n)){ m.metaComercial=n; r.metas.push(mk); } }); }
+    if(p.metas){ Object.entries(p.metas).forEach(([mk,v])=>{ const m=ensureMonthMeta(mk), n=Number(v); if(isFinite(n)){ m.metaComercial=n; r.metas.push(mk); VEND157.manual(mk,'meta'); } }); }
     if(p.pesos && p.pesos.meses && p.pesos.meses.length) r.pesos = VEND156.gerarPesos(p.pesos.meses, !!p.pesos.sobrescrever);
+    r.prep157 = VEND157.prepararTodos(); // v15.7: Dez/2026 e 2027 (pesos pela curva real, meta pela base 2026, meios de pagamento)
     await persistAll(); if(state.loaded) render();
     return r;
   },

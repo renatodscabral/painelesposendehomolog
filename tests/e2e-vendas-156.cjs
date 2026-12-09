@@ -58,9 +58,19 @@ const doc = (col, id) => JSON.parse(psql(`SELECT dados::text FROM documentos WHE
   else if (await p.evaluate(() => !Sessao.ativa && !!document.querySelector('.login-form [name="senha"]'))) await enviar({ cpf: '529.982.247-25', senha: NOVA });
   await p.evaluate(() => __ate(() => Sessao.ativa && ['config', 'lojas', 'funcionarios', 'salarios', 'rh_folhas', 'pe_simulador', 'lojas_faturamento'].every(c => Repo.prontas.has(c)), 90000));
   await p.evaluate(() => { const o = Recursos.ativo.bind(Recursos); Recursos.ativo = () => true; });
-  const fechaModais = async () => { for (let i = 0; i < 6; i++) { const bt = p.locator('#modais footer .btn', { hasText: /^(Fechar|Cancelar)$/ }); if (await bt.count()) { await bt.last().click(); await p.waitForTimeout(250); } else break; } };
+  const fechaModais = async () => { for (let i = 0; i < 6; i++) { const bt = p.locator('#modais footer .btn', { hasText: /^(Fechar|Cancelar)$/ }); if (await bt.count()) { await bt.last().click(); await p.waitForTimeout(250); } else if (await p.locator('#mpc19-raiz [data-mpc19="fechar"]').count()) { await p.locator('#mpc19-raiz [data-mpc19="fechar"]').click(); await p.waitForTimeout(250); } else break; } };
   const abrePE = async (ano = 2026, mes = 9) => { await p.evaluate(([a, m]) => { PontoEquilibrio.ui.ano = a; PontoEquilibrio.ui.mes = m; PontoEquilibrio.ui.periodo = 'mes'; PontoEquilibrio.ui.base = 'mes'; PontoEquilibrio.ui.usarMedia = true; PontoEquilibrio.ui.rascunho = null; PontoEquilibrio.ui.sujo = false; App.ir('menu'); }, [ano, mes]); await p.waitForTimeout(200); await p.evaluate(() => App.ir('equilibrio')); await p.waitForSelector('.pe-root #peKpis', { timeout: 30000 }).catch(async e => { console.log('     [diag abrePE] ano', ano, 'mes', mes, 'erros:', errs.slice(-3), 'html:', (await p.evaluate(() => (document.querySelector('.pe-root') || document.querySelector('main') || document.body).innerText.slice(0, 500)))); throw e; }); await p.waitForTimeout(500); };
   const textoModal = () => p.evaluate(() => [...document.querySelectorAll('#modais .overlay')].map(o => o.innerText).join('\n---\n'));
+  /* v15.7 · o fim da gravação agora é a janela "✅ Operação Concluída" (PainelCargaModal); a crítica completa abre em "Ver detalhes da carga". Devolve o texto da janela e o da crítica e fecha as duas. */
+  const criticaAposAplicar = async (limite = 120000) => {
+    await p.waitForFunction(() => { const r = document.getElementById('mpc19-raiz'); return !!r && /Opera..o Conclu.da|Falha na Opera..o/.test(r.innerText); }, null, { timeout: limite });
+    const janela = await p.evaluate(() => document.getElementById('mpc19-raiz').innerText);
+    let tx = '';
+    if (await p.locator('#mpc19-raiz [data-mpc19="detalhes"]').count()) { await p.click('#mpc19-raiz [data-mpc19="detalhes"]'); await p.waitForSelector('#modais .overlay', { timeout: 15000 }); tx = await textoModal(); await fechaModais(); }
+    if (await p.locator('#mpc19-raiz [data-mpc19="fechar"]').count()) await p.click('#mpc19-raiz [data-mpc19="fechar"]');
+    await p.waitForFunction(() => !document.getElementById('mpc19-raiz'), null, { timeout: 15000 });
+    return { janela, tx };
+  };
   const lojasAtivas = () => p.evaluate(() => PontoEquilibrio.lojas().map(l => ({ id: l.id, cod: CodLoja.oficial(l.codigo || l.id), tipo: l.tipo })));
 
   /* ============ 0 · estado inicial ============ */
@@ -77,9 +87,9 @@ const doc = (col, id) => JSON.parse(psql(`SELECT dados::text FROM documentos WHE
   chk('1c · prévia das metas de dezembro: 67 lojas · R$ 84.460.000,00 · 4 sem meta (17, 52, 62, 65) · fechamento projetado R$ 419.190.076,06', /67\s*loja\(s\) com meta/.test(tx) && tx.includes(brl(84460000)) && /4\s*sem meta \(17, 52, 62, 65\)/.test(tx) && tx.includes(brl(419190076.06)), tx.slice(600, 1800));
   chk('1d · prévia: loja 25 sem cadastro avisada (R$ 402.354,52 só no histórico) e inativas 17, 51, 52, 62, 65 separadas das ativas', /sem cadastro \(25/.test(tx) && tx.includes(brl(402354.52)) && /inativas/.test(tx), tx.slice(0, 1400));
   const t0 = Date.now(); await p.locator('#modais footer .btn', { hasText: /^Aplicar$/ }).click();
-  await p.waitForFunction(() => Vendas156Painel._marca && !!document.querySelector('#modais .overlay'), null, { timeout: 120000 });
+  const { janela: jan1, tx: crit } = await criticaAposAplicar();
   console.log(`     (carga inicial gravada em ${Math.round((Date.now() - t0) / 100) / 10} s, com o FCX montado em segundo plano)`);
-  const crit = await textoModal(); await fechaModais();
+  chk('1e0 · v15.7 · ao fim da gravação a janela mostra "✅ Operação Concluída" (e a crítica completa vem em "Ver detalhes da carga")', /Opera..o Conclu.da/.test(jan1) && crit.length > 100, jan1.slice(0, 300));
   chk('1e · relatório da carga: 69 lojas gravadas · ' + G.nValores + ' valores loja × mês; metas 67; FCX: 333 dias da rede; pesos gerados de 12/26 a 12/27', /69/.test(crit) && crit.includes(String(G.nValores)) && /333/.test(crit) && /12\/26/.test(crit) && /12\/27/.test(crit), crit.slice(0, 900));
 
   /* ============ 2 · Postgres: histórico, cadastro, PE, FCX ============ */
@@ -99,8 +109,10 @@ const doc = (col, id) => JSON.parse(psql(`SELECT dados::text FROM documentos WHE
   const metaDif = []; for (const [cod, c] of Object.entries(G.metas)) if (Math.round((pe26.meta?.[idDe(cod)]?.['12'] ?? -1) * 100) !== c) metaDif.push(cod);
   chk('2g · pe_simulador/2026.meta: Dez/26 de 67 lojas = Metas_12-26 (R$ 84.460.000,00) e nenhuma meta nas 4 lojas sem meta', metaDif.length === 0 && Object.keys(pe26.meta).length === 67 && G.vazios.every(cod => !pe26.meta[idDe(cod)]), metaDif.slice(0, 6));
   const sh = baixaFcx('esp2:salesHistory'), redeFcx = sh.filter(r => r.vendaRede != null), mm = baixaFcx('esp2:monthMeta'), wk = baixaFcx('esp2:weightsByMonth');
-  chk('2h · FCX · histórico de vendas: 333 dias com vendaRede, cada um = soma das lojas do dia (gabarito); os 147 dias antigos por meio de pagamento seguem intactos', redeFcx.length === 333 && redeFcx.every(r => Math.round(r.vendaRede * 100) === G.rede[r.date]) && sh.filter(r => r.values && Object.keys(r.values).length > 0).length === 147 && sh.length === 480 && Math.round(redeFcx.reduce((a, r) => a + r.vendaRede, 0) * 100) === G.total, { n: redeFcx.length, tot: sh.length });
+  chk('2h · FCX · histórico de vendas: 333 dias com vendaRede, cada um = soma das lojas do dia (gabarito); os 147 dias antigos por meio de pagamento seguem intactos (v15.7: os 333 dias novos também recebem os meios de pagamento, marcados dist157)', redeFcx.length === 333 && redeFcx.every(r => Math.round(r.vendaRede * 100) === G.rede[r.date]) && sh.filter(r => r.values && Object.keys(r.values).length > 0 && !r.dist157).length === 147 && sh.length === 480 && Math.round(redeFcx.reduce((a, r) => a + r.vendaRede, 0) * 100) === G.total, { n: redeFcx.length, tot: sh.length });
   chk('2i · FCX · Parâmetro 1: meta comercial de dez/2026 = R$ 84.460.000,00 (redutor de caixa preservado)', mm['2026-12'] && mm['2026-12'].metaComercial === 84460000 && (mm['2026-12'].redutorPct || 0) === 0, mm['2026-12']);
+  const somaMeios = r => Object.values(r.values || {}).reduce((a, x) => a + Math.round(Number(x) * 100), 0);
+  chk('2h2 · v15.7 · cada um dos 333 dias novos tem os meios de pagamento distribuídos (dist157) somando EXATAMENTE a venda da rede do dia, ao centavo', redeFcx.every(r => r.dist157 === true && somaMeios(r) === G.rede[r.date]) && redeFcx.reduce((a, r) => a + somaMeios(r), 0) === G.total, redeFcx.filter(r => somaMeios(r) !== G.rede[r.date]).slice(0, 3).map(r => [r.date, somaMeios(r), G.rede[r.date]]));
   const mesesPesos = Object.keys(wk).filter(k => k >= '2026-12').sort(), somas = mesesPesos.map(k => Object.values(wk[k]).reduce((a, x) => a + x, 0));
   chk('2j · FCX · Parâmetro 2: pesos diários gerados de 12/2026 a 12/2027 (13 meses), cada mês com um peso por dia e soma 100,000000%', mesesPesos.length === 13 && mesesPesos[0] === '2026-12' && mesesPesos.at(-1) === '2027-12' && mesesPesos.every(k => Object.keys(wk[k]).length === new Date(Date.UTC(+k.slice(0, 4), +k.slice(5), 0)).getUTCDate()) && somas.every(s => Math.abs(s - 1) < 1e-9), { m: mesesPesos, s: somas });
   const dowSab = 7, ORA = { 1: 0.094117, 7: 0.231456 }, razao = wk['2027-01']['2'] / wk['2027-01']['3'];
@@ -161,8 +173,7 @@ const doc = (col, id) => JSON.parse(psql(`SELECT dados::text FROM documentos WHE
   chk('5a · os dois arquivos juntos (um só botão): prévia mostra vendas diárias e metas de dez/26, e o fechamento R$ 419.190.076,06 (' + (tPrev / 1000).toFixed(1) + ' s para ler e somar 18.949 linhas)', /Vendas diárias/.test(tx) && /Metas de Dez\/26/.test(tx) && tx.includes(brl(419190076.06)) && tx.includes('VendasPorOperação.xlsx') && tx.includes('Metas_12-26.xlsx') && tPrev < 20000, { tPrev, tx: tx.slice(0, 500) });
   chk('5b · já gravados e iguais: 0 valor(es) a substituir; sem novos meses', /\b0\s*mês\(es\) novo\(s\) e\s*0\s*valor\(es\)/.test(tx) && /Meta.*já gravadas/.test(tx) === false, tx.slice(0, 1500));
   chk('5c · alertas do arquivo avisados na prévia: 2 negativas e 2 zeradas', /2 venda\(s\) negativa\(s\)/.test(tx) && /2 zerada\(s\)/.test(tx), tx);
-  await p.locator('#modais footer .btn', { hasText: /^Aplicar$/ }).click(); await p.waitForFunction(() => document.querySelectorAll('#modais .overlay').length >= 1 && /Carga|Relat|sucesso|alertas/i.test(document.querySelector('#modais .overlay')?.innerText || ''), null, { timeout: 120000 }); await p.waitForTimeout(800);
-  const crit2 = await textoModal(); await fechaModais();
+  await p.locator('#modais footer .btn', { hasText: /^Aplicar$/ }).click(); const { tx: crit2 } = await criticaAposAplicar();
   chk('5d · relatório da importação traz as 4 vendas negativas/zeradas como alertas com o número da linha', /negativa/.test(crit2) && /zerada/.test(crit2) && /linha|Linha/.test(crit2), crit2.slice(0, 600));
   const depoisDocs = psql("SELECT md5(string_agg(doc_id || (dados->'meses')::text, '|' ORDER BY doc_id)) FROM documentos WHERE colecao='lojas_faturamento'");
   chk('5e · idempotente: o histórico de faturamento no Postgres ficou idêntico (mesmo hash dos valores)', antesDocs === depoisDocs, [antesDocs, depoisDocs]);

@@ -49,7 +49,7 @@ const derrubar = async () => { if (srv) { srv.kill('SIGTERM'); await sleep(700);
     p.on('pageerror', e => { if (!/cdnjs|xlsx|Falha ao carregar/.test(e.message)) errs.push('PE ' + e.message); });
     p.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|ERR_TUNNEL|Failed to load|net::|404|401|403|409|429|502|503/.test(m.text())) errs.push(m.text()); });
     p.on('dialog', d => d.dismiss().catch(() => { }));
-    await p.addInitScript(() => { window.__QA_SEM_TRAVA_BACKUP = true; }); /* a trava do backup diário (modal que bloqueia cliques de verdade) não é assunto deste teste */
+    await p.addInitScript(() => { window.__QA_SEM_TRAVA_BACKUP = true; window.__QA_MODAL_AUTO_OK = true; }); /* a trava do backup diário (modal que bloqueia cliques de verdade) não é assunto deste teste */
     p.on('request', r => { pedidos.push({ url: r.url(), corpo: r.postData() || '' }); });
     p.on('response', async r => { if (/\/api\//.test(r.url())) { try { respostas.push({ url: r.url(), txt: await r.text() }); } catch { /* sem corpo */ } } });
     await p.goto(U); await p.evaluate(() => { window.__esp = ms => new Promise(r => setTimeout(r, ms)); window.__ate = async (f, ms = 20000) => { for (let t = 0; t < ms; t += 50) { try { if (await f()) return true; } catch { } await __esp(50); } return false; }; });

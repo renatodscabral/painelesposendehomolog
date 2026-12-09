@@ -68,14 +68,32 @@ export function validarLote(docId, d) {
   return d;
 }
 
+/** v15.8 · '' quando `empresaId` é uma empresa da lista cadastrada (config/empresas.lista) com CNPJ válido; senão o motivo exato (devolvido ao painel no 422). */
+export function erroEmpresaContrato(empresaId, lista) {
+  const id = String(empresaId ?? '').trim();
+  const emp = Array.isArray(lista) ? lista.find(x => x && x.id === id) : null;
+  if (!emp) return `A Empresa / CNPJ "${id}" do contrato não está cadastrada (Empresas · Razão Social / CNPJ). Escolha uma das empresas cadastradas.`;
+  if (!cnpjValido(emp.cnpj)) return `A empresa "${emp.nome || id}" não tem CNPJ válido no cadastro (Empresas · Razão Social / CNPJ). Informe o CNPJ antes de gravar o contrato.`;
+  return '';
+}
+
 /** Gancho de documentos.gravar: valida contratos e lotes quando o recurso está ligado. Devolve os dados a gravar. */
 export async function protegerAdq1414(t, sess, caminho, dados) {
   if (!ativoNaSessao(sess)) return dados;
   const { colecao: col0, docId } = partes(caminho), pref = (/^amb\/[^/]+\//.exec(col0) || [''])[0], colecao = col0.slice(pref.length); // ramo de ambiente (amb/<x>/) não muda a regra
   if (colecao === COL_CONTRATOS) {
     validarContrato(docId, dados);
-    const [c] = await t('SELECT 1 AS ok FROM documentos WHERE colecao = $1 AND doc_id = $2', [pref + 'contasBancarias', dados.contaId]);
-    if (!c) throw new ErroHttp(422, 'A Conta Bancária de Crédito (OFX) precisa ser uma conta já cadastrada no painel (FCX / Extratos OFX).');
+    if (dados.ativo !== false) { // v15.8: remover/encerrar um contrato nunca depende de a conta ainda existir
+      const [c] = await t('SELECT 1 AS ok FROM documentos WHERE colecao = $1 AND doc_id = $2', [pref + 'contasBancarias', dados.contaId]);
+      if (!c) throw new ErroHttp(422, 'A Conta Bancária de Crédito (OFX) precisa ser uma conta já cadastrada no painel (FCX / Extratos OFX).');
+    }
+    /* v15.8 · a Empresa / CNPJ do contrato TEM de ser uma empresa cadastrada (config/empresas · Razão Social / CNPJ) com CNPJ válido — nunca um nome solto ("safrapay").
+       Contrato removido (ativo:false) não é conferido: a remoção de um contrato legado continua possível. */
+    if (dados.ativo !== false) {
+      const [e] = await t('SELECT dados FROM documentos WHERE colecao = $1 AND doc_id = $2', [pref + 'config', 'empresas']);
+      const msg = erroEmpresaContrato(dados.empresaId, e && e.dados && e.dados.lista);
+      if (msg) throw new ErroHttp(422, msg);
+    }
   } else if (colecao === COL_LOTES) {
     validarLote(docId, dados);
   }
