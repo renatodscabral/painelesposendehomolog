@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- v15.14 · PWA: instalação no iPhone (iOS) e no Android -->
+<link rel="manifest" href="/manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Esposende">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+<!-- /v15.14 -->
 </head>
 <body>
 <title>Painel de Gestão Esposende</title>
@@ -4550,7 +4558,7 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.10',
+  BUILD: 'v15.15',
   codigo() { return this.maior(this.BUILD, this.atual()); },
   /** v15.7 · Registro de versão do banco (quadro Versões dos Ambientes). Três camadas, da mais restrita à mais ampla:
    *  versaoDoc = versão dos RECURSOS ligados (flags) · versaoLiberada = + a última liberação formal (_versao, gravada por "Liberar Versão em Produção") ·
@@ -37899,6 +37907,1813 @@ const BaseVendas1510 = {
   });
 })();
 /* ---- fim do hotfix v15.10 ---- */
+
+/* ---- v15.11 · Gestão de Lojas › Lojas · endereço completo na exportação (Excel .xlsx e CSV) — relação de locais de risco para a seguradora ----
+   O cadastro da loja guarda `endereco` (logradouro, número e complemento numa linha), `bairro`, `cidade`, `uf` e `cep`. Este motor separa Logradouro, Número e
+   Complemento (campos estruturados `logradouro`/`numero`/`complemento` da loja, se existirem, valem mais que o texto) e monta o Endereço Completo numa única linha,
+   omitindo trechos vazios sem deixar vírgulas ou traços soltos:  Logradouro, Número - Complemento - Bairro - Cidade/UF - CEP 00000-000. */
+const EnderecoLojas1511 = window.EnderecoLojas1511 = {
+  COLUNAS: ['Código', 'Loja', 'Razão Social', 'CNPJ', 'Logradouro / Endereço', 'Número', 'Complemento', 'Bairro', 'Cidade', 'UF', 'CEP', 'Endereço Completo', 'Bandeira', 'Tipo', 'Regional / Supervisor', 'Situação', 'Seguradora / Apólice', 'Vigência Seguro', 'Fat. Médio'],
+  /** texto limpo: espaços colapsados; "—", "-", "null", "undefined", "n/d" e pontuação solta contam como vazio */
+  t(v) { if (v == null) return ''; const s = String(v).replace(/[\s ]+/g, ' ').trim(); return (/^[-–—.,;:\/|\\_*]*$/.test(s) || /^(null|undefined|n\/?d|nan)$/i.test(s)) ? '' : s; },
+  /** chave de comparação: sem acento, minúscula, pontuação virando espaço */
+  k(v) { return this.t(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); },
+  /** CEP no padrão 00000-000 (7 dígitos = zero à esquerda perdido pelo Excel); fora disso devolve o texto como veio */
+  cep(v) { const s = this.t(v), d = s.replace(/\D/g, ''); if (!d) return ''; if (d.length === 7) return '0' + d.slice(0, 4) + '-' + d.slice(4); return d.length === 8 ? d.slice(0, 5) + '-' + d.slice(5) : s; },
+  uf(v) { const s = this.t(v); return /^[a-z]{2}$/i.test(s) ? s.toUpperCase() : s; },
+  /** "153", "1.234", "153-A", "nº 153", "S/N" … */
+  ehNumero(p) { return /^(?:n(?:º|°|o|r)?\.?\s*)?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:\s?-?\s?[A-Za-z])?$/i.test(p) || /^(?:s\s*\/\s*n(?:º|°|o)?|s\.\s?n\.?|sn|sem\s+n[úu]mero)$/i.test(p); },
+  numeroLimpo(p) { const s = this.t(p); if (/^(?:s\s*\/\s*n(?:º|°|o)?|s\.\s?n\.?|sn|sem\s+n[úu]mero)$/i.test(s)) return 'S/N'; return s.replace(/^n(?:º|°|o|r)?\.?\s*/i, '').replace(/\s*-\s*/g, '-').replace(/\s+/g, '').toUpperCase(); },
+  COMPL: /^(loja|lj|sala|sl|quiosque|quiosq|box|piso|andar|lote|lt|bloco|bl|cj|conj|conjunto|terreo|térreo|galpao|galpão|subsolo|luc|apto|ap|fundos|frente|shopping|sobreloja|kiosk|stand)\b/i,
+  /** separa o texto do endereço em { logradouro, numero, complemento, cep } e descarta trechos que já têm coluna própria (bairro, cidade, UF, CEP) */
+  separar(texto, ctx) {
+    const raw = this.t(texto).replace(/^[\s,;\-–—]+|[\s,;\-–—]+$/g, ''); const out = { logradouro: '', numero: '', complemento: '', cep: '' }; if (!raw) return out;
+    ctx = ctx || {}; const kb = this.k(ctx.bairro), kc = this.k(ctx.cidade), ku = this.k(ctx.uf), kcu = (kc && ku) ? kc + ' ' + ku : '', cepD = String(ctx.cep || '').replace(/\D/g, '');
+    const partes = raw.split(/(\s+[-–—]\s+|\s*[,;]\s*)/), itens = []; let sep = '';
+    partes.forEach((p, i) => { if (i % 2) { sep = /[-–—]/.test(p) ? ' - ' : ', '; return; } const t = this.t(p); if (t) { itens.push({ t, sep: itens.length ? sep : '' }); } });
+    if (!itens.length) return out;
+    /* trechos redundantes (a partir do 2º): CEP, bairro, cidade, UF, "Cidade/UF" */
+    const resto = [itens[0]];
+    for (let i = 1; i < itens.length; i++) {
+      const it = itens[i], kk = this.k(it.t), mCep = /^(?:cep\b[\s:.]*)?(\d{5})\s?-?\s?(\d{3})$/i.exec(it.t);
+      if (mCep) { if (!out.cep) out.cep = mCep[1] + '-' + mCep[2]; continue; }
+      if ((kb && kk === kb) || (kc && kk === kc) || (ku && kk === ku && it.t.length === 2) || (kcu && kk === kcu)) continue;
+      resto.push(it);
+    }
+    let logr = resto[0].t, numero = '', compl = [];
+    const tail = resto.slice(1);
+    const mNC = tail.length && /^(\S+)\s+(.+)$/.exec(tail[0].t);
+    if (tail.length && this.ehNumero(tail[0].t)) { numero = this.numeroLimpo(tail.shift().t); }
+    else if (mNC && this.ehNumero(mNC[1]) && this.COMPL.test(mNC[2])) { numero = this.numeroLimpo(mNC[1]); tail[0] = { t: mNC[2], sep: '' }; }
+    else {
+      /* número colado no logradouro: "AV BRASIL 1500", "AV BRASIL 1500 LOJA 3" ("RUA 7 DE SETEMBRO", "RUA 15" e "BR 232 KM 14" não são números de porta) */
+      const tk = logr.split(' ');
+      for (let j = 2; j < tk.length; j++) {
+        const x = tk[j], prev = (tk[j - 1] || '').replace(/[.,]/g, '').toLowerCase();
+        if (!this.ehNumero(x) || /^(br|km|rod|rodovia)$/.test(prev)) continue;
+        if (j === tk.length - 1 || this.COMPL.test(tk[j + 1])) {
+          let fim = j; if (/^(n|nº|n°|nr|no)\.?$/i.test(tk[j - 1])) fim = j - 1;
+          const pos = tk.slice(j + 1).join(' ').trim();
+          logr = tk.slice(0, fim).join(' '); numero = this.numeroLimpo(x); if (pos) compl.push({ t: pos, sep: '' });
+          break;
+        }
+      }
+    }
+    compl = compl.concat(tail);
+    out.logradouro = this.t(logr); out.numero = numero;
+    out.complemento = compl.map((c, i) => (i ? c.sep : '') + c.t).join('').replace(/^[\s,\-–—]+|[\s,\-–—]+$/g, '').trim();
+    return out;
+  },
+  /** { logradouro, numero, complemento, bairro, cidade, uf, cep } da loja (campos estruturados valem mais que o texto) */
+  partes(l) {
+    l = l || {}; const bairro = this.t(l.bairro), cidade = this.t(l.cidade), uf = this.uf(l.uf), cepL = this.cep(l.cep);
+    let p;
+    if (this.t(l.logradouro)) p = { logradouro: this.t(l.logradouro), numero: this.t(l.numero), complemento: this.t(l.complemento), cep: '' };
+    else {
+      p = this.separar(l.endereco, { bairro, cidade, uf, cep: cepL });
+      if (this.t(l.numero)) p.numero = this.t(l.numero);
+      if (this.t(l.complemento)) p.complemento = this.t(l.complemento);
+    }
+    return { logradouro: p.logradouro, numero: p.numero, complemento: p.complemento, bairro, cidade, uf, cep: cepL || this.cep(p.cep) };
+  },
+  /** "Av. X, 153 - Loja 204 - Santo Amaro - Recife/PE - CEP 50110-900" (só o que existe; sem vírgula ou traço solto) */
+  completo(p) {
+    const via = [p.logradouro, p.numero].filter(Boolean).join(', '), cid = p.cidade && p.uf ? p.cidade + '/' + p.uf : (p.cidade || p.uf);
+    return [via, p.complemento, p.bairro, cid, p.cep ? 'CEP ' + p.cep : ''].filter(Boolean).join(' - ');
+  },
+  dataBR(v) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; },
+  /** apólices da loja (Módulo 3): "Seguradora · Apólice nº" e a vigência de cada uma, na mesma ordem, separadas por " | " */
+  seguro(l) {
+    let segs = []; try { segs = (typeof Lojas !== 'undefined' && Lojas.segurosProntos() && l && l.id) ? RadarSeguros.daLoja(l.id) : []; } catch { segs = []; }
+    const it = segs.map(c => ({ a: [this.t(c.seguradora), this.t(c.numero_apolice) ? 'Apólice ' + this.t(c.numero_apolice) : ''].filter(Boolean).join(' · '), i: this.dataBR(c.data_inicio), f: this.dataBR(c.data_vencimento) })).filter(x => x.a);
+    return { apolice: it.map(x => x.a).join(' | '), vigencia: it.map(x => x.i && x.f ? x.i + ' a ' + x.f : x.f ? 'até ' + x.f : x.i ? 'desde ' + x.i : 'não informada').join(' | ') };
+  },
+  /** a linha da relação (mesma ordem de COLUNAS); Fat. Médio = número (R$) como na tela (base unificada da v15.10) */
+  linha(l) {
+    const v = (typeof BaseVendas1510 !== 'undefined' && l && l.id) ? BaseVendas1510.vista(l) : l, p = this.partes(l), s = this.seguro(l), fm = Number(v && v.faturamentoMedio);
+    return [this.t(l.codigo), this.t(l.nome), this.t(l.razaoSocial) || this.t(l._receita && l._receita.razaoSocial), this.t(l.cnpj), p.logradouro, p.numero, p.complemento, p.bairro, p.cidade, p.uf, p.cep, this.completo(p),
+      this.t(l.bandeira), this.t(l.tipo), this.t(l.supervisor), l.ativa ? 'Ativa' : 'Inativa', s.apolice, s.vigencia, Number.isFinite(fm) && fm > 0 ? Math.round(fm * 100) / 100 : ''];
+  },
+  /** CSV: mesma matriz, Fat. Médio como número com vírgula decimal (sem "R$"; o cabeçalho segue como pedido) */
+  matrizCsv(cab, linhas) { return [cab, ...linhas.map(l => l.map((x, j) => j === cab.length - 1 && x !== '' ? String(x).replace('.', ',') : x))]; },
+};
+/* ---- fim do motor de endereço v15.11 ---- */
+/* ---- v15.11 · camada: "Gerar Relatório / Exportar" da lista de Gestão de Lojas › Lojas — Excel (.xlsx) e CSV com o endereço completo ---- */
+const ExportLojas1511 = window.ExportLojas1511 = {
+  MIME: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  /** a tabela da lista de lojas (e só ela): tem o corpo #ljBody e já foi preparada pelo TabelaPro */
+  ehListaDeLojas(t) { return !!(t && t._tp && t.querySelector && t.querySelector('#ljBody')); },
+  /** ids das lojas na tela, na ordem atual (filtros da tela + ordenação por clique no cabeçalho) */
+  idsDaTela(t) {
+    const d = t._tp, vis = (d.atual || d.grupos).concat(d.fixos).filter(g => !g.main.hidden && g.main.style.display !== 'none');
+    return vis.map(g => g.main.dataset && g.main.dataset.id).filter(Boolean);
+  },
+  /** os dados da exportação: título, filtros e ordenação da tela + a relação de lojas com as colunas de endereço */
+  dados(t) {
+    const tela = TabelaPro.dados(t), E = EnderecoLojas1511, lojas = this.idsDaTela(t).map(id => Repo.get('lojas', id)).filter(Boolean);
+    const linhas = lojas.map(l => E.linha(l)), kinds = E.COLUNAS.map((c, j) => j === E.COLUNAS.length - 1 ? 'num' : 'txt');
+    return { tela, r: { titulo: tela.titulo, cab: E.COLUNAS.slice(), kinds, linhas, filtros: tela.filtros, ordem: tela.ordem, total: linhas.length }, seguros: (typeof Lojas.segurosProntos === 'function') && Lojas.segurosProntos() };
+  },
+  nome(r) { return TabelaPro.nome(r); },
+  /** planilha .xlsx: 1ª linha = cabeçalho; textos como texto (código "05", Nº, CEP e telefones não viram número), Fat. Médio como número em R$; aba "Filtros" com o que foi aplicado */
+  async xlsx(r) {
+    const XLSX = await Libs.xlsx(), wb = XLSX.utils.book_new(), aoa = [r.cab, ...r.linhas], ws = XLSX.utils.aoa_to_sheet(aoa), ult = r.cab.length - 1;
+    for (let i = 1; i < aoa.length; i++) { const c = ws[XLSX.utils.encode_cell({ r: i, c: ult })]; if (c && c.t === 'n') c.z = '"R$" #,##0.00'; }
+    ws['!cols'] = r.cab.map((h, j) => ({ wch: Math.min(70, Math.max(String(h).length + 2, ...r.linhas.map(l => String(l[j] == null ? '' : l[j]).length + 1))) }));
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(aoa.length - 1, 0), c: ult } }) };
+    XLSX.utils.book_append_sheet(wb, ws, 'Lojas');
+    const info = [['Relatório', r.titulo], ['Gerado em', new Date().toLocaleString('pt-BR')], ['Lojas na relação', r.total], ['Filtros aplicados', r.filtros.length ? r.filtros.join(' · ') : 'nenhum (todas as lojas da tela)'], ['Ordenação', r.ordem], ['Endereço Completo', 'Logradouro, Número - Complemento - Bairro - Cidade/UF - CEP (só o que está cadastrado)'], ['Seguradora / Apólice · Vigência Seguro', 'apólices da loja no Módulo 3 (várias apólices: separadas por " | ", na mesma ordem nas duas colunas)']];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), 'Filtros');
+    const nome = this.nome(r) + '.xlsx', ok = await Documento.baixarArquivo(nome, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: this.MIME }));
+    if (ok !== false) { UI.toast('Excel pronto: ' + nome); Audit.registrar({ modulo: 'documentos', acao: 'emitiu', entidade: 'documento', entidadeId: nome, rotulo: r.titulo + ' (Excel)', mudancas: [] }); }
+    return ok;
+  },
+  /** CSV com ";" e BOM (abre direto no Excel); mesmas colunas e mesmos nomes do .xlsx */
+  async csv(r) {
+    const nome = this.nome(r) + '.csv', ok = await Documento.baixarArquivo(nome, new Blob(['﻿' + CSV.gerar(EnderecoLojas1511.matrizCsv(r.cab, r.linhas), ';')], { type: 'text/csv;charset=utf-8' }));
+    if (ok !== false) { UI.toast('CSV pronto: ' + nome); Audit.registrar({ modulo: 'documentos', acao: 'emitiu', entidade: 'documento', entidadeId: nome, rotulo: r.titulo + ' (CSV)', mudancas: [] }); }
+    return ok;
+  },
+  /** falha ao gerar o arquivo (biblioteca do Excel fora do ar, por exemplo): avisa em português e indica o outro formato, sem travar a tela */
+  async tentar(fn, rotulo, alt) {
+    try { return await fn(); } catch (e) { try { UI.toast('Não foi possível gerar o ' + rotulo + ': ' + ((e && e.message) || e) + ' — use o ' + alt + '.'); } catch { /* ignorar */ } return false; }
+  },
+  abrir(t) {
+    const { tela, r, seguros } = this.dados(t);
+    UI.modal({
+      titulo: 'Gerar Relatório / Exportar',
+      corpo: `<p style="margin:0 0 8px"><b>${esc(r.titulo)}</b></p>
+        <ul class="tp-resumo"><li><b>${Fmt.num(r.total)}</b> loja(s), exatamente como estão na tela.</li><li><b>Filtros aplicados:</b> ${r.filtros.length ? r.filtros.map(esc).join(' · ') : 'nenhum'}</li><li><b>Ordenação:</b> ${esc(r.ordem)}</li></ul>
+        <p class="hint" style="margin:8px 0 0">Excel (.xlsx) e CSV levam a relação completa para a seguradora: código, loja, razão social, CNPJ, <b>endereço estruturado</b> (logradouro, número, complemento, bairro, cidade, UF e CEP), o <b>Endereço Completo</b> numa linha só, bandeira, tipo, regional, situação, seguradora / apólice, vigência do seguro e Fat. médio. O PDF A4 segue com as colunas da tela.</p>
+        ${seguros ? '' : '<p class="hint" style="margin:8px 0 0"><b>Atenção:</b> as apólices (Módulo 3) ainda não foram carregadas ou não estão liberadas para o seu perfil — as colunas Seguradora / Apólice e Vigência Seguro saem em branco.</p>'}`,
+      acoes: [{ rotulo: 'Cancelar', classe: 'sec' },
+        { rotulo: 'PDF A4', classe: 'sec', acao: () => { setTimeout(() => Documento.saida(tela.titulo, TabelaPro.html(tela), TabelaPro.nome(tela)), 30); } },
+        { rotulo: 'CSV', classe: 'sec', acao: () => this.tentar(() => this.csv(r), 'CSV', 'Excel') },
+        { rotulo: 'Excel (.xlsx)', acao: () => this.tentar(() => this.xlsx(r), 'Excel', 'CSV') }],
+    });
+  },
+};
+(function ligarCamadas1511() {
+  const seguro = (nome, fn) => { try { fn(); } catch (e) { console.warn('[v15.11] ' + nome, e); } };
+  seguro('exportação de Gestão de Lojas', () => {
+    if (typeof TabelaPro === 'undefined' || TabelaPro._o1511) return;
+    TabelaPro._o1511 = { abrirExportar: TabelaPro.abrirExportar };
+    TabelaPro.abrirExportar = function (t) {
+      if (!ExportLojas1511.ehListaDeLojas(t)) return TabelaPro._o1511.abrirExportar.apply(this, arguments);
+      try { return ExportLojas1511.abrir(t); } catch (e) { console.warn('[v15.11] exportação de lojas: voltando ao exportador da tela', e); return TabelaPro._o1511.abrirExportar.apply(this, arguments); }
+    };
+  });
+})();
+/* ---- fim do hotfix v15.11 ---- */
+
+/* ---- v15.12 · Motor de Consulta Automática de Inscrição Estadual (IE) e Inscrição Municipal (IM) a partir do CNPJ ----
+   Servidor: GET /api/consulta-fiscal (netlify/functions/consulta-fiscal.mjs) — IE em cascata (BrasilAPI → CNPJá → CNPJ.ws → OpenCNPJ → ReceitaWS → CCC) e IM por município
+   (sem consulta aberta: im_status "manual" + atalho do portal da prefeitura). Aqui: campos IE (com badge Habilitada / Isento / Baixada) e IM nas fichas de Loja, Empresa e Fornecedor,
+   preenchimento pela consulta do CNPJ (sem apagar o que a pessoa digitou), atalho do portal e o lote "Atualizar IE/IM em Lote" da Gestão de Lojas. */
+const Fiscal1512 = window.Fiscal1512 = {
+  VERSAO: 'v15.12',
+  SITUACOES: ['Habilitada', 'Isento', 'Baixada'],
+  /* espelho de netlify/lib/consulta-fiscal-municipios.mjs (praças da operação): serve para mostrar o atalho do portal da prefeitura mesmo antes de consultar */
+  MUNICIPIOS: {"2408102":{"nome":"Natal","uf":"RN","rotulo":"Cadastro de Atividades Mobiliárias (CAM)","link":"https://directa.natal.rn.gov.br","portal":"Portal Directa (SEMUT / Prefeitura do Natal)","orientacao":"No Portal Directa, com login e senha do CNPJ: Mobiliário › Consultas › Cadastro Mobiliário Contribuinte. Em Natal a inscrição municipal chama-se CAM.","modo":"manual"},"2507507":{"nome":"João Pessoa","uf":"PB","rotulo":"Inscrição municipal","link":"https://www.joaopessoa.pb.gov.br/pc/fichaCadastralEmpresa.xhtml","portal":"Portal do Contribuinte (Prefeitura de João Pessoa)","orientacao":"O Portal do Contribuinte tem a \"Consulta à Ficha Cadastral da Empresa\" (busca pela inscrição municipal já conhecida). Não foi confirmada consulta aberta por CNPJ nem a ausência de CAPTCHA.","modo":"manual"},"2604106":{"nome":"Caruaru","uf":"PE","rotulo":"Inscrição municipal (cadastro mobiliário)","link":"https://www.caruaru.pe.gov.br","portal":"Prefeitura de Caruaru","orientacao":"Procure em \"Empresas / Tributos / Nota Fiscal\" no portal da prefeitura. A consulta pública de IM por CNPJ não foi confirmada.","modo":"manual"},"2607901":{"nome":"Jaboatão dos Guararapes","uf":"PE","rotulo":"Inscrição municipal (cadastro mobiliário)","link":"https://www.jaboatao.pe.gov.br","portal":"Prefeitura do Jaboatão dos Guararapes","orientacao":"Procure em \"Serviços › Empresas / Nota Fiscal Eletrônica\" do portal da prefeitura (Secretaria da Fazenda). A consulta pública de IM por CNPJ não foi confirmada.","modo":"manual"},"2609600":{"nome":"Olinda","uf":"PE","rotulo":"Inscrição no Cadastro Mercantil de Contribuintes","link":"https://www.olinda.pe.gov.br","portal":"Portal do Contribuinte (Prefeitura de Olinda)","orientacao":"Acesse o Portal do Contribuinte no site da prefeitura (área restrita, com login). A consulta pública de IM por CNPJ não foi confirmada.","modo":"manual"},"2610707":{"nome":"Paulista","uf":"PE","rotulo":"Inscrição municipal (cadastro mobiliário)","link":"https://www.paulista.pe.gov.br","portal":"Prefeitura de Paulista (Secretaria de Finanças)","orientacao":"Procure em \"Empresas / Nota Fiscal\" no portal da prefeitura (SEFIN). A consulta pública de IM por CNPJ não foi confirmada.","modo":"manual"},"2611606":{"nome":"Recife","uf":"PE","rotulo":"Cadastro Mercantil de Contribuintes (CMC)","link":"https://conecta.recife.pe.gov.br/","portal":"Conecta Recife (Prefeitura do Recife)","orientacao":"No Conecta Recife (login do contribuinte) emite-se o Cartão de Inscrição Municipal (CIM); a inscrição é a do Cadastro Mercantil de Contribuintes (CMC). Site da prefeitura: https://www.recife.pe.gov.br/","modo":"manual"},"2704302":{"nome":"Maceió","uf":"AL","rotulo":"Inscrição no Cadastro Mercantil","link":"https://www.servicos.maceio.al.gov.br","portal":"Portal de Serviços da Fazenda (Prefeitura de Maceió) e NFS-e em maceio.giss.com.br","orientacao":"Portal de Serviços da Fazenda Municipal; a NFS-e é emitida em https://maceio.giss.com.br/ (com cadastro). A consulta pública de IM por CNPJ não foi confirmada.","modo":"manual"},"2927408":{"nome":"Salvador","uf":"BA","rotulo":"Cadastro Geral de Atividades (CGA)","link":"https://www2.sefaz.salvador.ba.gov.br","portal":"Portal da SEFAZ Salvador","orientacao":"Em Salvador a inscrição municipal é a CGA (Cadastro Geral de Atividades). Consulte no Portal da SEFAZ Salvador (serviços do contribuinte); a NFS-e fica em https://nfse.salvador.ba.gov.br/. A consulta pública por CNPJ não foi confirmada.","modo":"manual"}},
+  TTL: 10 * 60 * 1000, _cache: new Map(), _ctx: null, _pend: null,
+  limpar: v => String(v == null ? '' : v).replace(/\D/g, ''),
+  sem: s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(),
+  t: v => String(v == null ? '' : v).trim(),
+  tom(s) { return s === 'Habilitada' ? 'ok' : s === 'Isento' ? 'info' : s === 'Baixada' ? 'bad' : 'neutral'; },
+  badge(s) { return this.SITUACOES.includes(s) ? `<span class="pill ${this.tom(s)}">${esc(s)}</span>` : ''; },
+  /** praça cadastrada: por código IBGE ou por nome (sem acento/caixa) + UF */
+  municipio({ ibge, municipio, uf } = {}) {
+    const c = this.limpar(ibge); if (c.length === 7 && this.MUNICIPIOS[c]) return { ibge: c, ...this.MUNICIPIOS[c] };
+    const n = this.sem(municipio), u = this.t(uf).toUpperCase(); if (!n || !u) return null;
+    const k = Object.keys(this.MUNICIPIOS).find(i => this.sem(this.MUNICIPIOS[i].nome) === n && this.MUNICIPIOS[i].uf === u); return k ? { ibge: k, ...this.MUNICIPIOS[k] } : null;
+  },
+  /** atalho do portal quando o servidor não respondeu (ou antes da consulta) */
+  atalho({ ibge, municipio, uf } = {}) { const m = this.municipio({ ibge, municipio, uf }); return m ? { link: m.link, portal: m.portal, orientacao: m.orientacao, rotulo: m.rotulo, nome: m.nome, uf: m.uf } : null; },
+  ufValida: v => /^[A-Za-z]{2}$/.test(String(v == null ? '' : v).trim()),
+  /** → { ok: true, j } | { ok: false, invalido?, naoEncontrado?, limite?, indisponivel?, motivo, manual? } */
+  async consultar(cnpj, { uf = '', municipio = '', codigoIbge = '' } = {}) {
+    const d = this.limpar(cnpj);
+    if (!CNPJ.valido(d)) return { ok: false, invalido: true, motivo: 'CNPJ inválido — confira os dígitos verificadores.' };
+    const ufx = this.ufValida(uf) ? this.t(uf).toUpperCase() : '', ib = this.limpar(codigoIbge), ibx = ib.length === 7 ? ib : '', mun = this.t(municipio);
+    const manual = () => this.atalho({ ibge: ibx, municipio: mun, uf: ufx });
+    const chave = [d, ufx, ibx, this.sem(mun)].join('|'), hit = this._cache.get(chave);
+    if (hit && Date.now() - hit.t < this.TTL) return hit.r;
+    if (!(Cloud.base && Cloud.base.netlify)) return { ok: false, indisponivel: true, motivo: 'A consulta automática de IE e IM só funciona no servidor Netlify; neste ambiente preencha à mão.', manual: manual() };
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); let r;
+    try {
+      const q = new URLSearchParams({ cnpj: d }); if (ufx) q.set('uf', ufx); if (ibx) q.set('codigo_ibge', ibx); if (mun) q.set('municipio', mun);
+      const x = await fetch('/api/consulta-fiscal?' + q.toString(), { credentials: 'same-origin', cache: 'no-store', headers: { 'x-painel': '1' }, signal: ac.signal }), j = await x.json().catch(() => ({}));
+      if (x.ok && j.ok) { r = { ok: true, j }; if (this._cache.size > 300) this._cache.delete(this._cache.keys().next().value); this._cache.set(chave, { t: Date.now(), r }); }
+      else r = { ok: false, status: x.status, naoEncontrado: x.status === 404, limite: x.status === 429, indisponivel: x.status !== 404 && x.status !== 400,
+        motivo: x.status === 404 ? 'CNPJ não encontrado na base da Receita Federal.' : x.status === 401 ? 'Sessão encerrada. Entre de novo no painel.' : (j.erro || 'Erro ' + x.status + ' na consulta fiscal.'), manual: manual() };
+    } catch (e) { r = { ok: false, indisponivel: true, motivo: e && e.name === 'AbortError' ? 'A consulta de IE e IM demorou demais. Preencha à mão ou tente de novo.' : 'Sem conexão com o servidor do painel. Preencha à mão.', manual: manual() }; }
+    finally { clearTimeout(tm); }
+    return r;
+  },
+  /** o que a consulta traz para gravar na ficha: { ie, sit, im, fonteIe, fonteIm } (strings vazias = nada encontrado) */
+  extrair(j) {
+    const ieOk = j.ie_status === 'encontrada' || j.ie_status === 'isento';
+    return { ie: ieOk ? this.t(j.inscricao_estadual) : '', sit: ieOk && this.SITUACOES.includes(j.situacao_ie) ? j.situacao_ie : '', im: j.im_status === 'encontrada' ? this.t(j.inscricao_municipal) : '',
+      fonteIe: ieOk ? this.t(j.ie_fonte) : '', fonteIm: j.im_status === 'encontrada' ? this.t(j.im_fonte) : '' };
+  },
+  nomeFonte: f => ({ brasilapi: 'BrasilAPI', cnpja: 'CNPJá', cnpjws: 'CNPJ.ws', opencnpj: 'OpenCNPJ', receitaws: 'ReceitaWS', ccc: 'CCC/SINTEGRA' }[f] || f || ''),
+  css() {
+    if (typeof document === 'undefined' || !document.head || document.getElementById('fiscal1512-css')) return;
+    const s = document.createElement('style'); s.id = 'fiscal1512-css';
+    s.textContent = `.fiscal1512{margin:2px 0 6px;} .fiscal1512 .form-grid{margin:0;} .fiscal1512-st{margin-top:6px;display:block;} .fiscal1512-st .l{display:block;margin:2px 0;} .fiscal1512-st .l.ok{color:var(--ok,#1D7A4E);} .fiscal1512-st .l.warn{color:var(--warn,#966108);} .fiscal1512-st .l.bad{color:var(--bad,#B63A2F);}
+      .fiscal1512-st .btn{margin-left:6px;} .fiscal1512-im{margin-top:6px;font-size:12.5px;} .fiscal1512-im a{font-weight:600;} .fiscal1512-badge{display:inline-block;margin-top:6px;min-height:20px;}`;
+    document.head.appendChild(s);
+  },
+  /** o tipo da ficha aberta (a assinatura dos campos), ou null quando não é uma das três */
+  tipoDoForm(m, opts) {
+    if (!m || !m.querySelector) return null; const q = n => m.querySelector(`[name="${n}"]`);
+    if (opts && opts.campo && opts.campo !== '[name="cnpj"]') return null;
+    if (q('inscricaoEstadual') && q('razaoSocial') && q('bairro') && q('codigo')) return 'loja';
+    if (q('inscricaoEstadual') && q('situacaoCadastral') && q('cnpj') && m.querySelector('[data-par-nome]')) return 'fornecedor';
+    if (q('razao') && q('cnpj') && q('nome') && !q('inscricaoEstadual') && !q('codigo') && !q('razaoSocial')) return 'empresa';
+    return null;
+  },
+  /** o cadastro que a ficha está editando (guardado pelos pontos de entrada), ou {} para ficha nova */
+  registro(tipo, m) {
+    const c = this._ctx;
+    if (tipo === 'loja' && (!c || c.tipo !== tipo || Date.now() - c.t > 8000 || !c.id)) { try { const cod = m && m.querySelector('[name="codigo"]'); return (cod && cod.value && Repo.get('lojas', CodLoja.id(cod.value))) || {}; } catch { return {}; } } // sem o ponto de entrada: acha a loja pelo código da filial
+    if (!c || c.tipo !== tipo || Date.now() - c.t > 8000 || !c.id) return {};
+    try {
+      if (tipo === 'loja') return Repo.get('lojas', c.id) || {};
+      if (tipo === 'fornecedor') return Repo.get(Parceiros.COL, c.id) || {};
+      const l = (Repo.get('config', 'empresas') || {}).lista; return (Array.isArray(l) ? l.find(x => x && x.id === c.id) : null) || {};
+    } catch { return {}; }
+  },
+  htmlBloco(tipo, r) {
+    const sit = this.SITUACOES.includes(r.ieSituacao) ? r.ieSituacao : '', ops = [['', '— (não informada)'], ...this.SITUACOES.map(s => [s, s])];
+    const ie = tipo === 'empresa' ? campo('Inscrição Estadual (IE)', 'inscricaoEstadual', r.inscricaoEstadual || '', { attrs: 'autocomplete="off" placeholder="Ex.: 0123456-78 ou ISENTO"' }) : '';
+    return `<div class="full fiscal1512" data-fiscal1512="${tipo}" ${tipo === 'fornecedor' ? 'data-par-tipo="PJ"' : ''}><div class="form-grid">${ie}${campo('Situação da IE', 'ieSituacao', sit, { opcoes: ops })}${campo('Inscrição Municipal (IM)', 'inscricaoMunicipal', r.inscricaoMunicipal || '', { attrs: 'autocomplete="off" placeholder="Número da IM (CCM / CIM)"' })}</div>
+      <div class="cnpj94-st fiscal1512-st" data-fiscal-st role="status" aria-live="polite"></div><div class="hint fiscal1512-im" data-fiscal-im style="display:none"></div>
+      <input type="hidden" name="ieFonte" value="${esc(r.ieFonte || '')}"><input type="hidden" name="imFonte" value="${esc(r.imFonte || '')}"><input type="hidden" name="fiscalConsultadoEm" value="${esc(r.fiscalConsultadoEm || '')}"></div>`;
+  },
+  /**
+   * Injeta os campos na ficha aberta e liga o comportamento. Devolve { aoDados(dados, r), botao() }.
+   * Regra de preenchimento: só preenche IE/IM em branco, ou preenchidos automaticamente antes, ou que eram de OUTRO CNPJ (o CNPJ da ficha mudou);
+   * o que a pessoa digitou fica como está e a consulta oferece o botão "Usar a encontrada".
+   */
+  montar(m, tipo, opts) {
+    this.css();
+    const rec = this.registro(tipo, m), F = this, q = n => m.querySelector(`[name="${n}"]`);
+    const ieInp0 = q('inscricaoEstadual'), cnpjInp = q('cnpj');
+    if (tipo === 'loja' || tipo === 'fornecedor') {
+      const lb = m.querySelector('label[for="f_inscricaoEstadual"]'); if (lb) lb.textContent = 'Inscrição Estadual (IE)';
+      const celula = ieInp0.closest('.field'), alvo = celula && celula.parentElement && celula.parentElement.getAttribute('data-par-tipo') ? celula.parentElement : celula;
+      alvo.insertAdjacentHTML('afterend', this.htmlBloco(tipo, rec));
+    } else {
+      const g = m.querySelector('.form-grid'), ref = q('situacao') ? q('situacao').closest('.field') : null;
+      if (ref) ref.insertAdjacentHTML('afterend', this.htmlBloco(tipo, rec)); else if (g) g.insertAdjacentHTML('beforeend', this.htmlBloco(tipo, rec)); else return null;
+    }
+    const bloco = m.querySelector('[data-fiscal1512]'); if (!bloco) return null;
+    const c0 = this._ctx; if (tipo !== 'loja' && !(c0 && c0.tipo === tipo && Date.now() - c0.t <= 8000)) bloco.dataset.semRegistro = '1'; // não sei qual cadastro é: ao gravar, só leva o que não estiver vazio (nunca apaga IE/IM já gravadas)
+    if (tipo === 'fornecedor') { const sel = q('tipo'); if (sel && sel.value === 'PF') bloco.classList.add('hidden'); }
+    const ie = q('inscricaoEstadual'), sit = q('ieSituacao'), im = q('inscricaoMunicipal'), st = bloco.querySelector('[data-fiscal-st]'), dica = bloco.querySelector('[data-fiscal-im]');
+    const fonteIe = q('ieFonte'), fonteIm = q('imFonte'), quando = q('fiscalConsultadoEm'), uf = q('uf'), cidade = q('cidade');
+    const cnpj0 = this.limpar(cnpjInp && cnpjInp.value);
+    [ie, sit, im].forEach(i => { i.dataset.orig = i.value; });
+    const celSit = sit.closest('.field'), tag = document.createElement('span'); tag.className = 'fiscal1512-badge'; tag.setAttribute('data-ie-badge', ''); celSit.appendChild(tag);
+    const pintaBadge = () => { tag.innerHTML = F.badge(sit.value); };
+    sit.addEventListener('change', pintaBadge); pintaBadge();
+    ie.addEventListener('blur', () => { if (/^isent[oa]$/i.test(ie.value.trim())) { ie.value = 'ISENTO'; if (!sit.value) { sit.value = 'Isento'; pintaBadge(); } } });
+    [ie, im, sit].forEach(i => i.addEventListener('input', e => { if (e.isTrusted) i.dataset.fiscalAuto = '0'; if (i === ie || i === im) i.closest('.field').classList.remove('rf-preenchido'); }));
+    sit.addEventListener('change', e => { if (e.isTrusted) sit.dataset.fiscalAuto = '0'; });
+    /* o CNPJ da ficha mudou: o que veio com o CNPJ antigo e não foi mexido passa a valer como "sem dono" e a consulta pode trocar */
+    if (cnpjInp) cnpjInp.addEventListener('input', () => { const d = F.limpar(cnpjInp.value); if (d.length === 14 && d !== cnpj0) [ie, sit, im].forEach(i => { if (i.value === i.dataset.orig) i.dataset.fiscalStale = '1'; }); });
+    const msg = linhas => { st.innerHTML = (linhas || []).map(l => `<span class="l ${esc(l.tom || '')}">${l.giro ? '<i class="cnpj94-spin" aria-hidden="true"></i> ' : ''}${l.html != null ? l.html : esc(l.txt)}</span>`).join(''); };
+    const mostraAtalho = a => {
+      if (!a || !a.link) { dica.style.display = 'none'; dica.innerHTML = ''; return; }
+      dica.innerHTML = `IM em ${esc(a.nome || 'seu município')}${a.uf ? '/' + esc(a.uf) : ''} (${esc(a.rotulo || 'inscrição municipal')}): ${esc(a.orientacao || '')} <a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer" data-fiscal-link>Abrir o portal da prefeitura ↗</a>`; dica.style.display = '';
+    };
+    const atalhoDoForm = () => F.atalho({ municipio: cidade && cidade.value, uf: uf && uf.value });
+    const atualizaAtalho = () => { if (!dica.dataset.daConsulta) mostraAtalho(atalhoDoForm()); };
+    if (cidade) cidade.addEventListener('input', () => { delete dica.dataset.daConsulta; atualizaAtalho(); });
+    if (uf) uf.addEventListener('change', () => { delete dica.dataset.daConsulta; atualizaAtalho(); });
+    atualizaAtalho();
+    const livre = i => { const a = F.t(i.value); return !a || i.dataset.fiscalAuto === '1' || i.dataset.fiscalStale === '1'; };
+    const poe = (i, v) => { i.value = v; i.dataset.fiscalAuto = '1'; delete i.dataset.fiscalStale; const c = i.closest('.field'); if (c) c.classList.add('rf-preenchido'); };
+    let seq = 0;
+    bloco.addEventListener('click', ev => {
+      const b = ev.target.closest && ev.target.closest('[data-fiscal-usar]'); if (!b) return;
+      const k = b.getAttribute('data-fiscal-usar'), v = b.getAttribute('data-valor') || '';
+      if (k === 'ie') { poe(ie, v); if (b.getAttribute('data-sit')) { sit.value = b.getAttribute('data-sit'); sit.dataset.fiscalAuto = '1'; pintaBadge(); } if (fonteIe) fonteIe.value = b.getAttribute('data-fonte') || ''; } else if (k === 'im') { poe(im, v); if (fonteIm) fonteIm.value = b.getAttribute('data-fonte') || ''; }
+      b.closest('.l') && b.closest('.l').remove();
+    });
+    /** a resposta do servidor nos campos + o recado da consulta */
+    const aplicar = r => {
+      const linhas = [];
+      if (!r.ok) {
+        linhas.push({ tom: r.invalido || r.naoEncontrado ? 'bad' : 'warn', txt: 'IE e IM: ' + r.motivo + (r.invalido || r.naoEncontrado ? '' : ' Os campos seguem editáveis.') });
+        if (r.manual) { dica.dataset.daConsulta = '1'; mostraAtalho(r.manual); } msg(linhas); return;
+      }
+      const j = r.j, x = F.extrair(j), ufTxt = j.uf || '';
+      /* IE */
+      if (x.ie) {
+        const igual = F.t(ie.value).toUpperCase() === x.ie.toUpperCase();
+        if (igual || livre(ie)) { poe(ie, x.ie); if (x.sit) { sit.value = x.sit; sit.dataset.fiscalAuto = '1'; } if (fonteIe) fonteIe.value = x.fonteIe; pintaBadge();
+          linhas.push({ tom: x.sit === 'Baixada' ? 'warn' : 'ok', txt: j.isento ? `IE: contribuinte isento de IE${ufTxt ? ' em ' + ufTxt : ''} (${F.nomeFonte(x.fonteIe)}).` : `IE ${x.ie}${ufTxt ? ' (' + ufTxt + ')' : ''}${x.sit ? ' — ' + x.sit : ''} (${F.nomeFonte(x.fonteIe)}).${x.sit === 'Baixada' ? ' Atenção: a inscrição consta como baixada.' : ''}` }); }
+        else linhas.push({ tom: 'warn', html: `IE já digitada (${esc(ie.value)}); a consulta encontrou ${esc(x.ie)}${x.sit ? ' — ' + esc(x.sit) : ''} (${esc(F.nomeFonte(x.fonteIe))}). Mantive a sua. <button type="button" class="btn ghost sm" data-fiscal-usar="ie" data-valor="${esc(x.ie)}" data-sit="${esc(x.sit)}" data-fonte="${esc(x.fonteIe)}">Usar a encontrada</button>` });
+      } else if (j.ie_status === 'outra_uf') linhas.push({ tom: 'warn', txt: `IE: este CNPJ tem inscrição em ${[...new Set((j.ie_candidatas || []).map(c => c.uf).filter(Boolean))].join(', ') || 'outro estado'}, mas nenhuma em ${ufTxt || 'a UF da ficha'}. Informe a IE à mão, se houver.` });
+      else if (j.ie_status === 'indisponivel') linhas.push({ tom: 'warn', txt: 'IE: as fontes de consulta não responderam agora. Confira a IE no CCC/SINTEGRA ou tente de novo em instantes.' });
+      else linhas.push({ tom: 'warn', txt: `IE: nenhuma inscrição estadual encontrada${ufTxt ? ' em ' + ufTxt : ''} para este CNPJ. Preencha à mão (ou ISENTO) se for o caso.` });
+      /* IM */
+      if (x.im) {
+        const igual = F.t(im.value) === x.im;
+        if (igual || livre(im)) { poe(im, x.im); if (fonteIm) fonteIm.value = x.fonteIm; linhas.push({ tom: 'ok', txt: `IM ${x.im} (${x.fonteIm || 'portal da prefeitura'}).` }); }
+        else linhas.push({ tom: 'warn', html: `IM já digitada (${esc(im.value)}); a consulta encontrou ${esc(x.im)}. Mantive a sua. <button type="button" class="btn ghost sm" data-fiscal-usar="im" data-valor="${esc(x.im)}" data-fonte="${esc(x.fonteIm)}">Usar a encontrada</button>` });
+      } else if (j.im_status === 'manual') linhas.push({ tom: 'warn', txt: `IM: ${j.im_municipio ? j.im_municipio + (j.im_uf ? '/' + j.im_uf : '') + ' não tem' : 'o município não tem'} consulta aberta automática. Consulte no portal da prefeitura (atalho abaixo do campo) e digite o número; o campo segue editável.` });
+      else if (j.im_status === 'nao_encontrada') linhas.push({ tom: 'warn', txt: 'IM: a consulta do município não localizou a inscrição para este CNPJ. Confira no portal da prefeitura.' });
+      else linhas.push({ tom: 'warn', txt: 'IM: a consulta do município não respondeu agora. Use o atalho do portal ou tente de novo.' });
+      if (j.im_link || j.im_orientacao) { dica.dataset.daConsulta = '1'; mostraAtalho({ link: j.im_link, nome: j.im_municipio, uf: j.im_uf, rotulo: j.im_rotulo, orientacao: j.im_orientacao }); }
+      if (quando && (x.ie || x.im)) quando.value = new Date().toISOString();
+      msg(linhas);
+    };
+    return {
+      /** chamada pela consulta do CNPJ (Cnpj94.ligar › aoDados), já com o endereço da Receita nos campos */
+      aoDados: dados => {
+        const d = F.limpar(cnpjInp && cnpjInp.value), meu = ++seq;
+        msg([{ giro: true, txt: 'Consultando Inscrição Estadual e Municipal…' }]);
+        return F.consultar(d, { uf: (uf && uf.value) || (dados && dados.uf) || '', municipio: (cidade && cidade.value) || (dados && dados.municipio) || '' }).then(r => {
+          if (meu !== seq || !m.isConnected || F.limpar(cnpjInp.value) !== d) return; aplicar(r);
+        });
+      },
+      botao: () => { const b = m.querySelector('[data-cnpj-btn]'); if (b) { b.textContent = 'Consultar CNPJ / IE / IM'; b.setAttribute('title', 'Consulta a Receita Federal (razão social, endereço, CEP), a Inscrição Estadual e a Inscrição Municipal'); } },
+      extras: () => ({ inscricaoEstadual: F.t(ie.value), ieSituacao: sit.value, inscricaoMunicipal: F.t(im.value), ieFonte: fonteIe ? fonteIe.value : '', imFonte: fonteIm ? fonteIm.value : '', fiscalConsultadoEm: quando ? quando.value : '' }),
+    };
+  },
+  /** os extras que a ficha de Fornecedor/Empresa precisa gravar por fora da lista de campos que a tela já conhece */
+  extrasDaFicha(el, lido) {
+    const bloco = el && el.querySelector ? el.querySelector('[data-fiscal1512]') : null; if (!bloco) return null;
+    const tipo = bloco.getAttribute('data-fiscal1512'); if (tipo === 'loja') return null; // a loja grava tudo o que está no formulário
+    const v = n => this.t((lido || {})[n]), sit = v('ieSituacao'), semReg = bloco.dataset.semRegistro === '1';
+    let extras = { ...(tipo === 'empresa' ? { inscricaoEstadual: v('inscricaoEstadual') } : {}), ieSituacao: this.SITUACOES.includes(sit) ? sit : '', inscricaoMunicipal: v('inscricaoMunicipal'), ieFonte: v('ieFonte'), imFonte: v('imFonte'), fiscalConsultadoEm: v('fiscalConsultadoEm') };
+    if (semReg) extras = Object.fromEntries(Object.entries(extras).filter(([, x]) => x));
+    return { tipo, pj: tipo !== 'fornecedor' || (lido || {}).tipo !== 'PF', cnpj: this.limpar((lido || {}).cnpj), nome: v('nome'), t: Date.now(), extras };
+  },
+  /** coloca os extras no documento que a ficha acaba de mandar gravar (Fornecedor → coleção de parceiros; Empresa → lista de config/empresas) */
+  injetar(col, id, dados) {
+    const p = this._pend; if (!p || Date.now() - p.t > 2500 || !dados || typeof dados !== 'object') return dados;
+    if (p.tipo === 'fornecedor' && col === Parceiros.COL) { this._pend = null; return p.pj ? { ...dados, ...p.extras } : dados; }
+    if (p.tipo === 'empresa' && col === 'config' && id === 'empresas' && Array.isArray(dados.lista)) {
+      this._pend = null; let feito = false;
+      const lista = dados.lista.map(e => { if (feito || !e) return e; const casa = p.cnpj ? this.limpar(e.cnpj) === p.cnpj : this.sem(e.nome) === this.sem(p.nome); if (!casa) return e; feito = true; return { ...e, ...p.extras }; });
+      return { ...dados, lista };
+    }
+    return dados;
+  },
+  /* ------------------------------- ficha da loja (somente leitura) ------------------------------- */
+  itensFicha(l, Loj) {
+    const ie = this.t(l.inscricaoEstadual), sit = this.SITUACOES.includes(l.ieSituacao) ? l.ieSituacao : '', im = this.t(l.inscricaoMunicipal);
+    const a = this.atalho({ municipio: l.cidade, uf: l.uf });
+    return Loj.item('Inscrição Estadual (IE)', ie || sit ? `${ie ? `<span class="mono">${esc(ie)}</span>` : ''} ${this.badge(sit)}`.trim() : '')
+      + Loj.item('Inscrição Municipal (IM)', im ? `<span class="mono">${esc(im)}</span>` : (a && a.link ? `<a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">consultar no portal da prefeitura ↗</a>` : ''));
+  },
+  /* ------------------------------- relação para a seguradora / relatórios ------------------------------- */
+  colunasExtras: ['Inscrição Estadual (IE)', 'Situação da IE', 'Inscrição Municipal (IM)'],
+  /* ------------------------------- lote ------------------------------- */
+  vazio(v) { return !this.t(v); },
+  /** lojas com CNPJ válido e IE ou IM em branco */
+  alvoDoLote() { return Repo.todos('lojas').filter(l => CNPJ.valido(l.cnpj) && (this.vazio(l.inscricaoEstadual) || this.vazio(l.inscricaoMunicipal))); },
+  /** uma consulta por CNPJ + UF + cidade (lojas que repetem o CNPJ dividem o resultado) */
+  agrupar(lojas) {
+    const g = new Map();
+    for (const l of lojas) { const k = [this.limpar(l.cnpj), this.t(l.uf).toUpperCase(), this.sem(l.cidade)].join('|'); if (!g.has(k)) g.set(k, { cnpj: this.limpar(l.cnpj), uf: this.t(l.uf).toUpperCase(), cidade: this.t(l.cidade), lojas: [] }); g.get(k).lojas.push(l); }
+    return [...g.values()];
+  },
+  /** o que muda numa loja com o resultado da consulta: só preenche o que está em branco (nunca sobrescreve) → { campos, ie, im } */
+  novosCampos(l, j) {
+    const x = this.extrair(j), campos = {}; let ie = false, im = false;
+    const ufLoja = this.t(l.uf).toUpperCase(), ufJ = this.t(j.uf).toUpperCase();
+    if (x.ie && this.vazio(l.inscricaoEstadual) && (!ufLoja || !ufJ || ufLoja === ufJ)) { campos.inscricaoEstadual = x.ie; if (x.sit) campos.ieSituacao = x.sit; if (x.fonteIe) campos.ieFonte = x.fonteIe; ie = true; }
+    else if (x.ie && !this.vazio(l.inscricaoEstadual) && !l.ieSituacao && x.sit && this.t(l.inscricaoEstadual).toUpperCase() === x.ie.toUpperCase()) campos.ieSituacao = x.sit; // só completa a situação da IE que já era a mesma
+    if (x.im && this.vazio(l.inscricaoMunicipal)) { campos.inscricaoMunicipal = x.im; if (x.fonteIm) campos.imFonte = x.fonteIm; im = true; }
+    if (ie || im) campos.fiscalConsultadoEm = new Date().toISOString();
+    return { campos, ie, im };
+  },
+  _proximo: 0,
+  /** ritmo: no máximo ~85 consultas por minuto (o servidor limita 90 por sessão) */
+  async ritmo(h) { const agora = Date.now(), vez = Math.max(agora, this._proximo); this._proximo = vez + 700; if (vez > agora) await new Promise(r => setTimeout(r, vez - agora)); if (h) h.verificar(); },
+  async esperar(ms, h, rotulo) { const fim = Date.now() + ms; while (Date.now() < fim) { h.verificar(); h.atualizar({ etapa: `${rotulo} (${Math.ceil((fim - Date.now()) / 1000)} s)…` }); await new Promise(r => setTimeout(r, 500)); } },
+  /** roda o lote (dentro do PainelCargaModal) → relatório */
+  async processar(grupos, h) {
+    const rel = { consultas: 0, lojasLidas: 0, atualizadas: 0, ie: 0, im: 0, semNovidade: 0, imManual: 0, ieNaoAchada: 0, falhas: [], parou: '', total: grupos.reduce((n, g) => n + g.lojas.length, 0), imMunicipios: {} };
+    let feito = 0, idx = 0, seguidas = 0, parar = false;
+    const trabalhador = async () => {
+      while (!parar) {
+        const i = idx++; if (i >= grupos.length) return; const g = grupos[i];
+        h.verificar(); await this.ritmo(h);
+        h.atualizar({ etapa: `Consultando ${CNPJ.formatar(g.cnpj)}${g.cidade ? ' · ' + g.cidade : ''}${g.uf ? '/' + g.uf : ''}`, feito, total: rel.total, unidade: 'lojas' });
+        let r = await this.consultar(g.cnpj, { uf: g.uf, municipio: g.cidade }), tent = 0;
+        while (!r.ok && r.limite && tent < 3) { tent++; await this.esperar(30000, h, 'Limite de consultas do servidor — aguardando para continuar'); r = await this.consultar(g.cnpj, { uf: g.uf, municipio: g.cidade }); }
+        rel.consultas++;
+        if (!r.ok) { rel.falhas.push(`${CNPJ.formatar(g.cnpj)}: ${r.motivo}`); seguidas++; feito += g.lojas.length; rel.lojasLidas += g.lojas.length; if (seguidas >= 5) { parar = true; rel.parou = 'As consultas falharam 5 vezes seguidas (fontes fora do ar ou sem conexão): parei para não insistir. O que já foi preenchido foi mantido.'; } continue; }
+        seguidas = 0; const j = r.j;
+        if (j.ie_status !== 'encontrada' && j.ie_status !== 'isento') rel.ieNaoAchada += g.lojas.filter(l => this.vazio(l.inscricaoEstadual)).length;
+        if (j.im_status === 'manual') { rel.imManual += g.lojas.filter(l => this.vazio(l.inscricaoMunicipal)).length; const k = (j.im_municipio || g.cidade || '?') + (j.im_uf ? '/' + j.im_uf : ''); rel.imMunicipios[k] = (rel.imMunicipios[k] || 0) + 1; }
+        for (const l of g.lojas) {
+          h.verificar(); rel.lojasLidas++;
+          const nv = this.novosCampos(l, j);
+          if (Object.keys(nv.campos).length) {
+            await Repo.salvar('lojas', l.id, { ...l, ...nv.campos }, { modulo: 'lojas', rotulo: `${l.codigo} · ${l.nome}`, semAudit: true });
+            if (nv.ie) rel.ie++; if (nv.im) rel.im++; if (nv.ie || nv.im) rel.atualizadas++;
+          } else rel.semNovidade++;
+          feito++; h.atualizar({ feito, total: rel.total, unidade: 'lojas' });
+        }
+      }
+    };
+    await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+    return rel;
+  },
+  resumoDoLote(rel) {
+    const F = n => Number(n).toLocaleString('pt-BR'), pl = (n, a, b) => `${F(n)} ${n === 1 ? a : b}`;
+    const linhas = [`${pl(rel.atualizadas, 'loja atualizada', 'lojas atualizadas')} de ${pl(rel.total, 'loja consultada', 'lojas consultadas')} (${pl(rel.consultas, 'consulta de CNPJ', 'consultas de CNPJ')})`, `IE preenchida em ${F(rel.ie)} · IM preenchida em ${F(rel.im)}`], avisos = [];
+    if (rel.semNovidade) linhas.push(`${pl(rel.semNovidade, 'loja sem novidade', 'lojas sem novidade')} (a consulta não trouxe nada para os campos em branco)`);
+    if (rel.ieNaoAchada) avisos.push(`${pl(rel.ieNaoAchada, 'loja sem IE encontrada', 'lojas sem IE encontrada')} nas fontes públicas — preencha à mão (ou ISENTO)`);
+    if (rel.imManual) avisos.push(`${pl(rel.imManual, 'loja', 'lojas')} com IM em branco: ${Object.keys(rel.imMunicipios).slice(0, 4).join(', ')}${Object.keys(rel.imMunicipios).length > 4 ? '…' : ''} não têm consulta aberta — a ficha da loja traz o atalho do portal da prefeitura`);
+    rel.falhas.slice(0, 3).forEach(f => avisos.push(f)); if (rel.falhas.length > 3) avisos.push(`… e mais ${F(rel.falhas.length - 3)} consulta(s) com falha`);
+    if (rel.parou) avisos.push(rel.parou);
+    return { titulo: 'Atualizar IE/IM em Lote', linhas, avisos, tom: rel.parou ? 'aviso' : undefined };
+  },
+  /** botão "Atualizar IE/IM em Lote": confirma, roda dentro do PainelCargaModal (cronômetro, cancelar, "Operação Concluída") e grava só o que estava em branco */
+  async lote() {
+    if (!Auth.can('lojas.editar')) return UI.toast('Seu perfil não pode editar o Cadastro de Lojas.');
+    if (!(Cloud.base && Cloud.base.netlify)) return UI.toast('A consulta automática de IE e IM só funciona no servidor Netlify; neste ambiente preencha à mão.');
+    if (this._rodando) return; const alvo = this.alvoDoLote();
+    if (!alvo.length) return UI.toast('Nenhuma loja com CNPJ válido e IE ou IM em branco: nada a atualizar.');
+    const grupos = this.agrupar(alvo), semIe = alvo.filter(l => this.vazio(l.inscricaoEstadual)).length, semIm = alvo.filter(l => this.vazio(l.inscricaoMunicipal)).length;
+    const ok = await UI.confirmar('Atualizar IE/IM em Lote', `<b>${Fmt.num(alvo.length)}</b> loja(s) têm CNPJ válido e IE ou IM em branco (${Fmt.num(semIe)} sem IE · ${Fmt.num(semIm)} sem IM), em <b>${Fmt.num(grupos.length)}</b> consulta(s) de CNPJ.<br><br>O painel consulta as fontes públicas e preenche <b>somente os campos em branco</b>: IE e IM já cadastradas não são alteradas. Onde o município não tem consulta aberta, a IM continua em branco e a ficha mostra o atalho do portal da prefeitura. Pode levar alguns minutos; dá para cancelar.`, 'Consultar e preencher');
+    if (!ok) return;
+    this._rodando = true;
+    try {
+      const rel = await PainelCargaModal.executar('Atualizando IE/IM das lojas…', h => this.processar(grupos, h), { cancelavel: true, unidade: 'lojas', etapa: 'Preparando as consultas…', resumo: r => this.resumoDoLote(r) });
+      if (rel && rel.cancelado) return rel;
+      try { Audit.registrar({ modulo: 'lojas', acao: 'atualizou', entidade: 'lojas', entidadeId: 'lote-ie-im', rotulo: 'Atualizar IE/IM em Lote', mudancas: [{ campo: 'IE preenchidas', de: '', para: String(rel.ie) }, { campo: 'IM preenchidas', de: '', para: String(rel.im) }, { campo: 'lojas atualizadas', de: '', para: `${rel.atualizadas} de ${rel.total}` }] }); } catch { /* auditoria é best-effort */ }
+      return rel;
+    } finally { this._rodando = false; }
+  },
+};
+/* ---- fim do motor de IE/IM v15.12 ---- */
+/* ---- v15.12 · camadas: liga o motor de IE/IM nas fichas, na lista de lojas, na ficha de leitura e na exportação (nenhum bloco antigo foi editado) ---- */
+(function ligarCamadas1512() {
+  const seguro = (nome, fn) => { try { fn(); } catch (e) { console.warn('[v15.12] ' + nome, e); } };
+  /* pontos de entrada das fichas: guardam qual cadastro está sendo editado (o modal abre de forma síncrona e a ficha lê isso ao montar os campos) */
+  const entrada = (obj, nome, tipo) => {
+    if (!obj || typeof obj[nome] !== 'function' || obj[nome]._f1512) return;
+    const o = obj[nome];
+    obj[nome] = function (id) { Fiscal1512._ctx = { tipo, id: typeof id === 'string' ? id : '', t: Date.now() }; try { return o.apply(this, arguments); } finally { setTimeout(() => { if (Fiscal1512._ctx && Fiscal1512._ctx.t && Date.now() - Fiscal1512._ctx.t > 7000) Fiscal1512._ctx = null; }, 8000); } };
+    obj[nome]._f1512 = true;
+  };
+  seguro('pontos de entrada das fichas', () => {
+    if (typeof Lojas !== 'undefined') entrada(Lojas, 'abrirDados', 'loja');
+    if (typeof Parceiros !== 'undefined') entrada(Parceiros, 'abrir', 'fornecedor');
+    if (typeof FluxoDFC !== 'undefined') entrada(FluxoDFC, 'abrirEmpresa07', 'empresa');
+    if (typeof ConcMP !== 'undefined') entrada(ConcMP, 'abrirEmpresa', 'empresa');
+  });
+  /* a consulta do CNPJ (Cnpj94.ligar) passa a levar IE e IM: campos na ficha, botão "Consultar CNPJ / IE / IM" e preenchimento depois da Receita */
+  seguro('consulta de CNPJ → IE/IM', () => {
+    if (typeof Cnpj94 === 'undefined' || Cnpj94._o1512) return;
+    Cnpj94._o1512 = { ligar: Cnpj94.ligar };
+    Cnpj94.ligar = function (m, opts) {
+      let api = null;
+      try { const tipo = Fiscal1512.tipoDoForm(m, opts); if (tipo) api = Fiscal1512.montar(m, tipo, opts); } catch (e) { console.warn('[v15.12] campos de IE/IM', e); api = null; }
+      if (!api) return Cnpj94._o1512.ligar.apply(this, arguments);
+      const o = Object.assign({}, opts || {}), aoDados0 = o.aoDados;
+      o.aoDados = function (d, r) { if (aoDados0) aoDados0.apply(this, arguments); try { api.aoDados(d, r); } catch (e) { console.warn('[v15.12] consulta de IE/IM', e); } };
+      const ret = Cnpj94._o1512.ligar.call(this, m, o); try { api.botao(); } catch { /* rótulo do botão é cosmético */ }
+      return ret;
+    };
+  });
+  /* gravação: Fornecedor e Empresa montam o documento só com os campos que já conheciam; os de IE/IM entram aqui, no instante de gravar */
+  seguro('gravação de Fornecedor e Empresa', () => {
+    if (typeof UI !== 'undefined' && !UI._lerForm1512) {
+      UI._lerForm1512 = UI.lerForm;
+      UI.lerForm = function (el) { const o = UI._lerForm1512.apply(this, arguments); try { const p = Fiscal1512.extrasDaFicha(el, o); if (p) Fiscal1512._pend = p; } catch { /* sem extras: grava como antes */ } return o; };
+    }
+    if (typeof Repo !== 'undefined' && !Repo._salvar1512) {
+      Repo._salvar1512 = Repo.salvar;
+      Repo.salvar = function (col, id, dados, meta) { let d = dados; try { d = Fiscal1512.injetar(col, id, dados); } catch (e) { console.warn('[v15.12] gravação de IE/IM', e); } return Repo._salvar1512.call(this, col, id, d, meta); };
+    }
+  });
+  /* ficha de leitura da loja: Inscrição Estadual (IE) com o badge de situação e Inscrição Municipal (IM) */
+  seguro('ficha da loja', () => {
+    if (typeof Lojas === 'undefined' || Lojas._abaDados1512) return;
+    Lojas._abaDados1512 = Lojas.abaDados;
+    Lojas.abaDados = function (l) {
+      const h = Lojas._abaDados1512.apply(this, arguments);
+      try {
+        const a = '<div class="t">Inscrição estadual</div>', i = h.indexOf(a); if (i < 0) return h;
+        const ini = h.lastIndexOf('<div>', i), fim = h.indexOf('</div></div>', i); if (ini < 0 || fim < 0) return h;
+        return h.slice(0, ini) + Fiscal1512.itensFicha(l, this) + h.slice(fim + '</div></div>'.length);
+      } catch (e) { console.warn('[v15.12] ficha da loja', e); return h; }
+    };
+  });
+  /* lista de lojas: botão "Atualizar IE/IM em Lote" (só para quem edita o Cadastro de Lojas e não está restrito a uma loja) */
+  seguro('botão em lote', () => {
+    if (typeof Lojas === 'undefined' || Lojas._render1512) return;
+    Lojas._render1512 = Lojas.render;
+    Lojas.render = function () {
+      const h = Lojas._render1512.apply(this, arguments);
+      try {
+        if (typeof h !== 'string' || !Auth.can('lojas.editar') || Acesso.loja()) return h;
+        const ancora = '<button class="btn sec" data-a="lj-resumo-escolher">'; if (h.indexOf(ancora) < 0 || h.indexOf('data-fiscal-lote') >= 0) return h;
+        return h.replace(ancora, `<button class="btn sec" data-fiscal-lote title="Consulta o CNPJ das lojas com IE ou IM em branco e preenche só o que estiver vazio">${ICON.editar} Atualizar IE/IM em Lote</button>` + ancora);
+      } catch { return h; }
+    };
+    if (!window._fiscalLote1512) { window._fiscalLote1512 = true; document.addEventListener('click', ev => { const b = ev.target && ev.target.closest ? ev.target.closest('[data-fiscal-lote]') : null; if (!b) return; ev.preventDefault(); Fiscal1512.lote().catch(e => { try { UI.toast('Não foi possível atualizar IE/IM em lote: ' + ((e && e.message) || e)); } catch { /* ignorar */ } }); }); }
+  });
+  /* relação para a seguradora / relatórios (Gerar Relatório / Exportar da lista de lojas): 3 colunas novas depois do Endereço Completo */
+  seguro('exportação de Gestão de Lojas', () => {
+    if (typeof EnderecoLojas1511 === 'undefined' || EnderecoLojas1511._o1512) return;
+    const E = EnderecoLojas1511, k = E.COLUNAS.indexOf('Endereço Completo') + 1; if (k <= 0) return;
+    E._o1512 = { linha: E.linha, COLUNAS: E.COLUNAS };
+    E.COLUNAS = [...E.COLUNAS.slice(0, k), ...Fiscal1512.colunasExtras, ...E.COLUNAS.slice(k)];
+    E.linha = function (l) {
+      const b = E._o1512.linha.apply(this, arguments), t = v => String(v == null ? '' : v).trim();
+      return [...b.slice(0, k), t(l && l.inscricaoEstadual), Fiscal1512.SITUACOES.includes(l && l.ieSituacao) ? l.ieSituacao : '', t(l && l.inscricaoMunicipal), ...b.slice(k)];
+    };
+    if (typeof ExportLojas1511 !== 'undefined' && !ExportLojas1511._abrir1512) {
+      ExportLojas1511._abrir1512 = ExportLojas1511.abrir;
+      ExportLojas1511.abrir = function () { const r = ExportLojas1511._abrir1512.apply(this, arguments); try { const ul = $('#modais .overlay:last-child .tp-resumo'); if (ul && !ul.querySelector('[data-ie-im]')) ul.insertAdjacentHTML('beforeend', '<li data-ie-im><b>Inscrição Estadual (IE)</b>, <b>Situação da IE</b> e <b>Inscrição Municipal (IM)</b> saem logo depois do Endereço Completo.</li>'); } catch { /* texto de apoio */ } return r; };
+    }
+  });
+})();
+/* ---- fim do hotfix v15.12 ---- */
+
+/* ---- v15.13 · Compliance e Auditoria de Comprovantes no Adiantamento de Viagens: trava global de duplicidade, Políticas de Viagem e crítica por política ----
+   Camada nova ao final do painel (nenhum bloco antigo foi editado). Só front-end: a pasta netlify/ não muda (as Políticas ficam no mesmo
+   documento de parâmetros das diárias: funcionarios/_viagens/parametros/politicas, que já é protegido e entra no backup). */
+const Compl1513 = {
+  VERSAO: 'v15.13',
+  PARAM_ID: 'politicas',
+  /* categorias da política (chave → rótulo) · cada despesa cai em uma delas pelo nome da categoria do lançamento */
+  CATS: [['alimentacao', 'Alimentação'], ['transporte', 'Transporte / Táxi / App'], ['combustivel', 'Combustível'], ['pedagio', 'Estacionamento / Pedágio'], ['hospedagem', 'Hospedagem'], ['passagem', 'Passagem'], ['lavanderia', 'Lavanderia'], ['outros', 'Outros']],
+  PROIBIDOS_PADRAO: ['cerveja', 'chopp', 'vinho', 'whisky', 'vodka', 'destilado', 'bebida alcoolica', 'alcool', 'cigarro', 'tabacaria', 'frigobar', 'entretenimento', 'gorjeta'],
+  norm: s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(),
+  dig: s => String(s ?? '').replace(/\D/g, ''),
+  r2: n => Math.round((Number(n) || 0) * 100) / 100,
+  semZeros: s => /^\d+$/.test(s) ? (s.replace(/^0+/, '') || '0') : s,
+  slugCat(cat) {
+    const t = this.norm(cat);
+    return /aliment|refei|restaur|lanche/.test(t) ? 'alimentacao' : /hosped|hotel|pousada/.test(t) ? 'hospedagem' : /lavander/.test(t) ? 'lavanderia' : /combust|gasolina|etanol|diesel/.test(t) ? 'combustivel'
+      : /pedag|estacion/.test(t) ? 'pedagio' : /passag/.test(t) ? 'passagem' : /transp|taxi|aplicativo|onibus|metro|uber/.test(t) ? 'transporte' : 'outros';
+  },
+  rotCat(k) { return (this.CATS.find(c => c[0] === k) || [k, k])[1]; },
+  /** Código de referência da viagem (as viagens não tinham um código legível): VG-AAMMDD-XXXXX, estável, a partir da data de criação e do id. */
+  codigoViagem(v) {
+    if (v?.codigo) return String(v.codigo);
+    const dia = String(v?.criadoEm || v?.solicitadoEm || '').slice(2, 10).replace(/-/g, '').replace(/\D/g, ''), cauda = String(v?.id || '').replace(/[^a-z0-9]/gi, '').slice(-5).toUpperCase();
+    return `VG-${dia || '000000'}-${cauda || '00000'}`;
+  },
+
+  /* =============================== POLÍTICAS DE VIAGEM =============================== */
+  Pol: {
+    doc() { return Repo.get(Viagens.PARAM, Compl1513.PARAM_ID) || null; },
+    lista() { const d = this.doc(); return Array.isArray(d?.lista) ? d.lista : []; },
+    get(id) { return this.lista().find(p => p.id === id) || null; },
+    padrao() { return this.lista().find(p => p.padrao) || null; },
+    restrita: p => !!p && p.modo !== 'livre',
+    rotModo: p => (p && p.modo === 'livre' ? 'Liberada' : 'Restrita'),
+    /** Política de um colaborador: a vinculada na ficha do RH; sem vínculo (ou vínculo apagado), a marcada como Padrão. */
+    deFuncionario(fid) {
+      const f = fid ? Repo.get('funcionarios', fid) : null, v = f?.politicaViagemId ? this.get(f.politicaViagemId) : null;
+      if (v) return { pol: v, origem: 'vinculada' };
+      const p = this.padrao(); return p ? { pol: p, origem: 'padrao' } : { pol: null, origem: 'nenhuma' };
+    },
+    rotulo(r) { return r.pol ? `Política: ${r.pol.nome} (${this.rotModo(r.pol)})` : 'Política: nenhuma definida (regras padrão do sistema)'; },
+    resumo(p) {
+      if (!p) return 'Sem política cadastrada: valem as regras padrão do sistema (bebida alcoólica, multas e gastos pessoais são glosados).';
+      if (p.modo === 'livre') return 'Liberado total: qualquer item ou categoria é aceito, sem tetos. A trava de comprovante duplicado continua valendo.';
+      const cats = Compl1513.CATS.filter(([k]) => p.categorias?.[k] !== false).map(c => c[1]), t = p.tetos || {};
+      return `Restrita (seguir à risca). Categorias permitidas: ${cats.join(', ') || 'nenhuma'}. Itens proibidos: ${(p.proibidos || []).join(', ') || 'nenhum'} → ${p.acaoProibido === 'glosar' ? 'lança como glosado (com justificativa)' : 'bloqueia o lançamento'}.`
+        + `${t.alimentacao > 0 || t.transporte > 0 ? ` Tetos por dia: ${[t.alimentacao > 0 && `alimentação ${Fmt.brl(t.alimentacao)}`, t.transporte > 0 && `deslocamento ${Fmt.brl(t.transporte)}`].filter(Boolean).join(' · ')}.` : ''}${p.exigeComprovante ? ' Exige comprovante anexado e CNPJ/CPF do emissor.' : ''}`;
+    },
+    /** Lista de palavras proibidas a partir do texto digitado (vírgula, ponto e vírgula ou uma por linha), sem repetir. */
+    lerProibidos(txt) {
+      const vistos = new Set(), r = [];
+      String(txt || '').split(/[,;\n]+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach(x => { const k = Compl1513.norm(x); if (k.length >= 2 && !vistos.has(k) && r.length < 300) { vistos.add(k); r.push(x.slice(0, 60)); } });
+      return r;
+    },
+    _re: new Map(),
+    re(kw) {
+      const t = Compl1513.norm(kw); if (!t) return null;
+      if (!this._re.has(t)) this._re.set(t, new RegExp('(^| )' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(s|es)?( |$)'));
+      return this._re.get(t);
+    },
+    /** Palavras da lista que aparecem no texto (comparação sem acento e sem caixa, por palavra inteira; aceita plural). */
+    acharNoTexto(lista, texto) {
+      const t = Compl1513.norm(texto); if (!t) return [];
+      return (lista || []).filter(k => { const re = this.re(k); return re && re.test(t); });
+    },
+    /** CNPJ (14) ou CPF (11) válido do emissor. */
+    emissorOk(x) { const d = Compl1513.dig(x); return d.length === 14 ? Recibo12P.cnpjOk(d) : d.length === 11 ? CPF.valido(d) : false; },
+    /**
+     * Confere uma despesa contra a política. item = { categoria, descricao, fornecedor, cnpj }; ctx = { texto (comprovante em PDF), itens (lidos pela IA), temArquivo, persistidas }.
+     * Só a política RESTRITA critica; a LIBERADA não bloqueia nada. Devolve [{ tipo: 'item'|'categoria'|'comprovante', origem, palavra?, msg, bloqueio }].
+     */
+    avaliar(pol, item, ctx = {}) {
+      if (!Compl1513.Pol.restrita(pol)) return [];
+      const out = [], glosa = pol.acaoProibido === 'glosar', nome = pol.nome;
+      const cat = Compl1513.slugCat(item.categoria);
+      if (pol.categorias && pol.categorias[cat] === false) out.push({ tipo: 'categoria', origem: 'categoria', palavra: Compl1513.rotCat(cat), msg: `Categoria não permitida pela política "${nome}": ${Compl1513.rotCat(cat)}`, bloqueio: !glosa });
+      const fontes = [['descrição', [item.descricao, item.fornecedor, item.categoria].filter(Boolean).join(' ')], ['comprovante', ctx.texto || ''], ['comprovante (IA)', (ctx.itens || []).join(' · ')]];
+      const jaVistas = new Set();
+      fontes.forEach(([origem, txt]) => this.acharNoTexto(pol.proibidos, txt).forEach(p => { const k = Compl1513.norm(p); if (jaVistas.has(k)) return; jaVistas.add(k); out.push({ tipo: 'item', origem, palavra: p, msg: `Item proibido pela política "${nome}": "${p}" (encontrado em: ${origem})`, bloqueio: !glosa }); }));
+      (ctx.persistidas || []).forEach(x => { const k = Compl1513.norm(x.palavra); if (x.tipo === 'item' && !jaVistas.has(k)) { jaVistas.add(k); out.push({ tipo: 'item', origem: x.origem, palavra: x.palavra, msg: `Item proibido pela política "${nome}": "${x.palavra}" (encontrado em: ${x.origem})`, bloqueio: !glosa }); } });
+      if (pol.exigeComprovante) {
+        const falta = [!ctx.temArquivo && 'anexo do comprovante', !this.emissorOk(item.cnpj) && 'CNPJ/CPF válido do emissor'].filter(Boolean);
+        if (falta.length) out.push({ tipo: 'comprovante', origem: 'comprovante', msg: `A política "${nome}" exige comprovante fiscal: falta ${falta.join(' e ')}`, bloqueio: true });
+      }
+      return out;
+    },
+  },
+
+  /* =============================== TRAVA GLOBAL DE COMPROVANTE DUPLICADO =============================== */
+  Dup: {
+    /** Chave de acesso (44 dígitos) de NF-e/NFC-e, do campo próprio ou digitada no nº do documento. */
+    chaveDe(d) { const a = Compl1513.dig(d?.chave), b = Compl1513.dig(d?.doc); return a.length === 44 ? a : b.length === 44 ? b : ''; },
+    /** A chave carrega o CNPJ do emitente e o nº da nota: com ela, "nº + emitente" também é conferido. */
+    derivar(ch) { return ch.length === 44 ? { cnpj: ch.slice(6, 20), nNF: Compl1513.semZeros(ch.slice(25, 34)) } : null; },
+    perfil(d) {
+      const C = Compl1513, chave = this.chaveDe(d), der = chave ? this.derivar(chave) : null, cn = C.dig(d?.cnpj), nums = new Set();
+      const doc = C.semZeros(C.norm(d?.doc).replace(/ /g, '')); if (doc.length >= 3 && C.dig(d?.doc).length !== 44) nums.add(doc);
+      if (der && der.nNF.length >= 1) nums.add(der.nNF);
+      return { chave, cnpj: cn.length === 14 ? cn : (der?.cnpj || ''), nome: C.norm(d?.fornecedor), nums, data: String(d?.data || ''), v100: Math.round((Number(d?.valor) || 0) * 100), hash: String(d?.hash || '') };
+    },
+    mesmoEmitente(a, b) { if (a.cnpj && b.cnpj) return a.cnpj === b.cnpj; return !!a.nome && a.nome === b.nome; },
+    _cache: new WeakMap(),
+    /** Perfil em cache por objeto (as listas comparadas são cópias das despesas, nunca o documento do banco). */
+    perfilDe(d) { let p = this._cache.get(d); if (!p) { p = this.perfil(d); this._cache.set(d, p); } return p; },
+    /** Confere dois comprovantes: arquivo (SHA-256), chave de acesso, nº do documento + emitente, ou CNPJ + data + valor. */
+    compara(a, b, pa = this.perfil(a), pb = this.perfilDe(b)) {
+      if (pa.hash && pb.hash && pa.hash === pb.hash) return 'hash';
+      if (pa.chave && pa.chave === pb.chave) return 'chave';
+      if (pa.nums.size && pb.nums.size && [...pa.nums].some(n => pb.nums.has(n)) && this.mesmoEmitente(pa, pb)) return 'cupom';
+      if (pa.v100 > 0 && pa.data && pa.data === pb.data && pa.v100 === pb.v100 && this.mesmoEmitente(pa, pb)) return 'combo';
+      return null;
+    },
+    /** Todas as despesas de TODAS as viagens do banco (inclusive a aberta), cada uma com a viagem de origem. */
+    todas(v) {
+      const base = Repo.todos(Viagens.COL).filter(x => !v || x.id !== v.id).flatMap(x => (x.despesas || []).map(d => ({ ...d, _viagem: x })));
+      return v ? base.concat((v.despesas || []).map(d => ({ ...d, _viagem: v }))) : base;
+    },
+    nomeDe(d) { const x = d._viagem || {}; return String(d.nomePessoa || (Viagens.participantes(x).find(p => p.funcionarioId === d.funcionarioId) || {}).nome || x.nome || Viagens.nomes(x) || '—'); },
+    origem(d, vAtual) {
+      const x = d._viagem || {};
+      return { viagemId: x.id, codigo: Compl1513.codigoViagem(x), colaborador: this.nomeDe(d), data: x.ida || '', rota: (() => { try { return Trajeto.rota(x); } catch { return ''; } })(), dataDespesa: d.data || '', lancadoEm: String(d.em || '').slice(0, 10), mesma: !!vAtual && x.id === vAtual.id };
+    },
+    descreverOrigem(o) {
+      return `${o.mesma ? 'nesta mesma viagem' : 'na viagem'} <b>${esc(o.codigo)}</b> · Colaborador: <b>${esc(o.colaborador)}</b> · Data da viagem: <b>${o.data ? Fmt.data(o.data) : '—'}</b>`
+        + `${o.rota ? ` (${esc(o.rota)})` : ''}${o.dataDespesa ? `; despesa de ${Fmt.data(o.dataDespesa)}${o.lancadoEm ? ` lançada em ${Fmt.data(o.lancadoEm)}` : ''}` : ''}`;
+    },
+    texto(tipo, item, o) {
+      const onde = this.descreverOrigem(o), ch = this.chaveDe(item);
+      return { hash: `Este mesmo arquivo de comprovante (SHA-256 idêntico) já foi utilizado ${onde}.`, chave: `A chave de acesso ${ch ? ch.replace(/(\d{4})(?=\d)/g, '$1 ') : ''} já foi utilizada ${onde}.`,
+        cupom: `O cupom / NFC-e / NF-e nº ${esc(String(item.doc || '').trim() || '—')} deste estabelecimento já foi utilizado ${onde}.`,
+        combo: `Já existe comprovante do mesmo estabelecimento${Compl1513.dig(item.cnpj).length === 14 ? ' (CNPJ ' + esc(CNPJ.formatar(Compl1513.dig(item.cnpj))) + ')' : ''} com a mesma data de emissão (${Fmt.data(item.data)}) e o mesmo valor (${Fmt.brl(item.valor)}), utilizado ${onde}.` }[tipo];
+    },
+    /** Primeiro comprovante igual (prioridade: arquivo, chave, nº do cupom, CNPJ+data+valor) entre `lista` e o item. { tipo, msg (HTML), msgTxt, origem } ou null. */
+    achar(item, lista, { hash = null, v = null } = {}) {
+      const a = { ...item, hash: hash || item.hash || '' }, pa = this.perfil(a), ordem = ['hash', 'chave', 'cupom', 'combo'];
+      let melhor = null, pri = 9;
+      for (const d of lista) {
+        const t = this.compara(a, d, pa); if (!t) continue;
+        const k = ordem.indexOf(t); if (k < pri) { melhor = { t, d }; pri = k; if (k === 0) break; }
+      }
+      if (!melhor) return null;
+      const o = this.origem(melhor.d, v), html = this.texto(melhor.t, a, o);
+      return { tipo: melhor.t, origem: o, msg: html, msgTxt: html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'") };
+    },
+  },
+
+  /* =============================== COMPROVANTE: TEXTO LIDO (PDF textual / IA) =============================== */
+  async textoDoArquivo(file, { limiteMs = 9000 } = {}) {
+    try {
+      if (!file || !(/pdf/i.test(file.type || '') || /\.pdf$/i.test(file.name || '')) || typeof PdfTexto === 'undefined') return '';
+      const r = await Promise.race([PdfTexto.extrair(file, { maxImgs: 0 }), new Promise((_, no) => setTimeout(() => no(new Error('tempo')), limiteMs))]);
+      return String(r?.texto || '').slice(0, 40000);
+    } catch { return ''; }
+  },
+  /** Texto e itens lidos do comprovante desta janela (o que a leitura do arquivo já trouxe, ou o PDF lido agora). */
+  async contextoDoComprovante(m, file) {
+    const st = m?._r12 || {}; let texto = st.texto13 || '';
+    if (!texto && file && !st.texto13Lido) { texto = await this.textoDoArquivo(file); st.texto13 = texto; st.texto13Lido = true; }
+    return { texto, itens: Array.isArray(st.ia?.itens13) ? st.ia.itens13 : [], temArquivo: !!file };
+  },
+};
+window.Compl1513 = Compl1513;
+/* ---- v15.13 · telas: Políticas de Viagem (Parâmetros), vínculo no RH, badge e regras na prestação, pedido de justificativa ---- */
+Compl1513.Tela = {
+  pode() { return Viagens.podeParametrizar(); },
+  /** Pede um texto (justificativa) em uma janela; devolve o texto ou false se cancelar. */
+  pedirTexto({ titulo, aviso, rotulo = 'Confirmar', minimo = 10, dica = '', classe = '' }) {
+    return new Promise(ok => {
+      let r = false;
+      const m = UI.modal({ titulo, corpo: `<div class="note warn" style="margin:0 0 10px" role="alert">${aviso}</div><div class="field full"><label class="lbl" for="just1513">Justificativa (obrigatória, mínimo ${minimo} caracteres)</label><textarea id="just1513" name="just1513" rows="4" maxlength="500" placeholder="Explique o motivo"></textarea>${dica ? `<span class="hint">${dica}</span>` : ''}</div>`,
+        acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo, classe, acao: mm => { const t = String(mm.querySelector('[name="just1513"]')?.value || '').trim(); if (t.length < minimo) { UI.toast(`Informe a justificativa (mínimo ${minimo} caracteres).`); return false; } r = t; } }] });
+      const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); ok(r); } });
+      obs.observe($('#modais'), { childList: true });
+    });
+  },
+  pessoasDa(p) {
+    const ativos = Repo.todos('funcionarios').filter(f => (f.status || 'Ativo') !== 'Desligado');
+    const vinc = ativos.filter(f => f.politicaViagemId === p.id).length;
+    return p.padrao ? vinc + ativos.filter(f => !f.politicaViagemId || !Compl1513.Pol.get(f.politicaViagemId)).length : vinc;
+  },
+  /* ---------- lista dentro de "Parâmetros de viagem" ---------- */
+  blocoHtml() {
+    const P = Compl1513.Pol, l = P.lista(), pode = this.pode();
+    const linhas = l.map(p => `<tr data-pol13-linha="${esc(p.id)}"><td><b>${esc(p.nome)}</b>${p.padrao ? ' <span class="pill info">Padrão</span>' : ''}</td>
+      <td><span class="pill ${P.restrita(p) ? 'warn' : 'ok'}">${P.restrita(p) ? 'Restrito / Seguir à Risca' : 'Liberado Total'}</span></td>
+      <td class="cell-sub" style="max-width:340px">${esc(P.resumo(p))}</td><td class="num">${this.pessoasDa(p)}</td>
+      <td class="acts" style="white-space:nowrap">${pode ? `<button type="button" class="btn ghost sm" data-pol13-edit="${esc(p.id)}">Editar</button> <button type="button" class="btn ghost sm" data-pol13-vinc="${esc(p.id)}">Vincular pessoas</button>${p.padrao ? '' : ` <button type="button" class="btn ghost sm" data-pol13-padrao="${esc(p.id)}">Tornar padrão</button>`} <button type="button" class="btn ghost sm" data-pol13-del="${esc(p.id)}">Excluir</button>` : `<button type="button" class="btn ghost sm" data-pol13-edit="${esc(p.id)}">Ver</button>`}</td></tr>`).join('');
+    return `<legend>Políticas de Viagem (compliance da prestação de contas)</legend>
+      <p class="hint" style="margin:0 0 8px">Cada colaborador usa a política vinculada na ficha do RH (ou a marcada como <b>Padrão</b>). <b>Restrito / Seguir à Risca</b> aplica as regras abaixo na prestação de contas; <b>Liberado Total</b> aceita qualquer item (ideal para a Diretoria). A trava de comprovante duplicado vale para todos.</p>
+      ${l.length ? `<div class="tbl-wrap"><table class="nolabel"><thead><tr><th>Política</th><th>Modo</th><th>Regras</th><th class="num">Pessoas</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<p class="hint">Nenhuma política cadastrada: valem as regras padrão do sistema (bebida alcoólica, multas e gastos pessoais são glosados).</p>'}
+      ${pode ? '<div class="row" style="justify-content:flex-end;margin-top:8px"><button type="button" class="btn sm" data-pol13-nova>+ Nova Política</button></div>' : ''}`;
+  },
+  /** Coloca o bloco de políticas dentro da janela "Parâmetros de viagem" (recém-aberta) e liga os botões. */
+  anexarAParametros(m) {
+    if (!m || m.querySelector('[data-pol13-bloco]')) return;
+    const fs = document.createElement('fieldset'); fs.className = 'ct-grupo full'; fs.dataset.pol13Bloco = '1'; fs.style.marginTop = '14px'; fs.innerHTML = this.blocoHtml();
+    const form = m.querySelector('form.form-grid'); if (form) form.insertAdjacentElement('afterend', fs); else (m.querySelector('.body') || m).appendChild(fs);
+    fs.addEventListener('click', e => this.clique(e));
+  },
+  atualizarBlocos() { $$('[data-pol13-bloco]').forEach(fs => { fs.innerHTML = this.blocoHtml(); }); },
+  clique(e) {
+    const b = e.target.closest('[data-pol13-nova],[data-pol13-edit],[data-pol13-del],[data-pol13-padrao],[data-pol13-vinc]'); if (!b) return;
+    const d = b.dataset;
+    if ('pol13Nova' in d) return this.editar(null);
+    if (d.pol13Edit) return this.editar(d.pol13Edit);
+    if (d.pol13Del) return this.excluir(d.pol13Del);
+    if (d.pol13Padrao) return this.tornarPadrao(d.pol13Padrao);
+    if (d.pol13Vinc) return this.vincular(d.pol13Vinc);
+  },
+  /* ---------- gravação da lista (um documento, com histórico) ---------- */
+  async gravarLista(lista, txt) {
+    if (!this.pode()) { UI.toast('Somente o Master e a gerência financeira alteram as políticas de viagem.'); return false; }
+    const doc = Compl1513.Pol.doc() || {}, agora = new Date().toISOString();
+    if (lista.length && !lista.some(p => p.padrao)) lista[0] = { ...lista[0], padrao: true }; // sempre existe uma política padrão
+    if (lista.filter(p => p.padrao).length > 1) { const k = lista.findIndex(p => p.padrao); lista = lista.map((p, i) => ({ ...p, padrao: i === k })); }
+    await Repo.salvar(Viagens.PARAM, Compl1513.PARAM_ID, { ...doc, lista, atualizadoEm: agora, atualizadoPor: Auth.id, atualizadoPorNome: Auth.nome, historico: [...(doc.historico || []), { em: agora, por: Auth.id, porNome: Auth.nome, txt }].slice(-40) },
+      { modulo: 'viagens', rotulo: 'Políticas de viagem', detalhe: txt });
+    this.atualizarBlocos(); return true;
+  },
+  /* ---------- editor ---------- */
+  formHtml(p, ro) {
+    const P = Compl1513.Pol, rest = P.restrita(p), t = p.tetos || {}, cat = k => p.categorias?.[k] !== false, dis = ro ? 'disabled' : '';
+    return `<form class="form-grid" onsubmit="return false" data-pol13-form>
+      ${campo('Nome da política', 'nome', p.nome || '', { full: true, attrs: `required maxlength="80" placeholder="Ex.: Política Padrão Colaboradores · Política Gerência · Diretoria / Livre" ${dis}` })}
+      ${campo('Modo da política', 'modo', rest ? 'restrito' : 'livre', { full: true, opcoes: [['restrito', 'Restrito / Seguir à Risca'], ['livre', 'Liberado Total (Sem restrição de itens/tetos)']], attrs: dis, dica: 'Liberado Total aceita qualquer item ou categoria e não aplica tetos. Restrito aplica rigorosamente as regras abaixo na prestação de contas.' })}
+      <div class="field full"><label class="check"><input type="checkbox" name="padrao" ${p.padrao ? 'checked' : ''} ${dis}> Política padrão (vale para quem não tem política vinculada na ficha do RH)</label></div>
+      <div class="full" data-pol13-rest style="${rest ? '' : 'display:none'}"><div class="form-grid">
+        <fieldset class="ct-grupo full"><legend>Categorias permitidas</legend><div class="row" style="gap:6px 18px;flex-wrap:wrap">${Compl1513.CATS.map(([k, r]) => `<label class="check"><input type="checkbox" name="categorias" data-lista="1" value="${k}" ${cat(k) ? 'checked' : ''} ${dis}> ${esc(r)}</label>`).join('')}</div>
+          <span class="hint">Despesas de uma categoria desmarcada recebem o tratamento escolhido abaixo.</span></fieldset>
+        <fieldset class="ct-grupo full"><legend>Itens proibidos (lista negra)</legend>
+          <textarea name="proibidos" rows="4" ${dis} aria-label="Palavras proibidas" placeholder="cerveja, chopp, vinho…">${esc((p.proibidos || Compl1513.PROIBIDOS_PADRAO).join(', '))}</textarea>
+          <span class="hint">Palavras separadas por vírgula (sem acento e sem diferença de maiúsculas; aceita plural). Conferidas na descrição, no estabelecimento, na categoria e no texto do comprovante (PDF com texto ou leitura por IA). ${ro ? '' : '<button type="button" class="btn ghost sm" data-pol13-padrao-lista>Restaurar lista padrão</button>'}</span>
+          <div class="row" style="gap:6px 18px;flex-wrap:wrap;margin-top:8px"><span class="lbl" style="margin:0">Ao encontrar item proibido ou categoria não permitida:</span>
+            <label class="check"><input type="radio" name="acaoProibido" value="bloquear" ${p.acaoProibido === 'glosar' ? '' : 'checked'} ${dis}> Bloquear lançamento</label>
+            <label class="check"><input type="radio" name="acaoProibido" value="glosar" ${p.acaoProibido === 'glosar' ? 'checked' : ''} ${dis}> Exigir justificativa / glosa automática</label></div>
+          <span class="hint">Bloquear: o lançamento não é aceito (só o Financeiro/Master libera uma exceção justificada, que fica no Log de Auditoria). Glosa: o lançamento é aceito com justificativa, marcado como <b>Glosado / Não Reembolsável</b> (valor aprovado R$ 0,00 no Acerto de Contas).</span></fieldset>
+        <fieldset class="ct-grupo full"><legend>Tetos por categoria (R$/dia, opcional)</legend><div class="form-grid">
+          ${campo('Alimentação (R$/dia por pessoa)', 'tetoAlimentacao', t.alimentacao ?? '', { tipo: 'number', attrs: `min="0" step="0.01" ${dis}`, dica: 'Vazio = usa a diária dos Parâmetros.' })}
+          ${campo('Deslocamento (R$/dia por pessoa)', 'tetoTransporte', t.transporte ?? '', { tipo: 'number', attrs: `min="0" step="0.01" ${dis}`, dica: 'Vazio = usa a diária dos Parâmetros.' })}</div></fieldset>
+        <fieldset class="ct-grupo full"><legend>Comprovante fiscal</legend><label class="check"><input type="checkbox" name="exigeComprovante" ${p.exigeComprovante ? 'checked' : ''} ${dis}> Exigir comprovante anexado e CNPJ/CPF do emissor para validar o lançamento</label></fieldset>
+      </div></div></form>`;
+  },
+  editar(id) {
+    const P = Compl1513.Pol, base = id ? P.get(id) : null; if (id && !base) return;
+    const pode = this.pode(), p = base || { modo: 'restrito', padrao: !P.lista().length, proibidos: Compl1513.PROIBIDOS_PADRAO.slice(), acaoProibido: 'bloquear', exigeComprovante: false };
+    UI.modal({ titulo: id ? (pode ? 'Editar política de viagem' : 'Política de viagem') : 'Nova política de viagem', largo: true, corpo: this.formHtml(p, !pode),
+      aoAbrir: m => {
+        const modo = m.querySelector('[name="modo"]'), rest = m.querySelector('[data-pol13-rest]');
+        modo?.addEventListener('change', () => { rest.style.display = modo.value === 'livre' ? 'none' : ''; });
+        m.addEventListener('click', e => { if (e.target.closest('[data-pol13-padrao-lista]')) { const ta = m.querySelector('[name="proibidos"]'); if (ta) ta.value = Compl1513.PROIBIDOS_PADRAO.join(', '); } });
+      },
+      acoes: pode ? [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: 'Salvar política', acao: m => this.salvar(m, base) }] : [{ rotulo: 'Fechar', classe: 'sec' }] });
+  },
+  async salvar(m, base) {
+    const P = Compl1513.Pol, d = UI.lerForm(m), nome = String(d.nome || '').replace(/\s+/g, ' ').trim(), modo = d.modo === 'livre' ? 'livre' : 'restrito';
+    if (nome.length < 3) { UI.toast('Informe o nome da política (mínimo 3 letras).'); return false; }
+    if (P.lista().some(x => x.id !== base?.id && Compl1513.norm(x.nome) === Compl1513.norm(nome))) { UI.toast('Já existe uma política com este nome.'); return false; }
+    const cats = d.categorias || [], categorias = Object.fromEntries(Compl1513.CATS.map(([k]) => [k, cats.includes(k)])), proibidos = P.lerProibidos(d.proibidos);
+    const tetos = { alimentacao: d.tetoAlimentacao > 0 ? Compl1513.r2(d.tetoAlimentacao) : null, transporte: d.tetoTransporte > 0 ? Compl1513.r2(d.tetoTransporte) : null };
+    if ((d.tetoAlimentacao != null && d.tetoAlimentacao < 0) || (d.tetoTransporte != null && d.tetoTransporte < 0)) { UI.toast('Os tetos não podem ser negativos.'); return false; }
+    if (modo === 'restrito' && !cats.length) { UI.toast('Marque ao menos uma categoria permitida (ou escolha o modo Liberado Total).'); return false; }
+    const agora = new Date().toISOString();
+    const nova = { id: base?.id || 'pol-' + uid(), nome, modo, padrao: !!d.padrao || !!base?.padrao && P.lista().length === 1, categorias, proibidos, acaoProibido: d.acaoProibido === 'glosar' ? 'glosar' : 'bloquear', tetos, exigeComprovante: !!d.exigeComprovante, criadoEm: base?.criadoEm || agora, atualizadoEm: agora };
+    let lista = P.lista().map(x => x.id === nova.id ? nova : x); if (!base) lista = [...lista, nova];
+    if (nova.padrao) lista = lista.map(x => ({ ...x, padrao: x.id === nova.id }));
+    else if (base?.padrao) { UI.toast('Para trocar a política padrão, marque outra como padrão.'); return false; }
+    const antesTxt = base ? `Editada: "${base.nome}"${base.nome !== nome ? ` → "${nome}"` : ''}` : `Criada: "${nome}"`;
+    if (base && !(await UI.confirmarImpacto('Alterar política de viagem', `Política <b>${esc(nome)}</b> · ${modo === 'livre' ? 'Liberado Total (sem restrição de itens e tetos)' : 'Restrito / Seguir à Risca'}${nova.padrao ? ' · será a <b>padrão</b>' : ''}.<br>As regras valem para os <b>próximos lançamentos</b> de prestação de contas (e para a crítica do Acerto de Contas) de quem usa esta política (${this.pessoasDa(base)} pessoa(s)).`, { acao: 'editar', rotulo: 'Salvar alteração' }))) return false;
+    const ok = await this.gravarLista(lista, `${antesTxt} · ${modo === 'livre' ? 'Liberado Total' : 'Restrito'}`); if (ok === false) return false;
+    UI.toast(base ? 'Política atualizada.' : 'Política criada.');
+  },
+  async tornarPadrao(id) {
+    const P = Compl1513.Pol, p = P.get(id); if (!p || !this.pode()) return;
+    if (!(await UI.confirmarImpacto('Trocar a política padrão', `A política <b>${esc(p.nome)}</b> passa a valer para todos que não têm política vinculada na ficha do RH.`, { acao: 'editar', rotulo: 'Tornar padrão' }))) return;
+    await this.gravarLista(P.lista().map(x => ({ ...x, padrao: x.id === id })), `Política padrão: "${p.nome}"`); UI.toast('Política padrão alterada.');
+  },
+  async excluir(id) {
+    const P = Compl1513.Pol, p = P.get(id); if (!p || !this.pode()) return;
+    if (p.padrao && P.lista().length > 1) { UI.toast('Esta é a política padrão: marque outra como padrão antes de excluir.'); return; }
+    const n = Repo.todos('funcionarios').filter(f => f.politicaViagemId === id).length;
+    if (!(await UI.confirmarImpacto('Excluir política de viagem', `Excluir <b>${esc(p.nome)}</b>? ${n ? `<b>${n} colaborador(es)</b> estão vinculados a ela e passarão a usar a política padrão.` : 'Ninguém está vinculado a ela.'}${p.padrao ? ' Como é a única política, a prestação volta às regras padrão do sistema.' : ''}`))) return;
+    await this.gravarLista(P.lista().filter(x => x.id !== id), `Excluída: "${p.nome}"`); UI.toast('Política excluída.');
+  },
+  /* ---------- vínculo em lote ---------- */
+  vincular(id) {
+    const P = Compl1513.Pol, p = P.get(id); if (!p || !this.pode()) return;
+    const ativos = Repo.todos('funcionarios').filter(f => (f.status || 'Ativo') !== 'Desligado').sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const nomeP = f => { const r = P.deFuncionario(f.id); return r.pol ? esc(r.pol.nome) + (r.origem === 'padrao' ? ' <span class="hint">(padrão)</span>' : '') : '—'; };
+    UI.modal({ titulo: `Vincular colaboradores · ${p.nome}`, largo: true,
+      corpo: `<p class="hint" style="margin:0 0 8px">Marque quem usa a política <b>${esc(p.nome)}</b>. Quem for desmarcado volta a usar a política padrão. Também dá para escolher a política direto na ficha de cada colaborador (RH).</p>
+        <div class="row" style="gap:8px;margin-bottom:8px"><input type="search" data-pol13-busca placeholder="Buscar por nome ou matrícula" aria-label="Buscar colaborador" style="max-width:320px"><span class="hint" data-pol13-cont></span></div>
+        <div class="tbl-wrap" style="max-height:46vh"><table class="nolabel"><thead><tr><th></th><th>Colaborador</th><th>Matrícula</th><th>Cargo</th><th>Política hoje</th></tr></thead><tbody>${ativos.map(f => `<tr data-pol13-f="${esc(f.id)}" data-bus="${esc(Compl1513.norm(f.nome + ' ' + (f.matricula || '')))}"><td><input type="checkbox" name="vinc" data-fid="${esc(f.id)}" ${f.politicaViagemId === id ? 'checked' : ''} aria-label="Vincular ${esc(f.nome)}"></td><td>${esc(f.nome)}</td><td class="mono">${esc(f.matricula || '—')}</td><td>${esc(f.cargo || '')}</td><td>${nomeP(f)}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">Nenhum colaborador ativo cadastrado.</td></tr>'}</tbody></table></div>`,
+      aoAbrir: m => {
+        const cont = () => { const n = m.querySelectorAll('[name="vinc"]:checked').length; const c = m.querySelector('[data-pol13-cont]'); if (c) c.textContent = `${n} marcado(s)`; };
+        m.querySelector('[data-pol13-busca]')?.addEventListener('input', e => { const t = Compl1513.norm(e.target.value); m.querySelectorAll('[data-pol13-f]').forEach(tr => { tr.style.display = !t || tr.dataset.bus.includes(t) ? '' : 'none'; }); });
+        m.addEventListener('change', cont); cont();
+      },
+      acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: 'Salvar vínculos', acao: async m => {
+        const alvos = [...m.querySelectorAll('[name="vinc"]')].map(c => ({ id: c.dataset.fid, marcado: c.checked })).filter(x => { const f = Repo.get('funcionarios', x.id); return f && (x.marcado ? f.politicaViagemId !== id : f.politicaViagemId === id); });
+        if (!alvos.length) { UI.toast('Nenhuma alteração nos vínculos.'); return; }
+        const n1 = alvos.filter(x => x.marcado).length, n0 = alvos.length - n1;
+        if (!(await UI.confirmarImpacto('Vincular política de viagem', `<b>${n1}</b> colaborador(es) passam a usar <b>${esc(p.nome)}</b> e <b>${n0}</b> voltam à política padrão. A mudança vale para os próximos lançamentos de prestação de contas.`, { acao: 'editar', rotulo: 'Salvar vínculos' }))) return false;
+        for (let k = 0; k < alvos.length; k += 4) await Promise.all(alvos.slice(k, k + 4).map(x => { const f = Repo.get('funcionarios', x.id), { id: _i, ...resto } = f; return Repo.salvar('funcionarios', x.id, { ...resto, politicaViagemId: x.marcado ? id : '' }, { semAudit: true }); }));
+        await Audit.registrar({ modulo: 'viagens', acao: 'alterou', entidade: 'funcionarios', entidadeId: 'vinculo-politica-viagem', rotulo: `Vínculo de política de viagem · ${p.nome}`, detalhe: `${n1} vinculado(s), ${n0} desvinculado(s)` });
+        UI.toast('Vínculos salvos.'); this.atualizarBlocos();
+      } }] });
+  },
+  /* ---------- ficha do colaborador (RH) ---------- */
+  campoRH(f, editavel) {
+    const P = Compl1513.Pol, l = P.lista(), pad = P.padrao(), atual = f?.politicaViagemId && P.get(f.politicaViagemId) ? f.politicaViagemId : '';
+    const ops = [['', l.length ? `Padrão do sistema${pad ? ': ' + pad.nome : ''}` : 'Nenhuma política cadastrada'], ...l.map(p => [p.id, `${p.nome} (${P.rotModo(p)})`])];
+    return `<div class="field" data-pol13-rh><label class="lbl" for="f_politicaViagemId">Política de Viagem</label><select id="f_politicaViagemId" name="politicaViagemId" ${editavel ? '' : 'disabled'}>${ops.map(([v, r]) => `<option value="${esc(v)}" ${v === atual ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
+      <span class="hint" style="margin-top:4px">Regras de compliance da prestação de contas de viagem deste colaborador. Sem escolha, vale a política padrão.${l.length ? '' : ' Cadastre em Adiantamento de Viagens › Parâmetros de viagem.'}</span></div>`;
+  },
+  /* ---------- prestação de contas: badge e regras ---------- */
+  pessoasDaViagem(v) { return Viagens.participantes(v).map(p => ({ fid: p.funcionarioId, nome: p.nome })); },
+  badgeHtml(v) {
+    const P = Compl1513.Pol, ps = this.pessoasDaViagem(v), grupo = ps.length > 1;
+    const pills = ps.map(p => { const r = P.deFuncionario(p.fid), cls = !r.pol ? 'neutral' : P.restrita(r.pol) ? 'warn' : 'ok';
+      return `<span class="pill ${cls}" data-pol13-pill="${esc(p.fid || '')}" title="${esc(P.resumo(r.pol))}">${grupo ? esc(String(p.nome || '').split(' ')[0]) + ' · ' : ''}${esc(P.rotulo(r))}</span>`; }).join(' ');
+    return `<div class="row" data-pol1513 style="gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px"><span class="pill info mono" title="Código de referência da viagem (citado nos alertas de comprovante duplicado)">${esc(Compl1513.codigoViagem(v))}</span>${pills}</div>`;
+  },
+  regrasHtml(fid) {
+    const r = Compl1513.Pol.deFuncionario(fid); if (!r.pol || !Compl1513.Pol.restrita(r.pol)) return '';
+    return `<div class="hint" data-pol13-regras style="margin:0 0 8px"><b>${esc(r.pol.nome)}:</b> ${esc(Compl1513.Pol.resumo(r.pol))}</div>`;
+  },
+};
+/* ---- v15.13 · encaixes nas rotinas existentes (cada função antiga é guardada e chamada/substituída por uma cópia com ganchos) ---- */
+(() => {
+  const C = Compl1513, P = C.Pol, D = C.Dup, T = C.Tela, CP = CriticaPrestacao;
+  const falha = e => { try { console.error('[v15.13]', e); } catch { /* sem console */ } };
+  const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+
+  /* ---------- 1) categoria Lavanderia (entra antes de "Outros": os índices 0–5 usados pela importação não mudam) ---------- */
+  if (!VIAGEM_CATEGORIAS.includes('Lavanderia')) VIAGEM_CATEGORIAS.splice(VIAGEM_CATEGORIAS.indexOf('Outros'), 0, 'Lavanderia');
+  const categoria0 = Adiantamentos.categoria;
+  Adiantamentos.categoria = function (txt) { return /lavander/.test(CP.norm(txt)) ? 'Lavanderia' : categoria0.call(this, txt); };
+
+  /* ---------- 2) leitura do comprovante pela IA: chave de acesso, itens comprados e categoria Lavanderia ---------- */
+  Recibo12.PROMPT = Recibo12.PROMPT
+    .replace('"numeroDocumento":"número do cupom/nota/recibo ou null",', '"numeroDocumento":"número do cupom/nota/recibo ou null","chaveAcesso":"chave de acesso de 44 dígitos da NF-e/NFC-e (somente dígitos) ou null","itens":["descrição de cada item ou serviço comprado (até 30)"],')
+    .replace('| Outros"', '| Lavanderia | Outros"')
+    .replace('passagem rodoviária/aérea = Passagem)', 'passagem rodoviária/aérea = Passagem; lavagem de roupas = Lavanderia; liste em "itens" tudo o que foi comprado, inclusive bebidas)');
+  const normalizar0 = Recibo12.normalizar;
+  Recibo12.normalizar = function (raw, o) {
+    const r = normalizar0.call(this, raw, o), x = raw && typeof raw === 'object' ? raw : {}, ch = C.dig(x.chaveAcesso ?? x.chave);
+    r.chave = ch.length === 44 ? ch : '';
+    r.itens13 = (Array.isArray(x.itens) ? x.itens : []).map(i => String((i && typeof i === 'object' ? (i.descricao ?? i.nome ?? '') : i) ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)).filter(Boolean).slice(0, 40);
+    if (r.chave && !r.cnpj) { const der = D.derivar(r.chave); if (der && Recibo12P.cnpjOk(der.cnpj)) { r.cnpj = der.cnpj; r.cnpjValido = true; } }
+    return r;
+  };
+  const preencher0 = Recibo12.preencher;
+  Recibo12.preencher = function (fs, r) {
+    preencher0.call(this, fs, r);
+    const ch = fs.querySelector('[name="dChave"]'); if (ch && r.chave) ch.value = r.chave;
+    const st = fs.closest('.modal')?._r12; if (st?.ia) { st.ia.chave = r.chave || ''; st.ia.itens13 = r.itens13 || []; }
+  };
+  const campos0 = Recibo12.campos;
+  Recibo12.campos = function (fs) { const r = campos0.call(this, fs); r.chave = C.dig(fs.querySelector('[name="dChave"]')?.value); return r; };
+  const aoEscolher0 = Recibo12.aoEscolher;
+  Recibo12.aoEscolher = async function (el) {
+    await aoEscolher0.call(this, el);
+    try { const m = el.closest?.('.modal'), st = m?._r12; if (st?.file && !st.texto13Lido) { st.texto13 = await C.textoDoArquivo(st.file); st.texto13Lido = true; if (st.texto13) this.validarAoVivo(m); } } catch (e) { falha(e); }
+  };
+  /* conferência ao vivo: duplicidade global (com a viagem de origem) + política da pessoa */
+  Recibo12.avaliar = function (v, item, hash) {
+    const dp = D.achar(item, D.todas(v), { hash, v });
+    let crit = { flags: [] }; try { crit = CP.analisar(v, [...(v.despesas || []), { ...item, hash: hash || item.hash || '', id: '__novo' }]).get('__novo') || crit; } catch { /* sem parâmetros: só duplicidade */ }
+    return { bloqueios: dp ? [{ tipo: dp.tipo, msg: dp.msgTxt }] : [], alertas: crit.flags.filter(f => !['politica', 'comprovante', 'excecao'].includes(f.tipo)) }; /* só os 3 critérios da trava bloqueiam; a chave antiga (data+valor+texto) segue como alerta */
+  };
+  const validarAoVivo0 = Recibo12.validarAoVivo;
+  Recibo12.validarAoVivo = function (m) {
+    validarAoVivo0.call(this, m);
+    try {
+      const fs = m?.querySelector('[data-vg-desp]'), box = m && $('#r12Estado', m); if (!fs || !box) return;
+      const item = this.campos(fs), st = m._r12 || {}, pol = P.deFuncionario(item.funcionarioId).pol; if (!P.restrita(pol)) return;
+      const viol = P.avaliar(pol, item, { texto: st.texto13 || '', itens: st.ia?.itens13 || [], temArquivo: !!st.file }).filter(x => x.tipo !== 'comprovante' || item.valor > 0);
+      if (!viol.length) return;
+      box.querySelectorAll('.note.ok').forEach(n => n.remove());
+      viol.forEach(vi => box.insertAdjacentHTML('beforeend', `<div class="note ${vi.bloqueio ? 'bad' : 'warn'}" role="alert" data-pol13-live><b>${vi.bloqueio ? 'Política (bloqueia o lançamento)' : 'Política (será glosado)'}:</b> ${esc(vi.msg)}</div>`));
+    } catch (e) { falha(e); }
+  };
+
+  /* ---------- 3) crítica da prestação: política da pessoa + duplicidade com a viagem de origem ---------- */
+  CP.analisar0 = CP.analisar;
+  CP.analisar = function (v, itens = v.despesas || [], { outras } = {}) {
+    const out = new Map(), ini = String(v.ida || ''), fim = String(v.volta || ''), solic = String(v.solicitadoEm || v.criadoEm || '').slice(0, 10);
+    const lista = (outras || Repo.todos(Viagens.COL).filter(x => x.id !== v.id).flatMap(x => (x.despesas || []).map(d => ({ ...d, _viagem: x }))));
+    const vistos = new Map(); lista.forEach(d => { if (Number(d.valor) > 0) vistos.set(this.chaveDoc(d), { fora: d._viagem }); });
+    const anteriores = lista.slice();
+    itens.forEach((d, i) => {
+      const id = d.id || 'i' + i, flags = [], txt = this.norm([d.descricao, d.fornecedor, d.categoria].join(' ')), pessoa = d.funcionarioId || v.funcionarioId, pol = P.deFuncionario(pessoa).pol;
+      if (d.data && ((ini && d.data < ini) || (fim && d.data > fim))) flags.push({ tipo: 'periodo', nivel: 'glosa', msg: `Fora do período da viagem (${Fmt.data(ini)} a ${Fmt.data(fim)})${solic && d.data < solic ? ' e anterior à solicitação' : ''}` });
+      else if (d.data && solic && d.data < solic && d.data < ini) flags.push({ tipo: 'periodo', nivel: 'glosa', msg: `Anterior à solicitação (${Fmt.data(solic)})` });
+      /* duplicidade: arquivo, chave de acesso, nº do cupom, CNPJ+data+valor (com a viagem de origem) e, como antes, a chave antiga data/valor/fornecedor */
+      const k = this.chaveDoc(d), ja = vistos.get(k), dp = D.achar(d, anteriores, { v });
+      if (dp) flags.push({ tipo: 'duplicado', nivel: 'glosa', msg: dp.msgTxt });
+      else if (ja) flags.push({ tipo: 'duplicado', nivel: 'glosa', msg: ja.fora ? `Comprovante já lançado em outra viagem (${Trajeto.rota(ja.fora)} · ${Fmt.data(ja.fora.ida)})` : `Comprovante duplicado nesta prestação${d.doc ? ' (nº ' + d.doc + ')' : ''}` });
+      if (!ja) vistos.set(k, { fora: null });
+      anteriores.push({ ...d, _viagem: v });
+      /* política de viagem da pessoa */
+      if (!pol) { const pl = this.POLITICA.find(([, re]) => re.test(txt)); if (pl) flags.push({ tipo: 'politica', nivel: 'glosa', msg: `Não reembolsável pela política interna: ${pl[0]}` }); } // sem política cadastrada: regras de sempre
+      else if (P.restrita(pol)) {
+        const viol = P.avaliar(pol, d, { texto: '', itens: d.ia?.itens13 || [], temArquivo: !!d.arquivo, persistidas: d.politica13?.violacoes || [] }), exc = d.politica13?.excecao, vp = viol.filter(x => x.tipo !== 'comprovante');
+        viol.filter(x => x.tipo === 'comprovante').forEach(x => flags.push({ tipo: 'comprovante', nivel: 'alerta', msg: x.msg }));
+        if (vp.length && exc) flags.push({ tipo: 'excecao', nivel: 'alerta', msg: `Exceção de política autorizada por ${exc.porNome || '—'}${exc.em ? ' em ' + Fmt.data(String(exc.em).slice(0, 10)) : ''}: ${String(exc.justificativa || '').slice(0, 160)}` });
+        else vp.forEach(x => flags.push({ tipo: 'politica', nivel: 'glosa', pol13: true, msg: x.msg + (d.politica13?.justificativa ? ` · justificativa do lançamento: ${String(d.politica13.justificativa).slice(0, 120)}` : '') }));
+      }
+      if (d.excecaoPolitica13) flags.push({ tipo: 'excecao', nivel: 'alerta', msg: `Exceção de política autorizada no Acerto por ${d.excecaoPolitica13.porNome || '—'}${d.excecaoPolitica13.em ? ' em ' + Fmt.data(String(d.excecaoPolitica13.em).slice(0, 10)) : ''}: ${String(d.excecaoPolitica13.justificativa || '').slice(0, 160)}` });
+      out.set(id, { flags, excesso: 0, padrao: flags.some(f => f.nivel === 'glosa') ? 0 : r2(Number(d.valor) || 0) });
+    });
+    /* teto por categoria × dia: política Liberada não tem teto; Restrita pode ter teto próprio (alimentação/deslocamento); sem política valem as diárias dos parâmetros */
+    const t0 = this.tetos(v), ind = Viagens.modo(v) === 'individual', quartos = Math.max(1, v.hospedagem?.quartos?.length || 1), grupos = new Map(), todos = Viagens.participantes(v).map(p => p.funcionarioId);
+    const limitePessoa = (fid, g) => { const r = P.deFuncionario(fid || v.funcionarioId); if (!r.pol) return t0[g]; if (!P.restrita(r.pol)) return 0; return Number(r.pol.tetos?.[g]) > 0 ? Number(r.pol.tetos[g]) : t0[g]; };
+    const tetoDoGrupo = (g, fid) => {
+      const ps = ind ? [fid || v.funcionarioId] : todos;
+      if (g === 'hospedagem') return ps.length && ps.every(x => { const r = P.deFuncionario(x); return r.pol && !P.restrita(r.pol); }) ? 0 : r2(t0.hospedagem * quartos);
+      let soma = 0; for (const x of ps) { const lim = limitePessoa(x, g); if (!(lim > 0)) return 0; soma += lim; } return r2(soma);
+    };
+    itens.forEach((d, i) => { const g = this.grupoCat(d.categoria), id = d.id || 'i' + i; if (!g || !d.data || out.get(id).padrao <= 0) return; if (!tetoDoGrupo(g, d.funcionarioId)) return; const k = [ind ? d.funcionarioId : '', d.data, g].join('|'); (grupos.get(k) || grupos.set(k, []).get(k)).push({ d, id, g }); });
+    grupos.forEach(xs => {
+      const g = xs[0].g, teto = tetoDoGrupo(g, xs[0].d.funcionarioId), soma = r2(xs.reduce((a, x) => a + (Number(x.d.valor) || 0), 0)); if (!teto || soma <= teto + 0.004) return;
+      const un = r2(teto / (g === 'hospedagem' ? quartos : (ind ? 1 : Math.max(1, todos.length))));
+      let resto = r2(soma - teto); for (let j = xs.length - 1; j >= 0 && resto > 0; j--) { const c = out.get(xs[j].id), e = r2(Math.min(resto, c.padrao)); c.excesso = r2(c.excesso + e); c.padrao = r2(c.padrao - e); resto = r2(resto - e); }
+      xs.forEach(x => out.get(x.id).flags.push({ tipo: 'teto', nivel: 'alerta', msg: `Acima do teto de ${this.ROT[g]}: ${Fmt.brl(soma)} no dia para ${Fmt.brl(teto)} (${Fmt.brl(un)}${g === 'hospedagem' ? '/quarto' : '/pessoa'}) · excedente ${Fmt.brl(r2(soma - teto))}` }));
+    });
+    return out;
+  };
+  CP.pills = function (c) {
+    if (!c || !c.flags.length) return '';
+    const ROT = { periodo: 'Fora do período', duplicado: 'Duplicado', politica: 'Não reembolsável', teto: 'Acima do teto', comprovante: 'Comprovante exigido', excecao: 'Exceção autorizada' };
+    return `<div class="adt-crit">${c.flags.map(f => `<span class="pill ${f.nivel === 'glosa' ? 'bad' : f.tipo === 'excecao' ? 'info' : 'warn'}" title="${esc(f.msg)}">${esc(ROT[f.tipo] || f.tipo)}</span>`).join(' ')}<div class="cell-sub">${c.flags.map(f => esc(f.msg)).join(' · ')}</div></div>`;
+  };
+
+  /* ---------- 4) lançamento da despesa: trava global de duplicidade + política da pessoa ---------- */
+  C.Fluxo = {
+    ROT_CRITERIO: { hash: 'mesmo arquivo (hash SHA-256)', chave: 'mesma chave de acesso', cupom: 'mesmo número de cupom / NFC-e / NF-e do mesmo estabelecimento', combo: 'mesmo CNPJ + data de emissão + valor total' },
+    itemDe(d, para) { return { data: d.dData, categoria: d.dCat, descricao: String(d.dDesc || '').trim(), valor: Number(d.dValor) || 0, doc: String(d.dDoc || '').trim(), fornecedor: String(d.dForn || '').trim(), cnpj: C.dig(d.dCnpj), chave: C.dig(d.dChave), funcionarioId: para }; },
+    podeExcecao(para) { const eu = Viagens.eu(); return Viagens.master() || (Viagens.financeiro() && !(eu && eu.id === para)); },
+    listaHtml(viol) { return `<ul style="margin:6px 0 0 18px">${viol.map(x => `<li>${esc(x.msg)}</li>`).join('')}</ul>`; },
+    /** Antes de gravar a despesa. Devolve false (não lança) ou { campos, aposGravar }. */
+    async conferir(v, d, file, m, para) {
+      const item = this.itemDe(d, para), hash = m._r12?.hash || (file ? await Recibo12.sha256(file) : null);
+      /* 1) trava global: nenhum comprovante pode repetir o de QUALQUER viagem (nem desta) */
+      const dup = D.achar(item, D.todas(v), { hash, v });
+      if (dup) {
+        try { await Audit.registrar({ modulo: 'viagens', acao: 'bloqueou', entidade: Viagens.COL, entidadeId: v.id, rotulo: `Comprovante duplicado bloqueado · ${C.codigoViagem(v)}`, detalhe: `${this.ROT_CRITERIO[dup.tipo]} · já usado em ${dup.origem.codigo} (${dup.origem.colaborador})` }); } catch (e) { falha(e); }
+        await UI.alerta('Comprovante duplicado · lançamento bloqueado', `<p style="margin:0 0 8px"><b>Este comprovante já foi utilizado e não pode ser lançado de novo.</b></p><p style="margin:0 0 8px" data-pol13-dup>${dup.msg}</p><p class="hint" style="margin:0">Critério da trava: ${esc(this.ROT_CRITERIO[dup.tipo])}. Confira o comprovante: se for outro documento, corrija o número, a data ou o valor.</p>`);
+        return false;
+      }
+      /* 2) política da pessoa (descrição, categoria e texto do comprovante: PDF com texto ou leitura por IA) */
+      const r = P.deFuncionario(para), pol = r.pol, ctx = await C.contextoDoComprovante(m, file), viol = P.avaliar(pol, item, ctx);
+      let p13 = pol ? { id: pol.id, nome: pol.nome, modo: pol.modo } : null, campoExtra = {};
+      if (viol.length) {
+        const bloq = viol.filter(x => x.bloqueio), nomePessoa = Viagens.participantes(v).find(p => p.funcionarioId === para)?.nome || '';
+        p13 = { ...p13, acao: pol.acaoProibido === 'glosar' ? 'glosar' : 'bloquear', violacoes: viol.map(x => ({ tipo: x.tipo, origem: x.origem, palavra: x.palavra || '', msg: x.msg })) };
+        if (bloq.length) {
+          if (!this.podeExcecao(para)) { await UI.alerta('Lançamento bloqueado pela política de viagem', `<p style="margin:0 0 6px"><b>${esc(nomePessoa || 'Colaborador')}</b> · ${esc(P.rotulo(r))}</p>${this.listaHtml(viol)}<p class="hint" style="margin:10px 0 0">Para lançar mesmo assim é preciso a ciência do Financeiro ou do Master, com justificativa registrada no Log de Auditoria.</p>`); return false; }
+          const just = await T.pedirTexto({ titulo: 'Bloqueado pela política · exceção auditada', aviso: `<b>${esc(nomePessoa || 'Colaborador')}</b> · ${esc(P.rotulo(r))}${this.listaHtml(viol)}<div style="margin-top:8px">Como Financeiro/Master você pode autorizar uma <b>exceção</b>: ela fica registrada no Log de Auditoria com o seu nome e esta justificativa.</div>`, rotulo: 'Autorizar exceção e lançar' });
+          if (!just) return false;
+          p13.excecao = { por: Auth.id, porNome: Auth.nome, em: new Date().toISOString(), justificativa: just };
+        } else {
+          const just = await T.pedirTexto({ titulo: 'Fora da política · lançamento como glosa', aviso: `<b>${esc(nomePessoa || 'Colaborador')}</b> · ${esc(P.rotulo(r))}${this.listaHtml(viol)}<div style="margin-top:8px">A despesa será lançada como <b>Glosada / Não Reembolsável</b> (valor aprovado R$ 0,00 no Acerto de Contas) e só o Financeiro/Master pode liberar uma exceção.</div>`, rotulo: 'Lançar como glosada' });
+          if (!just) return false;
+          p13.justificativa = just;
+        }
+      }
+      /* 3) alertas que não bloqueiam (período, teto, CNPJ) pedem confirmação, como antes */
+      const al = this.alertas(v, item, hash); if (item.cnpj.length === 14 && !Recibo12.cnpjOk(item.cnpj)) al.push('O CNPJ informado tem dígitos inválidos: confira com o comprovante.');
+      if (al.length && !(await UI.confirmar('Despesa com alertas', `${al.map(esc).join('<br>')}<br><br>O Financeiro analisa e pode glosar (total ou parcialmente) no Acerto de Contas Final.`, 'Lançar mesmo assim'))) return false;
+      const campos = {}; if (item.doc) campos.doc = item.doc.slice(0, 60); if (item.fornecedor) campos.fornecedor = item.fornecedor.slice(0, 120); if (item.cnpj) campos.cnpj = item.cnpj; if (item.chave.length === 44) campos.chave = item.chave; if (hash) campos.hash = hash;
+      if (m._r12?.ia) campos.ia = m._r12.ia; if (p13) campos.politica13 = p13;
+      const aposGravar = p13?.excecao ? desp => Audit.registrar({ modulo: 'viagens', acao: 'excecao_politica', entidade: Viagens.COL, entidadeId: v.id, rotulo: `Exceção de política de viagem · ${C.codigoViagem(v)}`, detalhe: `${p13.nome}: ${p13.violacoes.map(x => x.msg).join(' | ').slice(0, 300)} · autorizada por ${Auth.nome}: ${p13.excecao.justificativa}`, mudancas: [{ campo: 'despesa', de: '', para: `${desp.categoria} ${Fmt.brl(desp.valor)}` }] }) : null;
+      return { campos, aposGravar, campoExtra };
+    },
+    /** Alertas que não bloqueiam (período, teto e a chave antiga data+valor+texto); a política e os 3 critérios da trava têm tratamento próprio. */
+    alertas(v, item, hash) { try { return (CP.analisar(v, [...(v.despesas || []), { ...item, hash: hash || '', id: '__novo' }]).get('__novo')?.flags || []).filter(f => f.tipo === 'periodo' || f.tipo === 'teto' || f.tipo === 'duplicado').map(f => f.msg); } catch { return []; } },
+  };
+  Viagens.addDespesa = async function (id, m) {
+    const v = Repo.get(this.COL, id); if (!v || !this.podeEditarPrestacao(v)) return UI.toast('A prestação só pode ser editada enquanto aguarda prestação de contas.');
+    const d = UI.lerForm(m.querySelector('[data-vg-desp]')), valor = Number(d.dValor), file = (g12() && m._r12?.file) || m.querySelector('[name="dArquivo"]')?.files?.[0];
+    const para = d.dPara || this.lancaveis(v)[0]; if (!this.lancaveis(v).includes(para)) return UI.toast('Você só lança as suas próprias despesas.'); // v13.26
+    if (!(valor > 0)) return UI.toast('Informe o valor da despesa.');
+    if (!d.dData) return UI.toast('Informe a data da despesa.');
+    const conf = await C.Fluxo.conferir(v, d, file, m, para); if (conf === false) return; /* v15.13: trava global de duplicidade + política da pessoa */
+    let arquivo = null;
+    if (file) {
+      const erro = Arquivos.validar(file); if (erro) return UI.toast(erro);
+      if (!Cloud.caps.assets) return UI.toast('Anexar comprovante não está disponível neste acesso. Lance a despesa sem o arquivo e peça ao financeiro para anexar.');
+      try { UI.toast('Enviando comprovante…'); arquivo = await Arquivos.enviar(file); } catch (e) { return UI.toast('Comprovante não enviado: ' + (e.message || e.code || 'erro')); }
+    }
+    const quem = this.participantes(v).find(p => p.funcionarioId === para);
+    const desp = { id: 'd' + uid(), data: d.dData, categoria: d.dCat, descricao: String(d.dDesc || '').trim(), valor: Math.round(valor * 100) / 100, arquivo, funcionarioId: para, nomePessoa: quem?.nome || '', lancadoPor: Auth.id, em: new Date().toISOString(), ...conf.campos };
+    await this.gravar(v, { txt: `Despesa: ${desp.categoria} ${Fmt.brl(desp.valor)}${this.modo(v) === 'individual' ? ' · ' + desp.nomePessoa : ''}${desp.politica13?.excecao ? ' · exceção de política autorizada' : desp.politica13?.justificativa ? ' · glosa por política' : ''}` }, { despesas: [...(v.despesas || []), desp] });
+    if (conf.aposGravar) await conf.aposGravar(desp);
+    this.abrir(id, true);
+  };
+
+  /* ---------- 5) Acerto de Contas: aprovar algo que a política glosou exige ciência (exceção auditada) ---------- */
+  const salvarAnalise0 = Adiantamentos.salvarAnalise;
+  Adiantamentos.salvarAnalise = async function (id, valores) {
+    try {
+      const v = Repo.get(Viagens.COL, id);
+      if (v && this.editavel(v) && this.podeAnalisar()) {
+        const a = this.calcular(v, valores), exc = a.itens.filter(i => i.aprovado > 0.004 && i.crit.flags.some(f => f.pol13 && f.nivel === 'glosa') && Number(i.d.excecaoPolitica13?.valor) !== i.aprovado);
+        if (exc.length) {
+          const lista = `<ul style="margin:6px 0 0 18px">${exc.map(i => `<li>${Fmt.data(i.d.data)} · ${esc(i.d.categoria)} · ${Fmt.brl(i.d.valor)} → aprovado ${Fmt.brl(i.aprovado)}: ${esc(i.crit.flags.filter(f => f.pol13).map(f => f.msg).join(' · '))}</li>`).join('')}</ul>`;
+          const just = await T.pedirTexto({ titulo: 'Exceção de política de viagem · ciência do Financeiro/Master', aviso: `Você está aprovando valor em despesa(s) que a política do colaborador glosou:${lista}<div style="margin-top:8px">A exceção fica registrada no Log de Auditoria com o seu nome e a justificativa.</div>`, rotulo: 'Autorizar exceção' });
+          if (!just) return false;
+          const em = new Date().toISOString(), por = new Map(exc.map(i => [i.d.id, i]));
+          await Viagens.gravar(v, { txt: `Exceção de política autorizada no Acerto (${exc.length} despesa(s)): ${just.slice(0, 120)}` }, { despesas: (v.despesas || []).map(d => por.has(d.id) ? { ...d, excecaoPolitica13: { valor: por.get(d.id).aprovado, por: Auth.id, porNome: Auth.nome, em, justificativa: just, violacoes: por.get(d.id).crit.flags.filter(f => f.pol13).map(f => f.msg) } } : d) });
+          await Audit.registrar({ modulo: 'viagens', acao: 'excecao_politica', entidade: Viagens.COL, entidadeId: id, rotulo: `Exceção de política no Acerto · ${C.codigoViagem(v)}`, detalhe: `${exc.length} despesa(s) · ${just}`, mudancas: exc.map(i => ({ campo: `${i.d.categoria} ${Fmt.brl(i.d.valor)}`, de: Fmt.brl(0), para: Fmt.brl(i.aprovado) })) });
+        }
+      }
+    } catch (e) { falha(e); throw e; }
+    return salvarAnalise0.call(this, id, valores);
+  };
+
+  /* ---------- 6) telas: Parâmetros de viagem, ficha do RH, nova solicitação e prestação ---------- */
+  const parametros0 = Viagens.parametros;
+  Viagens.parametros = function () {
+    const r = parametros0.apply(this, arguments);
+    try { const m = [...$$('#modais > .overlay')].at(-1)?.querySelector('.modal'); if (m && /Parâmetros de viagem/.test(m.getAttribute('aria-label') || '')) T.anexarAParametros(m); } catch (e) { falha(e); }
+    return r;
+  };
+  const abrirForm0 = Pessoal.abrirForm;
+  Pessoal.abrirForm = function (id) {
+    const r = abrirForm0.apply(this, arguments);
+    try {
+      const m = [...$$('#modais > .overlay')].at(-1)?.querySelector('.modal'), g = m?.querySelector('[name="gestorId"]'); if (!m || !g || m.querySelector('[data-pol13-rh]')) return r;
+      const f = id ? Repo.get('funcionarios', id) : {}, pai = g.closest('.field') || g.parentElement;
+      pai.insertAdjacentHTML('afterend', T.campoRH(f || {}, !g.disabled));
+    } catch (e) { falha(e); }
+    return r;
+  };
+  const abrir0 = Viagens.abrir;
+  Viagens.abrir = function (id) {
+    const r = abrir0.apply(this, arguments);
+    try {
+      const v = Repo.get(this.COL, id), m = v && [...$$('#modais .modal')].reverse().find(x => x.querySelector(`[data-vg-id="${id}"]`)); if (!m || m.querySelector('[data-pol1513]')) return r;
+      m.querySelector('[data-vg-id]').insertAdjacentHTML('afterend', T.badgeHtml(v));
+      const fs = m.querySelector('[data-vg-desp]');
+      if (fs) {
+        const ultimo = (...nomes) => nomes.map(n => fs.querySelector(`[name="${n}"]`)?.closest('.field')).find(Boolean);
+        if (!g12()) ultimo('dDesc')?.insertAdjacentHTML('afterend', Recibo12.camposExtras());
+        ultimo('dCnpj')?.insertAdjacentHTML('afterend', campo('Chave de acesso (NF-e/NFC-e, 44 dígitos)', 'dChave', '', { full: true, attrs: 'inputmode="numeric" maxlength="60" placeholder="Opcional: 44 dígitos da chave de acesso" autocomplete="off"' }));
+        const leg = fs.querySelector('legend'); const regras = () => { fs.querySelectorAll('[data-pol13-regras]').forEach(x => x.remove()); const par = fs.querySelector('[name="dPara"]'); leg?.insertAdjacentHTML('afterend', T.regrasHtml(par?.value || Viagens.lancaveis(v)[0])); };
+        regras(); fs.addEventListener('change', e => { if (e.target?.name === 'dPara') regras(); });
+      }
+    } catch (e) { falha(e); }
+    return r;
+  };
+  const novo0 = Viagens.novo;
+  Viagens.novo = function () {
+    const r = novo0.apply(this, arguments);
+    try {
+      const m = [...$$('#modais > .overlay')].at(-1)?.querySelector('.modal'), chips = m?.querySelector('#vgChips'); if (!chips || m.querySelector('[data-pol1513-novo]')) return r;
+      (m.querySelector('#vgDocs') || chips).insertAdjacentHTML('afterend', '<div class="row" data-pol1513-novo style="gap:6px;flex-wrap:wrap;margin:6px 0"></div>');
+      const alvo = m.querySelector('[data-pol1513-novo]'), atualizar = () => {
+        alvo.innerHTML = [...chips.querySelectorAll('button[data-rm]')].map(b => { const rr = P.deFuncionario(b.dataset.rm), cls = !rr.pol ? 'neutral' : P.restrita(rr.pol) ? 'warn' : 'ok'; return `<span class="pill ${cls}" data-pol13-pill="${esc(b.dataset.rm)}" title="${esc(P.resumo(rr.pol))}">${esc(String(Repo.get('funcionarios', b.dataset.rm)?.nome || '').split(' ')[0])} · ${esc(P.rotulo(rr))}</span>`; }).join(' ');
+      };
+      new MutationObserver(atualizar).observe(chips, { childList: true }); atualizar();
+    } catch (e) { falha(e); }
+    return r;
+  };
+})();
+/* ---- fim do hotfix v15.13 ---- */
+
+/* ---- v15.14 · PWA no celular: instalação (iPhone/Android), service worker, barra inferior, câmera nos comprovantes e aviso de instalação ----
+   Camada NOVA (nenhum bloco antigo foi editado). Tudo que muda a tela vale SÓ em celular (≤ 768px) ou no app instalado:
+   acima de 768px nada é criado no DOM (a barra, a gaveta de atalhos e o aviso só existem em celular) e o CSS desta camada fica dentro de @media (max-width:768px)
+   ou atrás de html.pwa14-sa (app instalado). Arquivos novos em public/: manifest.json, manifest-falco.json, sw.js e icons/. netlify/ não mudou. */
+const PWA14 = window.PWA14 = (() => {
+  const VERSAO = 'v15.14', MQ_CEL = '(max-width: 768px)', K_BANNER = 'esp-painel:pwa14-banner', ACCEPT = 'image/*,application/pdf';
+  /* comprovantes/cupons: Viagens (prestação, voucher, despesa) e Retaguárda (documento assinado das Faltas de Caixa e termo das Ocorrências).
+     O "Depósito de Valores" da Retaguarda é um checklist e não tem campo de anexo. */
+  const SEL_ANEXOS = '#vgArq, input[id^="vgVc_"], input[data-r12-arq], input[data-d12-arq], #ftAnexo, input[data-a="rt-ft-anexo"], input[data-a="rt-oc-anexo"]';
+  const mq = q => { try { return window.matchMedia(q).matches; } catch { return false; } };
+  const celular = () => mq(MQ_CEL);
+  const standalone = () => mq('(display-mode: standalone)') || window.navigator.standalone === true;
+  const ios = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = () => /Android/i.test(navigator.userAgent);
+  const lerK = () => { try { return localStorage.getItem(K_BANNER); } catch { try { return sessionStorage.getItem(K_BANNER); } catch { return null; } } };
+  const gravaK = v => { try { localStorage.setItem(K_BANNER, v); } catch { try { sessionStorage.setItem(K_BANNER, v); } catch { } } };
+  const E = {
+    marca: { esp: { manifest: '/manifest.json', icone: '/icons/apple-touch-icon.png', titulo: 'Esposende', nome: 'Painel Esposende' },
+             falco: { manifest: '/manifest-falco.json', icone: '/icons/falco/apple-touch-icon.png', titulo: 'Falco', nome: 'Painel Falco' } },
+    evtInstalar: null, sw: null, bannerVisto: false, timerBanner: null, aberta: false,
+  };
+
+  /* ---------------- CSS (só celular / app instalado) ---------------- */
+  const CSS = `
+/* z-index < 40 (a barra superior, que contém a gaveta do menu, é 40): com a gaveta aberta ela cobre a barra e o aviso; modais (50) cobrem tudo; aviso (37) < barra e fundo da folhinha (38) < folhinha (39): com a folhinha aberta o aviso fica por baixo do fundo escurecido */
+#bnav14,#bn14-sheet,#bn14-scrim,#pwa14-banner{display:none;}
+@media (max-width:768px){
+  :root{--bn14-h:58px;}
+  body.bn14{padding-bottom:calc(var(--bn14-h) + env(safe-area-inset-bottom,0px));}
+  body.bn14.rod-on{padding-bottom:calc(var(--rod-h) + var(--bn14-h) + env(safe-area-inset-bottom,0px));}
+  body.bn14 .rodape{bottom:calc(var(--bn14-h) + env(safe-area-inset-bottom,0px));height:var(--rod-h);padding-bottom:0;}
+  body.bn14 .toast{bottom:calc(var(--bn14-h) + 14px + env(safe-area-inset-bottom,0px));}
+  body.bn14.rod-on .toast{bottom:calc(var(--rod-h) + var(--bn14-h) + 14px + env(safe-area-inset-bottom,0px));}
+  body.bn14 .rb-prog{bottom:calc(var(--bn14-h) + 16px + env(safe-area-inset-bottom,0px));}
+  body.bn14 .aprv-dock{bottom:calc(var(--bn14-h) + 8px + env(safe-area-inset-bottom,0px));}
+  #bnav14{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:38;align-items:stretch;justify-content:space-around;
+    padding:0 0 env(safe-area-inset-bottom,0px);background:linear-gradient(180deg,var(--navy),var(--navy-deep));box-shadow:0 -1px 0 rgba(255,255,255,.12),0 -8px 22px -12px rgba(10,13,35,.55);}
+  #bnav14 button{flex:1 1 0;min-width:0;height:var(--bn14-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;color:#C9CEF0;
+    font:500 11px/1.1 var(--font-body);cursor:pointer;padding:6px 2px;position:relative;-webkit-tap-highlight-color:transparent;}
+  #bnav14 button svg{width:22px;height:22px;flex:none;opacity:.92;}
+  #bnav14 button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  #bnav14 button.on{color:#fff;font-weight:600;}
+  #bnav14 button.on::before{content:'';position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:#fff;}
+  #bnav14 button:active{background:rgba(255,255,255,.1);}
+  #bnav14 button:focus-visible{outline:2px solid #fff;outline-offset:-4px;border-radius:8px;}
+  body.nav-open #bnav14 button[data-bn14="menu"]{color:#fff;font-weight:600;}
+  body.bn14-kb #bnav14,body.modal-aberto #bnav14{display:none;}
+  :root[data-theme="diurno"] #bnav14{background:linear-gradient(180deg,#1565C0,#0A4A94);}
+  :root[data-paleta="falco_imperial"] #bnav14{background:#19283f;}
+  #bn14-scrim{display:block;position:fixed;inset:0;z-index:38;background:rgba(10,13,35,.35);}
+  #bn14-scrim[hidden],#bn14-sheet[hidden]{display:none;}
+  #bn14-sheet{display:block;position:fixed;left:10px;right:10px;z-index:39;bottom:calc(var(--bn14-h) + env(safe-area-inset-bottom,0px) + 8px);background:var(--panel);color:var(--ink);
+    border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-md);padding:8px;}
+  #bn14-sheet .bn14-tit{font:600 10.5px var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);padding:6px 10px;}
+  #bn14-sheet button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 12px;border:0;background:transparent;color:var(--ink);border-radius:10px;font:500 14.5px var(--font-body);text-align:left;cursor:pointer;}
+  #bn14-sheet button svg{width:20px;height:20px;flex:none;color:var(--accent);}
+  #bn14-sheet button.on{background:var(--accent-soft);color:var(--accent);font-weight:600;}
+  #bn14-sheet button:active{background:var(--panel-2);}
+  #pwa14-banner{display:block;position:fixed;left:10px;right:10px;z-index:37;bottom:calc(var(--bn14-h) + env(safe-area-inset-bottom,0px) + 8px);background:var(--panel);color:var(--ink);
+    border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:14px;box-shadow:var(--shadow-md);padding:10px 12px;font:400 13.5px/1.4 var(--font-body);}
+  #pwa14-banner[hidden]{display:none;}
+  #pwa14-banner .pb-cab{display:flex;align-items:center;gap:10px;}
+  #pwa14-banner .pb-cab b{flex:1;font:600 14px var(--font-display);}
+  #pwa14-banner .pb-seta{border:0;background:transparent;color:var(--ink-soft);width:36px;height:36px;border-radius:10px;font-size:18px;line-height:1;cursor:pointer;flex:none;}
+  #pwa14-banner .pb-corpo p{margin:8px 0 0;color:var(--ink-soft);}
+  #pwa14-banner .pb-corpo p b{color:var(--ink);}
+  #pwa14-banner .pb-bts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}
+  #pwa14-banner .pb-bts button{min-height:40px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:500 13px var(--font-body);cursor:pointer;}
+  #pwa14-banner .pb-bts button.pb-pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
+  #pwa14-banner .pb-bts button.pb-nunca{border-color:transparent;background:transparent;color:var(--ink-faint);text-decoration:underline;}
+  #pwa14-banner.recolhido .pb-corpo{display:none;}
+}
+@media (max-width:900px){
+  html.pwa14-sa body{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);}
+}
+@media print{#bnav14,#bn14-sheet,#bn14-scrim,#pwa14-banner{display:none !important;}}`;
+  function css() {
+    if (document.getElementById('pwa14-css')) return;
+    const s = document.createElement('style'); s.id = 'pwa14-css'; s.textContent = CSS; document.head.appendChild(s);
+  }
+
+  /* ---------------- app instalado: ocupa a tela toda (iPhone com notch) ---------------- */
+  function modoApp() {
+    if (!standalone()) return;
+    document.documentElement.classList.add('pwa14-sa');
+    const v = document.querySelector('meta[name="viewport"]');
+    if (v && !/viewport-fit/.test(v.content)) v.setAttribute('content', v.content + ', viewport-fit=cover'); // faz o env(safe-area-inset-*) valer (o topo e o rodapé do painel já o usam)
+  }
+
+  /* ---------------- marca: manifesto e ícone da Falco (neutros, sem "Esposende") ---------------- */
+  function marca() {
+    const m = (typeof Ambiente !== 'undefined' && Ambiente.rc) ? E.marca.falco : E.marca.esp;
+    const man = document.querySelector('link[rel="manifest"]'); if (man && man.getAttribute('href') !== m.manifest) man.setAttribute('href', m.manifest);
+    const ic = document.querySelector('link[rel="apple-touch-icon"]'); if (ic && ic.getAttribute('href') !== m.icone) ic.setAttribute('href', m.icone);
+    const t = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (t && t.content !== m.titulo) t.setAttribute('content', m.titulo);
+    return m;
+  }
+
+  /* ---------------- service worker (só em aparelho de toque/celular; o desktop não registra nada) ---------------- */
+  function registrarSW() {
+    try {
+      if (E.sw || !window.isSecureContext || !('serviceWorker' in navigator)) return;
+      if (!(celular() || mq('(pointer: coarse)') || standalone())) return;
+      E.sw = navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { E.sw = null; }); // Artifact/arquivo local/HTTP: não registra, sem erro na tela
+    } catch { E.sw = null; }
+  }
+
+  /* ---------------- câmera / galeria / arquivo nos comprovantes (só em celular) ---------------- */
+  function anexos() {
+    if (!celular()) return;
+    document.querySelectorAll(SEL_ANEXOS).forEach(i => { if (i.getAttribute('accept') !== ACCEPT) i.setAttribute('accept', ACCEPT); }); // sem "capture": o celular oferece Câmera, Fotos e Arquivos (PDF)
+  }
+
+  /* ---------------- barra de navegação inferior ---------------- */
+  const modulo = id => [...MODULOS, ...ADMIN].find(m => m.id === id);
+  const pode = id => { try { const m = modulo(id); return !!m && !m.emBreve && !!App.pode(m); } catch { return false; } };
+  const tituloDe = id => modulo(id)?.titulo || id;
+  /** Os 4 atalhos, conforme as permissões de quem está logado. "Início" e "Menu" sempre; Viagens e Lojas/Rotina só se a pessoa pode abrir o módulo. */
+  function itens() {
+    const l = [{ k: 'menu', rot: 'Início', icon: 'inicio', rotas: ['menu'] }];
+    if (pode('viagens')) l.push({ k: 'viagens', rot: 'Viagens', icon: 'aviao', rotas: ['viagens'] });
+    const rot = ['retaguarda', 'solicitacoes'].filter(pode);
+    if (rot.length) l.push({ k: 'rotina', rot: 'Lojas / Rotina', icon: 'loja', rotas: rot });
+    l.push({ k: 'gaveta', rot: 'Menu', icon: 'menu', rotas: [] });
+    return l;
+  }
+  const ativo = it => it.rotas.includes(App.rota);
+  const ic = n => (typeof ICON !== 'undefined' && ICON[n]) || '';
+  function htmlBarra(l) {
+    return l.map(it => `<button type="button" data-bn14="${it.k}" class="${ativo(it) ? 'on' : ''}" ${ativo(it) ? 'aria-current="page"' : ''} ${it.k === 'gaveta' ? 'aria-haspopup="true" aria-controls="mainnav"' : ''} ${it.k === 'rotina' && it.rotas.length > 1 ? 'aria-haspopup="menu"' : ''}>${ic(it.icon)}<span>${esc(it.rot)}</span></button>`).join('');
+  }
+  function fecharSheet() { const s = document.getElementById('bn14-sheet'), c = document.getElementById('bn14-scrim'); if (s) s.hidden = true; if (c) c.hidden = true; document.querySelector('#bnav14 [data-bn14="rotina"]')?.setAttribute('aria-expanded', 'false'); }
+  function abrirSheet(rotas) {
+    let s = document.getElementById('bn14-sheet'), c = document.getElementById('bn14-scrim');
+    if (!c) { c = document.createElement('div'); c.id = 'bn14-scrim'; c.hidden = true; c.addEventListener('click', fecharSheet); document.body.appendChild(c); }
+    if (!s) { s = document.createElement('div'); s.id = 'bn14-sheet'; s.setAttribute('role', 'menu'); s.hidden = true; s.addEventListener('click', ev => { if (ev.target.closest('button')) fecharSheet(); }); document.body.appendChild(s); }
+    s.innerHTML = `<div class="bn14-tit">Lojas / Rotina</div>` + rotas.map(id => `<button type="button" role="menuitem" data-a="nav" data-r="${id}" class="${App.rota === id ? 'on' : ''}">${ic(modulo(id).icon)}<span>${esc(tituloDe(id))}</span></button>`).join('');
+    s.hidden = false; c.hidden = false; document.querySelector('#bnav14 [data-bn14="rotina"]')?.setAttribute('aria-expanded', 'true');
+    s.querySelector('button')?.focus?.({ preventScroll: true });
+  }
+  function aoClicarBarra(ev) {
+    const b = ev.target.closest('[data-bn14]'); if (!b) return;
+    const k = b.dataset.bn14;
+    fecharSheet();
+    if (k === 'gaveta') { App.navAberto = !App.navAberto; document.body.classList.toggle('nav-open', App.navAberto); App._tb = App.topbar(); const t = document.querySelector('#topbar'); if (t) t.innerHTML = App._tb; return; } // a mesma gaveta do botão ☰
+    const it = itens().find(x => x.k === k); if (!it) return;
+    if (it.k === 'rotina' && it.rotas.length > 1) { abrirSheet(it.rotas); return; }
+    if (App.navAberto) { App.navAberto = false; document.body.classList.remove('nav-open'); }
+    App.ir(it.rotas[0]);
+  }
+  function barra() {
+    const ativa = celular() && !!Sessao.ativa;
+    let nav = document.getElementById('bnav14');
+    if (!ativa) { if (nav) nav.remove(); fecharSheet(); document.body.classList.remove('bn14'); E.sig = ''; return; }
+    const l = itens(), sig = l.map(i => i.k + (ativo(i) ? '*' : '')).join('|') + '|' + (Ambiente.rc ? 'f' : 'e');
+    if (!nav) { nav = document.createElement('nav'); nav.id = 'bnav14'; nav.setAttribute('aria-label', 'Atalhos rápidos'); nav.addEventListener('click', aoClicarBarra); document.body.appendChild(nav); E.sig = ''; }
+    if (sig !== E.sig) { E.sig = sig; nav.innerHTML = htmlBarra(l); fecharSheet(); }
+    document.body.classList.add('bn14');
+  }
+
+  /* ---------------- aviso de instalação (uma vez por sessão do navegador; dispensável e com "Não mostrar novamente") ---------------- */
+  function textoInstalar() {
+    const nome = (typeof Ambiente !== 'undefined' && Ambiente.rc) ? E.marca.falco.nome : E.marca.esp.nome;
+    const a = `<p><b>Android (Chrome):</b> toque em <b>⋮</b> e escolha <b>“Instalar aplicativo”</b>.</p>`;
+    const i = `<p><b>iPhone (Safari):</b> toque em <b>Compartilhar</b> e depois em <b>“Adicionar à Tela de Início”</b>.</p>`;
+    return { nome, corpo: ios() ? i : android() ? a : a + i };
+  }
+  function fecharBanner(motivo) {
+    const b = document.getElementById('pwa14-banner'); if (b) b.remove();
+    if (motivo === 'nunca') gravaK('nunca');
+  }
+  function mostrarBanner() {
+    if (document.getElementById('pwa14-banner')) return;
+    const t = textoInstalar(), pode = !!E.evtInstalar;
+    const b = document.createElement('aside'); b.id = 'pwa14-banner'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Instalar o aplicativo');
+    b.innerHTML = `<div class="pb-cab"><b>Instale o ${esc(t.nome)} no celular</b><button type="button" class="pb-seta" data-pb="recolher" aria-expanded="true" aria-label="Recolher o aviso">⌄</button></div>
+      <div class="pb-corpo"><p>Abre em tela cheia, direto da tela inicial.</p>${t.corpo}
+        <div class="pb-bts">${pode ? '<button type="button" class="pb-pri" data-pb="instalar">Instalar</button>' : ''}<button type="button" data-pb="depois">Agora não</button><button type="button" class="pb-nunca" data-pb="nunca">Não mostrar novamente</button></div></div>`;
+    b.addEventListener('click', async ev => {
+      const x = ev.target.closest('[data-pb]'); if (!x) return;
+      const a = x.dataset.pb;
+      if (a === 'recolher') { const r = b.classList.toggle('recolhido'); x.setAttribute('aria-expanded', String(!r)); x.setAttribute('aria-label', r ? 'Expandir o aviso' : 'Recolher o aviso'); x.textContent = r ? '⌃' : '⌄'; return; }
+      if (a === 'instalar' && E.evtInstalar) { const e = E.evtInstalar; E.evtInstalar = null; try { e.prompt(); await e.userChoice; } catch { } return fecharBanner('depois'); }
+      fecharBanner(a === 'nunca' ? 'nunca' : 'depois');
+    });
+    document.body.appendChild(b);
+  }
+  function talvezBanner() {
+    if (E.timerBanner || !celular() || standalone() || !Sessao.ativa) return;
+    let jaMostrado = false; try { jaMostrado = sessionStorage.getItem(K_BANNER + ':sessao') === '1'; } catch { jaMostrado = E.bannerVisto; }
+    if (lerK() === 'nunca' || lerK() === 'instalado' || jaMostrado || E.bannerVisto) return;
+    E.timerBanner = setTimeout(() => {
+      E.timerBanner = null;
+      if (!celular() || standalone() || !Sessao.ativa || lerK() === 'nunca' || lerK() === 'instalado') return;
+      if (document.body.classList.contains('modal-aberto') || document.body.classList.contains('nav-open')) { E.bannerVisto = false; return talvezBanner(); }
+      E.bannerVisto = true; try { sessionStorage.setItem(K_BANNER + ':sessao', '1'); } catch { }
+      mostrarBanner();
+    }, 2500);
+  }
+
+  /* ---------------- ligação com o painel ---------------- */
+  function depois() { try { barra(); anexos(); talvezBanner(); } catch (e) { console.warn('pwa14', e); } }
+  let _raf = 0;
+  function agendar() { if (_raf) return; _raf = requestAnimationFrame(() => { _raf = 0; depois(); }); }
+  function teclado(ev) {
+    const t = ev.target; if (!t || !t.matches) return;
+    if (t.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=range]),textarea,select')) document.body.classList.add('bn14-kb');
+  }
+  function sairTeclado() { setTimeout(() => { const a = document.activeElement; if (!a || !a.matches || !a.matches('input,textarea,select')) document.body.classList.remove('bn14-kb'); }, 80); }
+
+  function iniciar() {
+    if (E.iniciado) return; E.iniciado = true;
+    css(); modoApp(); marca(); registrarSW();
+    const ren = App.render; App.render = function () { const r = ren.apply(this, arguments); agendar(); return r; };   // depois de cada tela montada: atualiza a barra e os anexos
+    const sr = Sessao.render; Sessao.render = function () { const r = sr.apply(this, arguments); agendar(); return r; }; // entrada/saída: a barra some na tela de login
+    const ma = Marca.aplicar; Marca.aplicar = function () { const r = ma.apply(this, arguments); try { marca(); E.sig = ''; agendar(); } catch { } return r; };
+    document.addEventListener('focusin', teclado); document.addEventListener('focusout', sairTeclado);
+    new MutationObserver(() => { if (celular()) agendar(); }).observe(document.body, { childList: true, subtree: true });   // modais e formulários novos: anexos com câmera
+    try { window.matchMedia(MQ_CEL).addEventListener('change', () => { registrarSW(); agendar(); }); } catch { }
+    if (celular() || mq('(pointer: coarse)')) {
+      window.addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); E.evtInstalar = ev; });   // Android: o botão "Instalar" do aviso usa o pedido do próprio Chrome
+      window.addEventListener('appinstalled', () => { gravaK('instalado'); fecharBanner('depois'); });
+    }
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape') fecharSheet(); });
+    agendar();
+  }
+  return { VERSAO, ACCEPT, SEL_ANEXOS, iniciar, barra, itens, marca, anexos, registrarSW, celular, standalone, fecharSheet, abrirSheet, mostrarBanner, fecharBanner, textoInstalar, _E: E, depois };
+})();
+PWA14.iniciar();
+/* ---- fim do hotfix v15.14 ---- */
+
+/* ---- v15.15 · Identidade Visual Esposende, Expiração de Senha, HEIC/WebP, carga estável e pente-fino ---- */
+/* ---- v15.15 · PainelCargaModal: o aviso (toast) da rotina NÃO atropela mais o desfecho real da importação ----
+   Causa raiz do intermitente do e2e-carga-modal-157: o toast "Histórico de vendas atualizado" (disparado pelo FCX) agenda o _assentar() da janela automática, que concluía a janela com o
+   resumo GENÉRICO se, naquele instante, não houvesse gravação em curso. Só que a importação grava em SEQUÊNCIA (histórico → metas → pesos → projeção 2027): entre uma gravação e outra o contador
+   fica em zero por um instante, o _assentar() "via" ocioso, concluía com o resumo genérico e o desfecho() objetivo, que chega depois, fechava essa janela e abria OUTRA (cronômetro 00:00s).
+   Agora: (1) a janela automática só se assenta depois de ficar OCIOSA por QUIETO_MS seguidos (amostras a cada AMOSTRA_MS: um vão entre duas gravações não conta);
+          (2) se mesmo assim o resumo genérico saiu, o desfecho() que chega depois REABRE a mesma janela (mesmo cronômetro) em vez de fechar e abrir outra;
+          (3) quem fecha a janela é sempre a pessoa (OK).
+   O FCX (fcx.html, que não pode mudar) carrega uma CÓPIA do componente dentro do iframe: a mesma correção é aplicada nela quando o iframe termina de carregar. */
+(function carga1515() {
+  const JANELA_MS = 60000; /* até 1 min depois do resumo genérico o desfecho objetivo ainda reaproveita a janela */
+  function aplicar(M) {
+    if (!M || M._v1515 || typeof M.desfecho !== 'function' || typeof M._assentar !== 'function') return false; M._v1515 = true;
+    M.QUIETO_MS = 1000; M.AMOSTRA_MS = 100;
+    const assentar0 = M._assentar, avisou0 = M.avisou, desfecho0 = M.desfecho;
+    const marcar = (h, antes) => { try { if (h && !antes && h.final && !h.fechado) h._porToast = M.agora(); } catch { /* ignorar */ } };
+    M._assentar = function (h) {
+      if (!h || h.final || h.fechado) return;
+      try { this._clearTimeout(h._amostra15); } catch { /* ignorar */ } h._amostra15 = null;
+      let oc = false; try { oc = this.ocupado(); } catch { oc = false; }
+      if (h._refs > 0 || h.oculto || oc) { h._quieto15 = null; return assentar0.call(this, h); } /* gravando / conferência aberta: o original espera e tenta de novo */
+      const t = this.agora(); if (h._quieto15 == null) h._quieto15 = t;
+      if (t - h._quieto15 >= this.QUIETO_MS) { h._quieto15 = null; const antes = !!h.final, r = assentar0.call(this, h); marcar(h, antes); return r; }
+      h._amostra15 = this._setTimeout(() => this._assentar(h), this.AMOSTRA_MS);
+    };
+    M.avisou = function (msg) {
+      try { const h = this.ativo(); if (h) { this._clearTimeout(h._amostra15); h._amostra15 = null; h._quieto15 = null; } } catch { /* ignorar */ }
+      return avisou0.apply(this, arguments);
+    };
+    /** volta a janela concluída só por aviso ao estado "em andamento" (mesmo relógio), para o desfecho objetivo concluí-la */
+    M._reabrir1515 = function (h) {
+      if (!h || h.fechado || !h.final || !h._porToast || h.e.fase === 'cancelado') return false;
+      if (this.agora() - h._porToast > JANELA_MS) return false;
+      h.final = false; h.e.fase = 'rodando'; h.e.fim = null; h.e.resumo = null; h.e.tom = null; h.e.detalhes = null; h._porToast = null; h._assin = null;
+      if (h._auto != null) { try { this._clearTimeout(h._auto); } catch { /* ignorar */ } h._auto = null; }
+      if (h._tick == null) { try { h._tick = this._setInterval(() => this._tempo(h), this.TICK_MS); } catch { /* ignorar */ } }
+      this._atividade(h); this._pintar(h); return true;
+    };
+    M.desfecho = function (n, o, _jaEsperou) {
+      try { const h = this.ativo(); if (h && h.final && h._porToast) this._reabrir1515(h); } catch { /* ignorar */ }
+      return desfecho0.apply(this, arguments);
+    };
+    return true;
+  }
+  aplicar(PainelCargaModal);
+  /* a cópia do componente dentro do iframe do FCX (e de qualquer outra tela embutida que a tenha) */
+  const doFrame = f => { try { const w = f && f.contentWindow; if (w && w.PainelCargaModal) aplicar(w.PainelCargaModal); } catch { /* outro domínio ou ainda sem janela */ } };
+  document.addEventListener('load', ev => { const t = ev.target; if (t && t.tagName === 'IFRAME') doFrame(t); }, true);
+  try { document.querySelectorAll('iframe').forEach(doFrame); } catch { /* ignorar */ }
+  window.__carga1515 = aplicar;
+})();
+/* ---- fim · carga v15.15 ---- */
+/* ---- v15.15 · estilos (identidade visual Esposende, seletor de temas, ajustes de layout) ---- */
+(function estilo1515() { if (document.getElementById("v1515-css")) return; const st = document.createElement("style"); st.id = "v1515-css"; st.textContent = "/* ===== v15.15 · Identidade visual Esposende (paleta oficial) ===== */\n:root{--brand-deep:#0F1338;--brand:#1B2362;--brand-2:#283380;--brand-light:#3D48A6;}\n/* 1 · Esposende Oficial (Azul Marinho #1B2362) — padrão. Topo, menu lateral, rodapé, botões primários e abas usam as variáveis --navy*; links e foco usam --accent (AA/AAA: branco sobre #1B2362 = 14,3:1; #3D48A6 sobre branco = 7,8:1) */\n:root[data-cor=\"esposende\"]{\n  --navy-deep:var(--brand-deep);--navy:var(--brand);--navy-2:var(--brand-2);--navy-soft:#E8EAF6;\n  --accent:var(--brand-light);--accent-soft:#E8EAF6;\n  --heat-0:#EEF0F8;--heat-1:#D6DAF0;--heat-2:#AEB5E0;--heat-3:#5460B8;--heat-4:#3D48A6;--heat-5:#1B2362;\n  --shadow-sm:0 1px 2px rgba(15,19,56,.06),0 2px 8px -3px rgba(15,19,56,.10);\n  --shadow-md:0 14px 30px -14px rgba(15,19,56,.30),0 2px 6px rgba(15,19,56,.06);\n}\n/* 3 · Grafite Executivo — cromo grafite neutro com acento azul-aço (branco sobre #2B3038 = 13,3:1; #2D5B8A sobre branco = 7,1:1) */\n:root[data-cor=\"grafite\"]{\n  --navy-deep:#16191F;--navy:#2B3038;--navy-2:#3B424D;--navy-soft:#ECEEF1;\n  --accent:#2D5B8A;--accent-soft:#E7EEF5;\n  --bg:#F3F4F6;--panel:#FFFFFF;--panel-2:#F8F9FA;--line:#DFE2E6;--line-soft:#EAECEF;\n  --ink:#16191F;--ink-soft:#4C535E;--ink-faint:#5A616C;\n  --heat-0:#EEF0F3;--heat-1:#D9DEE5;--heat-2:#B4BEC9;--heat-3:#58708C;--heat-4:#3F5670;--heat-5:#2B3038;\n  --shadow-sm:0 1px 2px rgba(22,25,31,.07),0 2px 8px -3px rgba(22,25,31,.12);\n  --shadow-md:0 14px 30px -14px rgba(22,25,31,.32),0 2px 6px rgba(22,25,31,.07);\n}\n:root[data-cor=\"grafite\"] .topbar{background:linear-gradient(120deg,#16191F,#2B3038 60%,#3B424D);}\n:root[data-cor] .btn:not(.sec):not(.ghost):not(.danger):focus-visible,:root[data-cor] .tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}\n/* seletor + botão \"Temas e Cores\" */\n.tema-grp{display:inline-flex;align-items:center;gap:5px;}\n.nav-user .tema-grp{margin-left:auto;}\n.tema-btn{display:inline-grid;place-items:center;width:26px;height:24px;padding:0;border-radius:20px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.22);cursor:pointer;}\n.tema-btn:hover,.tema-btn:focus-visible{background:rgba(255,255,255,.2);}\n.tema-btn svg{width:14px;height:14px;}\n/* janela \"Temas e Cores do Painel\" */\n.tm15-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:0 0 10px;}\n.tm15-card{position:relative;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--panel);cursor:pointer;}\n.tm15-card:hover{border-color:var(--accent);}\n.tm15-card input{position:absolute;opacity:0;pointer-events:none;}\n.tm15-card:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}\n.tm15-card:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}\n.tm15-card.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}\n.tm15-amostra{display:flex;height:34px;border-radius:8px;overflow:hidden;border:1px solid rgba(0,0,0,.12);}\n.tm15-amostra i{flex:1;display:block;}\n.tm15-card b{font-size:13.5px;color:var(--ink);} .tm15-card small{font-size:12px;color:var(--ink-soft);line-height:1.3;}\n.tm15-sub{margin:12px 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);}\n.tm15-emp{margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--panel-2);font-size:13px;}\n\n/* ======== v15.15 · pente-fino de layout (camada; nenhuma regra antiga foi editada) ======== */\n/* 1) Modais: a janela nunca passa da altura da tela; só o MIOLO rola e o cabeçalho + o rodapé de botões ficam sempre à vista\n      (≥ 721 px; abaixo disso as regras de celular da v14.x já fazem isso) */\n@media (min-width:721px){\n  .overlay{align-items:flex-start;}\n  #modais .modal,.overlay > .modal{display:flex;flex-direction:column;max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px);}\n  .overlay > .modal > header,.overlay > .modal > footer{flex:0 0 auto;}\n  .overlay > .modal > .body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}\n}\n@media (min-width:721px) and (max-height:620px){\n  .overlay{padding-top:16px;padding-bottom:16px;}\n  #modais .modal,.overlay > .modal{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);}\n}\n/* 2) Filtros, grupos de botões e ações que vazavam da tela em 390 e 768 px */\n.seg{max-width:100%;flex-wrap:wrap;}\n.toolbar .field:has(> .seg){flex:0 0 auto;max-width:100%;}\n.amb-acoes{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));}\n.amb-acao{min-width:0;}\n.amb-acao .btn{white-space:normal;max-width:100%;height:auto;text-align:center;line-height:1.25;}\n@media (max-width:560px){\n  .pe-filtros .field #peLoja{min-width:0;width:100%;max-width:100%;}\n  .pe-filtros .field{flex:1 1 100%;}\n}\n#main .field select,#main .field input:not([type=\"checkbox\"]):not([type=\"radio\"]){max-width:100%;}\n\n/* 3) Impressão das telas do painel (A4): sem menus/faixas fixas, tabelas ajustadas à largura da página, tema claro, cabeçalho de tabela repetido */\n@page{size:A4;margin:12mm;}\n@media print{\n  html:root:root:root{color-scheme:light;\n    --bg:#FFFFFF;--panel:#FFFFFF;--panel-2:#F6F7FB;--line:#CBD0E0;--line-soft:#E3E6F0;\n    --ink:#10142E;--ink-soft:#3A405C;--ink-faint:#4F5572;--navy-soft:#E8EAF6;--accent-soft:#E6EBFD;\n    --ok:#1D7A4E;--ok-soft:#E1F3E9;--warn:#7A4E00;--warn-soft:#FCF0D6;--bad:#B63A2F;--bad-soft:#FBE7E4;\n    --heat-0:#EEF0F8;--heat-1:#D9DEF5;--heat-2:#B3BDEB;--heat-3:#7F8FDB;--heat-4:#4A5CC4;--heat-5:#1B2362;\n    --heat-ink-dark:#10142E;--heat-ink-light:#FFFFFF;--shadow-sm:none;--shadow-md:none;}\n  html,body{background:#fff !important;color:var(--ink) !important;height:auto !important;overflow:visible !important;\n    -webkit-print-color-adjust:exact;print-color-adjust:exact;}\n  body,body.sb-on,body.rod-on,body.bn14,body.modal-aberto{padding:0 !important;margin:0 !important;}\n  body.sb-on .topbar{margin-left:0 !important;}\n  .topbar,.mainnav,.rodape,#toast,.toast,#bnav14,#bn14-sheet,#bn14-scrim,#pwa14-banner,.nav-scrim,.tema-grp,.skip-link,\n  #main .btn,#main .iconbtn,#main .noprint{display:none !important;}\n  .wrap,#main{max-width:none !important;width:auto !important;margin:0 !important;padding:0 !important;}\n  .panel,.card,.kpi,.tile,.alerta-critico{box-shadow:none !important;break-inside:avoid;}\n  #main table{width:100% !important;max-width:100% !important;table-layout:auto;font-size:9.5px;line-height:1.3;}\n  #main th,#main td{white-space:normal !important;overflow-wrap:anywhere;word-break:normal;padding:3px 5px !important;min-width:0 !important;}\n  #main thead{display:table-header-group;}\n  #main tr,#main li{break-inside:avoid;}\n  .tbl-wrap,.table-wrap,.scroll-x,[class*=\"scroll\"]{overflow:visible !important;max-width:none !important;border-color:var(--line) !important;}\n  h1,h2,h3{break-after:avoid;}\n  /* janela aberta na hora de imprimir: sai no fluxo da página, sem fundo escuro nem rolagem interna */\n  .overlay{position:static !important;background:none !important;padding:0 !important;display:block !important;overflow:visible !important;}\n  .overlay > .modal{max-height:none !important;box-shadow:none !important;border:1px solid var(--line) !important;max-width:none !important;}\n  .overlay > .modal > .body{overflow:visible !important;}\n  .overlay > .modal > footer,.overlay > .modal > header .iconbtn{display:none !important;}\n}\n"; document.head.appendChild(st); })();
+/* ---- v15.15 · Identidade visual Esposende: paleta oficial + seletor "Temas e Cores" (por usuário, com padrão da empresa) ----
+   • 4 temas oficiais: Esposende Oficial (padrão) · Azul Royal Clássico (o visual até a v15.14) · Grafite Executivo · Modo Escuro (Dark / AMOLED); os temas antigos (Diurno, Rosa, Preto) continuam em "Outros temas";
+   • a escolha é gravada no cadastro do próprio usuário (usuarios/<id>.tema) e vale em qualquer aparelho; o navegador guarda uma cópia para a tela de login;
+   • o Master pode definir o padrão da empresa (config/aparencia.temaPadrao) para quem ainda não escolheu;
+   • Falco (RC Consultoria): nada muda — mantém os temas neutros/AMOLED dela. */
+(function tema1515() {
+  const T = Tema; if (!T || T._v1515) return; T._v1515 = true;
+  const OFICIAIS = [['esposende', 'Esposende Oficial (Azul Marinho #1B2362)'], ['padrao', 'Azul Royal Clássico'], ['grafite', 'Grafite Executivo'], ['noturno', 'Modo Escuro (Dark / AMOLED)']];
+  const OUTROS = [['diurno', 'Modo Diurno'], ['rosa', 'Tons de Rosa'], ['preto', 'Tons de Preto (AMOLED)']];
+  const AMOSTRAS = { esposende: ['#0F1338', '#1B2362', '#283380', '#3D48A6'], padrao: ['#11163F', '#1B2362', '#27307A', '#3F5BD8'], grafite: ['#16191F', '#2B3038', '#3B424D', '#2D5B8A'], noturno: ['#0C0F24', '#151936', '#232A5E', '#7E93F5'], diurno: ['#083B78', '#0B4F9C', '#1A6FD0', '#1667D0'], rosa: ['#24101B', '#5A1236', '#8E1650', '#F48FB1'], preto: ['#000000', '#1E1E24', '#2C2C34', '#5ED3E0'] };
+  const DESCR = { esposende: 'Identidade oficial da Esposende · azul marinho #1B2362', padrao: 'O visual anterior (azul royal)', grafite: 'Cinza grafite neutro, sóbrio', noturno: 'Fundo escuro / preto profundo, poupa a vista', diurno: 'Azul claro e arejado', rosa: 'Tons de rosa', preto: 'Preto profundo (telas AMOLED)' };
+  const COR_META = { esposende: '#1B2362', padrao: '#11163F', grafite: '#16191F', diurno: '#0A4A94' };
+  const KU = 'esp-painel:tema-uid', KE = 'esp-painel:tema-empresa', TODOS = OFICIAIS.concat(OUTROS);
+  const valido = v => TODOS.some(o => o[0] === v);
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignorar */ } }, del: k => { try { localStorage.removeItem(k); } catch { /* ignorar */ } } };
+  const eu = () => { try { return (Auth && (Auth.id || Auth.usuario?.id)) || null; } catch { return null; } };
+  const rc = () => { try { return !!Ambiente.rc; } catch { return false; } };
+
+  T.OPC15 = TODOS; T.OPC = TODOS.slice(); T._emp = null;
+  const opcoes0 = T.opcoes, padrao0 = T.padrao, atual0 = T.atual, aplicar0 = T.aplicar, seletor0 = T.seletor;
+  T.opcoes = function () { return rc() ? opcoes0.call(this) : this.OPC; };
+  T.empresa = function () { const v = this._emp || ls.get(KE); return valido(v) ? v : null; };
+  T.padrao = function () { return rc() ? padrao0.call(this) : (this.empresa() || 'esposende'); };
+  /** o tema do momento: cadastro do usuário › escolha local do próprio usuário › padrão da empresa › Esposende Oficial */
+  T.atual = function () {
+    if (rc()) return atual0.call(this);
+    const doUsuario = (() => { try { return Auth.usuario?.tema; } catch { return null; } })();
+    if (valido(doUsuario)) return doUsuario;
+    const loc = ls.get(this.K), dono = ls.get(KU), id = eu();
+    if (valido(loc) && (!dono || !id || dono === id)) return loc;
+    return this.padrao();
+  };
+  T.aplicar = function (v, salvar = false) {
+    const r = document.documentElement;
+    if (rc()) { r.removeAttribute('data-cor'); return aplicar0.call(this, v, salvar); }
+    if (!valido(v)) v = this.padrao();
+    const ant = [r.getAttribute('data-theme'), r.getAttribute('data-paleta'), r.getAttribute('data-cor')].join('|');
+    const base = (v === 'esposende' || v === 'grafite') ? 'padrao' : v, redes = this.redesenharGraficos;
+    this.redesenharGraficos = () => { };           // o redesenho acontece uma única vez, no fim
+    try { aplicar0.call(this, base, false); } finally { this.redesenharGraficos = redes; }
+    if (v === 'esposende' || v === 'grafite') r.setAttribute('data-cor', v); else r.removeAttribute('data-cor');
+    try { const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = (this.PALETAS[v] && this.PALETAS[v].cor) || COR_META[v] || '#11163F'; } catch { /* ignorar */ }
+    document.querySelectorAll('.tema-sel').forEach(s => { s.value = v; });
+    if (salvar) this.persistir(v);
+    if (ant !== [r.getAttribute('data-theme'), r.getAttribute('data-paleta'), r.getAttribute('data-cor')].join('|')) this.redesenharGraficos();
+  };
+  /** guarda a escolha: cópia local (tela de login) + cadastro do usuário (vale em qualquer aparelho) */
+  T.persistir = function (v) {
+    ls.set(this.K, v); const id = eu(); if (id) ls.set(KU, id);
+    try { if (Auth.usuario && id) Auth.usuario.tema = v; } catch { /* ignorar */ }
+    return this.gravarUsuario(v);
+  };
+  T._fila = Promise.resolve();
+  T.gravarUsuario = function (v) {
+    const id = eu(); if (!id || rc()) return Promise.resolve(false);
+    this._fila = this._fila.then(async () => {
+      try {
+        const atual = await Cloud.adapter.get('usuarios/' + id); if (!atual) return false;
+        const { id: _i, ...d } = atual; if (d.tema === v) return true;
+        await Cloud.adapter.set('usuarios/' + id, { ...d, tema: v }); return true;
+      } catch (e) { console.warn('tema: não gravou no cadastro do usuário', e && e.message); return false; }
+    });
+    return this._fila;
+  };
+  /** padrão da empresa (config/aparencia) — lido depois do login; fica em cache para a tela de login */
+  T.carregarEmpresa = async function () {
+    try {
+      const d = await Cloud.adapter.get('config/aparencia'), v = d && d.temaPadrao;
+      if (valido(v)) { this._emp = v; ls.set(KE, v); } else { this._emp = null; ls.del(KE); }
+    } catch { /* sem rede: segue com a cópia local */ }
+    return this.empresa();
+  };
+  T.definirEmpresa = async function (v) {
+    if (!valido(v)) throw new Error('Tema inválido.');
+    const ant = this.empresa();
+    await Cloud.adapter.set('config/aparencia', { temaPadrao: v, definidoPor: Auth.nome || Auth.id || '', definidoEm: new Date().toISOString() });
+    this._emp = v; ls.set(KE, v);
+    try { await Audit.registrar({ modulo: 'sistema', acao: 'alterou', entidade: 'config', entidadeId: 'aparencia', rotulo: 'Tema padrão da empresa', mudancas: [{ campo: 'Tema padrão da empresa', de: ant || '(Esposende Oficial)', para: v }], detalhe: 'Tema padrão da empresa: ' + (TODOS.find(o => o[0] === v) || [v, v])[1] }); } catch { /* ignorar */ }
+  };
+  /** depois do login (e quando o cadastro muda): aplica o tema do usuário; migra a escolha antiga do navegador para o cadastro */
+  T.sincronizar = async function () {
+    if (rc()) return;
+    try {
+      let u = null; try { u = Auth.usuario; } catch { /* ignorar */ } if (!u) return;
+      await this.carregarEmpresa();
+      if (!valido(u.tema)) {
+        const loc = ls.get(this.K), dono = ls.get(KU);
+        if (valido(loc) && (!dono || dono === eu())) { u.tema = loc; ls.set(KU, eu()); this.gravarUsuario(loc); }
+      }
+      this.aplicar(this.atual(), false);
+    } catch (e) { console.warn('tema', e && e.message); }
+  };
+  T.seletor = function (suf = '') {
+    if (rc()) return seletor0.call(this, suf);
+    const v = this.atual(), opt = ([k, r]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${r}</option>`;
+    return `<span class="tema-grp"><select class="tema-sel" data-a="tema" id="temaSel${suf}" aria-label="Tema da interface" title="Tema da interface"><optgroup label="Temas oficiais">${OFICIAIS.map(opt).join('')}</optgroup><optgroup label="Outros temas">${OUTROS.map(opt).join('')}</optgroup></select>`
+      + `<button type="button" class="tema-btn" data-a="tema-modal" title="Temas e Cores do Painel" aria-label="Abrir Temas e Cores do Painel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg></button></span>`;
+  };
+  /** janela "Temas e Cores do Painel" */
+  T.abrirModal = function () {
+    if (rc()) return null;
+    const E = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const inicial = this.atual(), master = (() => { try { return Auth.perfilReal === 'GESTOR'; } catch { return false; } })(), emp = this.empresa();
+    const card = ([k, r]) => `<label class="tm15-card${k === inicial ? ' on' : ''}" data-tema="${k}"><input type="radio" name="tm15" value="${k}" ${k === inicial ? 'checked' : ''}><span class="tm15-amostra" aria-hidden="true">${AMOSTRAS[k].map(c => `<i style="background:${c}"></i>`).join('')}</span><b>${E(r)}</b><small>${E(DESCR[k])}</small></label>`;
+    const corpo = `<p class="hint" style="margin:0 0 10px">Escolha o visual do painel. A escolha fica no seu usuário e vale em qualquer computador ou celular.</p>
+      <div class="tm15-grade" role="radiogroup" aria-label="Temas oficiais">${OFICIAIS.map(card).join('')}</div>
+      <div class="tm15-sub">Outros temas</div><div class="tm15-grade" role="radiogroup" aria-label="Outros temas">${OUTROS.map(card).join('')}</div>
+      ${master ? `<div class="tm15-emp"><label class="check"><input type="checkbox" id="tm15-emp"> Definir este tema como <b>padrão da empresa</b> (vale para quem ainda não escolheu um)</label><div class="hint" style="margin-top:4px">Padrão atual da empresa: <b>${E((TODOS.find(o => o[0] === (emp || 'esposende')) || ['', 'Esposende Oficial'])[1])}</b></div></div>` : ''}`;
+    let salvou = false;
+    const m = UI.modal({
+      titulo: 'Temas e Cores do Painel', corpo,
+      acoes: [{ rotulo: 'Cancelar', classe: 'sec' }, { rotulo: 'Salvar tema', acao: async el => {
+        const v = (el.querySelector('input[name="tm15"]:checked') || {}).value || inicial; salvou = true;
+        T.aplicar(v, true);
+        if (master && el.querySelector('#tm15-emp')?.checked) { try { await T.definirEmpresa(v); UI.toast('Tema salvo e definido como padrão da empresa.'); } catch (e) { UI.toast('Tema salvo, mas o padrão da empresa não foi gravado: ' + (e.message || e)); } }
+        else UI.toast('Tema salvo para o seu usuário.');
+      } }],
+      aoAbrir: el => { el.addEventListener('change', ev => { const i = ev.target; if (i && i.name === 'tm15') { el.querySelectorAll('.tm15-card').forEach(c => c.classList.toggle('on', c.dataset.tema === i.value)); T.aplicar(i.value, false); } }); },
+      aoFechar: () => { if (!salvou) T.aplicar(inicial, false); },
+    });
+    return m;
+  };
+  document.addEventListener('click', ev => { const b = ev.target && ev.target.closest && ev.target.closest('[data-a="tema-modal"]'); if (b) { ev.preventDefault(); ev.stopPropagation(); T.abrirModal(); } }, true);
+  /* o cadastro do usuário entrou (login) ou mudou: aplica o tema dele */
+  const aplicarUsuario0 = Auth.aplicarUsuario;
+  Auth.aplicarUsuario = function (u, f) { const r = aplicarUsuario0.apply(this, arguments); try { T.sincronizar(); } catch { /* ignorar */ } return r; };
+  if (!T.PALETAS) T.PALETAS = {};
+})();
+/* ---- fim · tema v15.15 ---- */
+/* ---- v15.15 · Segurança: troca obrigatória de senha a cada X dias (config/seguranca) ----
+   • Master: "Exigir troca de senha a cada (dias)" na Gestão de Acessos (0 = desligado · atalhos 30/45/60/90 · padrão 90); gravado em config/seguranca (PostgreSQL);
+   • servidor: carimba senha_alterada_em quando o hash da senha muda (criação, troca, reset pelo Master) e, com a senha vencida, só aceita a troca por PUT /api/sessao (senha atual + nova forte);
+   • login: senha vencida → tela "Sua senha expirou (política de segurança de X dias)": senha atual + nova senha forte (≥ 8, maiúscula, minúscula, número, ≠ CPF, ≠ atual); o painel não abre antes;
+   • Gestão de Acessos: coluna "Senha" (há N dias · Expirada · Vence em N dias); a troca vai para a Auditoria. */
+(function seg1515() {
+  if (typeof Sessao === 'undefined' || Sessao._v1515) return; Sessao._v1515 = true;
+  const DIA = 86400000, PADRAO = 90, MAX = 365;
+  const S = window.Seg15 = {
+    dias: PADRAO, carregada: false, troca: null, aviso: null, _timer: null,
+    /** 0..365 (vazio / inválido → padrão 90) */
+    normalizar(v) { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(MAX, n)) : PADRAO; },
+    alteradaEm(u) { const v = u && (u.senha_alterada_em || u.senhaAlteradaEm); const t = v ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : null; },
+    /** { idade, restantes, expirada, semRegistro } para um cadastro de usuário */
+    estado(u, dias = this.dias, agora = Date.now()) {
+      const t = this.alteradaEm(u); if (t == null) return { semRegistro: true, expirada: false, idade: null, restantes: null, dias };
+      const idade = Math.max(0, Math.floor((agora - t) / DIA)); return { semRegistro: false, idade, restantes: dias > 0 ? dias - idade : null, expirada: dias > 0 && idade >= dias, dias };
+    },
+    async carregar() {
+      try { const d = await Cloud.adapter.get('config/seguranca'); this.dias = d && d.senhaExpiraDias != null ? this.normalizar(d.senhaExpiraDias) : PADRAO; this.doc = d || null; this.carregada = true; } catch { /* sem leitura: fica o padrão */ }
+      return this.dias;
+    },
+    async salvar(n) {
+      n = this.normalizar(n); const ant = this.dias;
+      await Cloud.adapter.set('config/seguranca', { senhaExpiraDias: n, atualizadoPor: Auth.nome || Auth.id || '', atualizadoEm: new Date().toISOString() });
+      this.dias = n; this.carregada = true;
+      try { await Audit.registrar({ modulo: 'acessos', acao: 'alterou', entidade: 'config', entidadeId: 'seguranca', rotulo: 'Política de senha', mudancas: [{ campo: 'Troca de senha a cada (dias)', de: String(ant), para: String(n) }], detalhe: n ? `Senha expira a cada ${n} dias` : 'Expiração de senha desligada' }); } catch { /* ignorar */ }
+      return n;
+    },
+    /** a senha deste usuário venceu? (modo local / Artifact: o servidor decide no Netlify) */
+    async venceu(u) { if (!this.carregada) await this.carregar(); return this.dias > 0 && this.estado(u).expirada; },
+    expirada() { return !!(this.troca && this.troca.motivo === 'expirada'); },
+    capturar(r) { try { this.troca = r && r.trocar ? { motivo: r.motivoTroca || null, dias: r.senhaExpiraDias != null ? r.senhaExpiraDias : this.dias, idade: r.senhaIdadeDias } : null; this.aviso = r && !r.trocar && r.senhaRestantesDias != null && r.senhaExpiraDias > 0 ? { restantes: r.senhaRestantesDias, dias: r.senhaExpiraDias } : null; if (r && r.senhaExpiraDias != null) this.dias = r.senhaExpiraDias; } catch { /* ignorar */ } return r; },
+  };
+
+  /* ---------- servidor (Netlify): capturar o motivo da troca e trocar a senha com a senha atual ---------- */
+  if (typeof NetlifyAdapter !== 'undefined') {
+    const P = NetlifyAdapter.prototype, sessao0 = P.sessao, entrar0 = P.entrar;
+    P.sessao = function () { return sessao0.apply(this, arguments).then(r => S.capturar(r)); };
+    P.entrar = function () { return entrar0.apply(this, arguments).then(r => S.capturar(r)); };
+    P.trocarSenha = function (senhaAtual, senhaNova) { return this._req('PUT', '/api/sessao', { senhaAtual, senhaNova }); };
+  }
+
+  /* ---------- tela de entrada ---------- */
+  Sessao.MSG.expirada = 'Sua senha expirou (política de segurança). Entre de novo com a senha atual para criar uma nova.';
+  const render0 = Sessao.render;
+  Sessao.render = function (r) {
+    const out = render0.apply(this, arguments);
+    try { const rr = r === undefined ? this._ultimo : r; if (rr && rr.troca && S.expirada()) S.pintarExpirada(rr); } catch (e) { console.warn('seg15', e); }
+    return out;
+  };
+  S.pintarExpirada = function (r) {
+    const card = document.querySelector('.login-card'), form = card && card.querySelector('form[data-form="troca"]'); if (!form || form.dataset.exp15) return; form.dataset.exp15 = '1';
+    const dias = (this.troca && this.troca.dias) || this.dias, h1 = card.querySelector('h1'), sub = card.querySelector('.login-sub');
+    if (h1) h1.textContent = 'Sua senha expirou';
+    if (sub) sub.textContent = `Sua senha expirou (política de segurança de ${dias} dias). Por segurança, crie uma nova senha forte para continuar: o painel só abre depois disso.`;
+    const primeiro = form.querySelector('.field'), campo = document.createElement('div'); campo.className = 'field';
+    campo.innerHTML = `<label class="lbl" for="lg_atual">Senha atual</label><div class="login-senha"><input id="lg_atual" name="atual" type="password" autocomplete="current-password" required><button type="button" class="iconbtn" data-ver-senha aria-label="Mostrar senha">${ICON.olho}</button></div>`;
+    if (primeiro) form.insertBefore(campo, primeiro); else form.prepend(campo);
+    const hint = form.querySelector('.hint'); if (hint) hint.textContent = 'Mínimo de 8 caracteres, com letra maiúscula, minúscula e número, diferente do CPF e da senha atual.';
+    const bt = form.querySelector('button[type="submit"]'); if (bt) bt.textContent = 'Salvar nova senha e entrar';
+    const at = form.querySelector('#lg_atual'); if (at) at.focus();
+  };
+  const trocar0 = Sessao.trocarSenha;
+  Sessao.trocarSenha = async function (nova, conf) {
+    if (!S.expirada()) {
+      const r = await trocar0.apply(this, arguments);
+      try { if (this.ativa && Auth.id) Audit.registrar({ modulo: 'acessos', acao: 'alterou', entidade: 'usuario', entidadeId: Auth.id, rotulo: 'Troca de senha', mudancas: [], detalhe: 'Senha definida pelo próprio usuário (primeiro acesso ou redefinição)' }); } catch { /* ignorar */ }
+      return r;
+    }
+    const p = this._pendente; if (!p) return this.render({});
+    const el = document.querySelector('.login-form [name="atual"]'), atual = el ? el.value : '', cpf = this.cpfDe(p.u, p.f), prob = Senha.problemas(nova, cpf);
+    const erro = m => this.render({ troca: true, erro: m });
+    if (!atual) return erro('Informe a senha atual.');
+    if (nova !== conf) return erro('A confirmação não confere com a nova senha.');
+    if (prob.length) return erro('A nova senha precisa ' + prob.join(', ') + '.');
+    if (nova === atual) return erro('A nova senha precisa ser diferente da senha atual.');
+    let usuario, func = p.f || null;
+    if (Cloud.base && Cloud.base.netlify) {
+      try { const r = await Cloud.base.trocarSenha(atual, nova); usuario = r.usuario; func = r.funcionario || func; }
+      catch (e) { return erro(e && e.dados && e.dados.problemas ? 'A nova senha precisa ' + e.dados.problemas.join(', ') + '.' : (e && e.message) || 'Não foi possível trocar a senha.'); }
+    } else {
+      if (!Senha.confere(atual, p.u.senha)) return erro('A senha atual não confere.');
+      if (Senha.confere(nova, p.u.senha)) return erro('A nova senha precisa ser diferente da senha atual.');
+      const { id, ...d } = p.u, agora = new Date().toISOString(), novo = { ...d, senha: Senha.gerar(nova), trocarSenha: false, senhaAlteradaEm: agora, senha_alterada_em: agora };
+      await Cloud.adapter.set('usuarios/' + id, novo); usuario = { id, ...novo };
+    }
+    S.troca = null; this._pendente = null;
+    await this.abrir(usuario, func);
+    try { Audit.registrar({ modulo: 'acessos', acao: 'alterou', entidade: 'usuario', entidadeId: usuario.id, rotulo: 'Troca de senha', mudancas: [], detalhe: `Troca obrigatória de senha (política de segurança de ${S.dias} dias)` }); } catch { /* ignorar */ }
+    try { UI.toast('Senha atualizada. Bem-vindo(a) de volta.'); } catch { /* ignorar */ }
+  };
+  /* modo local (sem servidor): a senha vencida é conferida aqui, na entrada */
+  const abrir0 = Sessao.abrir;
+  Sessao.abrir = async function (u, f, sessaoExistente) {
+    if (!sessaoExistente && !(Cloud.base && Cloud.base.netlify) && u && !u.trocarSenha) {
+      try { if (await S.venceu(u)) { S.troca = { motivo: 'expirada', dias: S.dias }; this._pendente = { u, f }; return this.render({ troca: true }); } } catch { /* ignorar */ }
+    }
+    const r = await abrir0.apply(this, arguments);
+    S.vigiar(); S.avisar();
+    return r;
+  };
+  S.avisar = function () {
+    const a = this.aviso; this.aviso = null; if (!a || a.restantes == null || a.restantes > 7 || a.restantes < 0) return;
+    try { UI.toast(a.restantes === 0 ? 'Sua senha vence hoje: no próximo login será pedida uma nova.' : `Sua senha vence em ${a.restantes} dia${a.restantes === 1 ? '' : 's'} (política de ${a.dias} dias). No próximo login depois do vencimento será pedida uma nova.`); } catch { /* ignorar */ }
+  };
+  /* sessão aberta há muito tempo (ou prazo reduzido pelo Master): confere de tempos em tempos e manda criar a nova senha */
+  S.conferirSessao = async function () {
+    if (!Sessao.ativa || !(Cloud.base && Cloud.base.netlify)) return false;
+    try { const r = await Cloud.base.sessao(Ambiente.id); if (Sessao.ativa && r && r.logado && r.trocar && r.motivoTroca === 'expirada') { S.troca = null; Sessao.encerrar('expirada'); return true; } } catch { /* sem rede: tenta de novo depois */ }
+    return false;
+  };
+  S.vigiar = function () {
+    clearInterval(this._timer); if (!(Cloud.base && Cloud.base.netlify)) return;
+    this._timer = setInterval(() => { if (!Sessao.ativa) { clearInterval(S._timer); return; } S.conferirSessao(); }, 120000);
+  };
+  const encerrar0 = Sessao.encerrar;
+  Sessao.encerrar = function () { clearInterval(S._timer); return encerrar0.apply(this, arguments); };
+
+  /* ---------- Gestão de Acessos: cartão do Master + coluna "Senha" ---------- */
+  const pluralDias = n => `${n} dia${n === 1 ? '' : 's'}`;
+  S.rotuloSenha = function (u) {
+    if (u.trocarSenha) return { txt: '—', pill: '', tit: 'A senha ainda será criada no primeiro acesso.' };
+    const e = this.estado(u);
+    if (e.semRegistro) return { txt: 'sem registro', pill: '', tit: 'A contagem começa no próximo login desta pessoa.' };
+    const idade = e.idade === 0 ? 'hoje' : `há ${pluralDias(e.idade)}`;
+    if (this.dias <= 0) return { txt: idade, pill: '', tit: 'Expiração de senha desligada.' };
+    if (e.expirada) return { txt: idade, pill: '<span class="pill bad">Expirada</span>', tit: `Senha com ${pluralDias(e.idade)}: expirou (política de ${this.dias} dias).` };
+    return { txt: idade, pill: `<span class="pill ${e.restantes <= 7 ? 'warn' : 'neutral'}">Vence em ${pluralDias(e.restantes)}</span>`, tit: `Senha trocada ${idade} · política de ${this.dias} dias.` };
+  };
+  S.pintarAcessos = function () {
+    const tab = document.getElementById('accTab'); if (!tab) return;
+    const th = tab.querySelector('thead tr'); if (th && !th.querySelector('[data-seg15]')) { const ref = [...th.children].find(x => /Situa/.test(x.textContent)); const c = document.createElement('th'); c.dataset.seg15 = '1'; c.dataset.label = 'Senha'; c.textContent = 'Senha'; if (ref && ref.nextSibling) th.insertBefore(c, ref.nextSibling); else th.appendChild(c); }
+    const us = new Map(Acessos.todos().map(u => [u.id, u]));
+    tab.querySelectorAll('tbody tr').forEach(tr => {
+      if (tr.querySelector('[data-seg15]')) return; const b = tr.querySelector('[data-a="acc-editar"]'); const u = b && us.get(b.dataset.id);
+      if (!u) { const td = tr.children[0]; if (td && td.colSpan > 1) td.colSpan += 1; return; }
+      const r = this.rotuloSenha(u), td = document.createElement('td'); td.dataset.seg15 = '1'; td.dataset.label = 'Senha'; td.title = r.tit;
+      td.innerHTML = `<div class="cell-main">${r.txt}</div>${r.pill}`;
+      const ref = tr.children[4]; if (ref && ref.nextSibling) tr.insertBefore(td, ref.nextSibling); else tr.appendChild(td);
+    });
+  };
+  S.cartaoHTML = function () {
+    const d = this.dias, preset = [0, 30, 45, 60, 90];
+    return `<div class="panel" id="seg15" style="margin-bottom:16px"><h2>Segurança · Parâmetros de senha</h2>
+      <p class="sub">Troca periódica obrigatória: quando a senha de alguém completa o prazo, o painel só abre depois de criar uma nova senha forte (mínimo de 8 caracteres, maiúscula, minúscula, número, diferente do CPF e da senha atual). Quem já tinha acesso começa a contar no primeiro login depois desta versão.</p>
+      <div class="toolbar"><div class="field"><label class="lbl" for="seg15Dias">Exigir troca de senha a cada (dias)</label><input id="seg15Dias" type="number" min="0" max="${MAX}" step="1" inputmode="numeric" value="${d}" style="max-width:140px"></div>
+        <div class="field"><span class="lbl">Atalhos</span><div class="row" style="gap:6px;flex-wrap:wrap">${preset.map(n => `<button type="button" class="btn sec sm" data-seg15-preset="${n}" aria-pressed="${n === d}">${n === 0 ? 'Desligado (0)' : n + ' dias'}</button>`).join('')}</div></div>
+        <div class="field"><span class="lbl">&nbsp;</span><button type="button" class="btn" id="seg15Salvar">Salvar política</button></div></div>
+      <p class="hint" id="seg15Info" style="margin:6px 0 0">${d > 0 ? `Valendo: a senha expira a cada <b>${pluralDias(d)}</b>.` : 'Valendo: expiração de senha <b>desligada</b>.'} Use 0 para desligar. Máximo: ${MAX} dias.</p></div>`;
+  };
+  S.montarCartao = async function () {
+    if (!Auth.can('acessos.gerir') || document.getElementById('seg15')) return;
+    const main = document.getElementById('main'), ancora = main && main.querySelector('.grid.g4'); if (!ancora) return;
+    if (!this.carregada) await this.carregar();
+    if (document.getElementById('seg15') || !document.getElementById('main').contains(ancora)) return;
+    if (!this.doc && this.carregada) { this.doc = { senhaExpiraDias: this.dias }; try { await Cloud.adapter.set('config/seguranca', { senhaExpiraDias: this.dias, origem: 'padrao', atualizadoEm: new Date().toISOString() }); } catch { /* sem permissão de gravar: o servidor usa o mesmo padrão */ } }
+    const t = document.createElement('div'); t.innerHTML = this.cartaoHTML(); ancora.insertAdjacentElement('afterend', t.firstElementChild);
+    this.pintarAcessos();
+  };
+  document.addEventListener('click', async ev => {
+    const p = ev.target && ev.target.closest && ev.target.closest('[data-seg15-preset]');
+    if (p) { const i = document.getElementById('seg15Dias'); if (i) i.value = p.dataset.seg15Preset; document.querySelectorAll('[data-seg15-preset]').forEach(b => b.setAttribute('aria-pressed', String(b === p))); return; }
+    const sv = ev.target && ev.target.closest && ev.target.closest('#seg15Salvar'); if (!sv) return;
+    const i = document.getElementById('seg15Dias'), bruto = i ? i.value.trim() : '', n = Number(bruto);
+    if (bruto === '' || !Number.isFinite(n) || n < 0 || n > MAX || Math.floor(n) !== n) return UI.toast(`Informe um número inteiro de 0 a ${MAX} (0 desliga a expiração).`);
+    sv.disabled = true;
+    try { const v = await S.salvar(n); UI.toast(v ? `Política salva: a senha expira a cada ${pluralDias(v)}.` : 'Política salva: expiração de senha desligada.'); const info = document.getElementById('seg15Info'); if (info) info.innerHTML = `${v > 0 ? `Valendo: a senha expira a cada <b>${pluralDias(v)}</b>.` : 'Valendo: expiração de senha <b>desligada</b>.'} Use 0 para desligar. Máximo: ${MAX} dias.`; document.querySelectorAll('[data-seg15-preset]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.seg15Preset) === v))); document.querySelectorAll('#accTab [data-seg15]').forEach(x => x.remove()); S.pintarAcessos(); }
+    catch (e) { UI.toast('Não foi possível salvar a política: ' + ((e && e.message) || e)); }
+    finally { sv.disabled = false; }
+  });
+  const after0 = Acessos.afterRender;
+  Acessos.afterRender = function () { const r = after0.apply(this, arguments); try { S.pintarAcessos(); S.montarCartao().catch(e => console.warn('seg15', e)); } catch (e) { console.warn('seg15', e); } return r; };
+
+  /* modo local: carimba senha_alterada_em quando o hash muda (no Netlify é o servidor que carimba) */
+  const init0 = Cloud.init;
+  Cloud.init = async function () {
+    const a = await init0.apply(this, arguments);
+    try {
+      if (!(Cloud.base && Cloud.base.netlify) && a && typeof a.set === 'function' && !a._seg15) {
+        const set0 = a.set.bind(a); a._seg15 = true;
+        a.set = async function (caminho, dados, ...resto) {
+          try {
+            if (/^usuarios\/[^/]+$/.test(String(caminho)) && dados && dados.senha && dados.senha.hash) {
+              const prev = await a.get(caminho).catch(() => null);
+              if (!prev || !prev.senha || prev.senha.hash !== dados.senha.hash) { const agora = new Date().toISOString(); dados = { ...dados, senha_alterada_em: agora, senhaAlteradaEm: agora }; }
+              else if (prev.senha_alterada_em || prev.senhaAlteradaEm) dados = { ...dados, senha_alterada_em: prev.senha_alterada_em || prev.senhaAlteradaEm };
+            }
+          } catch { /* ignorar */ }
+          return set0(caminho, dados, ...resto);
+        };
+      }
+    } catch (e) { console.warn('seg15', e); }
+    return a;
+  };
+})();
+/* ---- fim · segurança v15.15 ---- */
+/* ---- v15.15 · Anexos de imagem: HEIC/HEIF (iPhone) e WebP são aceitos e convertidos para JPEG automaticamente ----
+   Todo campo de anexo que aceita imagem (Viagens, Retaguarda — Faltas e Ocorrências —, vouchers, etc.) passa a aceitar .heic/.heif/.webp: a foto é convertida para JPEG
+   NO navegador (createImageBitmap / <img>; quando o navegador não lê HEIC, a biblioteca heic2any é carregada sob demanda de /vendor/heic2any.min.js) ANTES de as rotinas do painel verem o arquivo;
+   depois seguem as regras de sempre (compactação, limite, gravação). PDF e planilhas não são tocados. */
+(function heic1515() {
+  if (window.Heic15) return;
+  const MAX_LADO = 2400, QUALIDADE = 0.88, LIMITE_ORIGEM = 40 * 1024 * 1024;
+  const RE_EXT = /\.(heic|heif|heics|heifs|webp)$/i, RE_MIME = /^image\/(heic|heif|heic-sequence|heif-sequence|webp)$/i;
+  const ACEITA_MAIS = '.heic,.heif,.webp,image/heic,image/heif,image/webp';
+  let promessaLib = null;
+  const H = window.Heic15 = {
+    ehHeic: f => !!f && (/^image\/(heic|heif|heic-sequence|heif-sequence)$/i.test(f.type || '') || /\.(heic|heif|heics|heifs)$/i.test(f.name || '')),
+    ehWebp: f => !!f && (/^image\/webp$/i.test(f.type || '') || /\.webp$/i.test(f.name || '')),
+    precisa: f => !!f && (RE_MIME.test(f.type || '') || RE_EXT.test(f.name || '')),
+    nomeJpg: n => String(n || 'foto').replace(/\.(heic|heif|heics|heifs|webp|jpe?g|png)$/i, '') + '.jpg',
+    /** biblioteca de conversão HEIC (só para o navegador que não lê HEIC sozinho) — uma única vez */
+    carregarLib() {
+      if (window.heic2any) return Promise.resolve(window.heic2any);
+      return promessaLib || (promessaLib = new Promise((ok, erro) => {
+        const s = document.createElement('script'); s.src = '/vendor/heic2any.min.js'; s.async = true;
+        s.onload = () => window.heic2any ? ok(window.heic2any) : erro(new Error('biblioteca HEIC indisponível'));
+        s.onerror = () => { promessaLib = null; erro(new Error('não foi possível carregar o conversor HEIC neste acesso')); };
+        document.head.appendChild(s);
+      }));
+    },
+    async _bitmap(blob) {
+      if (typeof createImageBitmap === 'function') { try { const b = await createImageBitmap(blob); if (b && b.width > 0) return { fonte: b, w: b.width, h: b.height, fecha: () => { try { b.close(); } catch { /* ignorar */ } } }; } catch { /* tenta pelo <img> */ } }
+      const url = URL.createObjectURL(blob);
+      try { const i = await new Promise((ok, erro) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => erro(new Error('imagem')); im.src = url; }); if (i.naturalWidth > 0) return { fonte: i, w: i.naturalWidth, h: i.naturalHeight, fecha: () => URL.revokeObjectURL(url) }; } catch { /* segue */ }
+      URL.revokeObjectURL(url); return null;
+    },
+    async _decodificar(file) {
+      let d = await this._bitmap(file); if (d) return d;
+      if (this.ehHeic(file)) {
+        const lib = await this.carregarLib(); let r = await lib({ blob: file, toType: 'image/jpeg', quality: 0.9 }); if (Array.isArray(r)) r = r[0];
+        d = r && await this._bitmap(r); if (d) return d;
+      }
+      throw new Error('formato de imagem não reconhecido');
+    },
+    /** HEIC/HEIF/WebP → File JPEG (fundo branco, lado maior ≤ 2400 px, orientação respeitada); qualquer outro arquivo volta como está */
+    async paraJpeg(file) {
+      if (!this.precisa(file)) return file;
+      if (file.size > LIMITE_ORIGEM) throw new Error(`A foto ${file.name} tem ${(file.size / 1048576).toFixed(1).replace('.', ',')} MB: o limite para conversão é de 40 MB.`);
+      let d = null;
+      try {
+        d = await this._decodificar(file);
+        const k = Math.min(1, MAX_LADO / Math.max(d.w, d.h)), w = Math.max(1, Math.round(d.w * k)), h = Math.max(1, Math.round(d.h * k));
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.imageSmoothingQuality = 'high'; cx.drawImage(d.fonte, 0, 0, w, h);
+        const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', QUALIDADE));
+        if (!blob || !blob.size) throw new Error('a conversão não gerou imagem');
+        return new File([blob], this.nomeJpg(file.name), { type: 'image/jpeg', lastModified: file.lastModified || Date.now() });
+      } catch (e) {
+        throw new Error(`Não foi possível converter ${file.name} para JPG (${(e && e.message) || e}). Envie a foto como JPG ou PNG.`);
+      } finally { try { d && d.fecha && d.fecha(); } catch { /* ignorar */ } }
+    },
+    /** campo que aceita imagem? (lista de extensões/tipos do atributo accept) */
+    campoDeImagem(el) { const a = String((el && el.getAttribute && el.getAttribute('accept')) || '').toLowerCase(); return /image\/|\.jpe?g|\.png/.test(a); },
+  };
+  /* 1) o seletor de arquivos mostra também .heic/.heif/.webp (antes de abrir) */
+  document.addEventListener('click', ev => {
+    try { const el = ev.target; if (!el || el.tagName !== 'INPUT' || el.type !== 'file' || !H.campoDeImagem(el)) return; const a = el.getAttribute('accept') || ''; if (!/heic/i.test(a) && !/image\/\*/.test(a)) el.setAttribute('accept', a + ',' + ACEITA_MAIS); } catch { /* ignorar */ }
+  }, true);
+  /* 2) a escolha da foto: converte antes de as rotinas do painel verem o arquivo e dispara o "change" de novo com os JPEG */
+  document.addEventListener('change', ev => {
+    const el = ev.target; if (!el || el.tagName !== 'INPUT' || el.type !== 'file' || el._heic15 || !H.campoDeImagem(el)) return;
+    const arq = [...(el.files || [])]; if (!arq.some(f => H.precisa(f))) return;
+    ev.stopImmediatePropagation();
+    (async () => {
+      try { UI.toast(arq.some(H.ehHeic) ? 'Convertendo a foto (HEIC) para JPG…' : 'Convertendo a imagem (WebP) para JPG…'); } catch { /* ignorar */ }
+      let novos;
+      try { novos = await Promise.all(arq.map(f => H.paraJpeg(f))); }
+      catch (e) { try { UI.toast(e.message || String(e)); } catch { /* ignorar */ } try { el.value = ''; } catch { /* ignorar */ } return; }
+      try { const dt = new DataTransfer(); novos.forEach(f => dt.items.add(f)); el.files = dt.files; } catch { try { UI.toast('Este navegador não deixou trocar a foto escolhida: envie como JPG ou PNG.'); } catch { /* ignorar */ } try { el.value = ''; } catch { /* ignorar */ } return; }
+      el._heic15 = true; try { el.dispatchEvent(new Event('change', { bubbles: true })); } finally { el._heic15 = false; }
+    })();
+  }, true);
+  /* 3) rotinas que recebem um arquivo sem passar pelo campo (arrastar e soltar, colar): as mesmas validações aceitam o formato e convertem na hora */
+  try {
+    if (typeof Arquivos !== 'undefined') {
+      Arquivos.ACEITA_TERMO = '.pdf,.jpg,.jpeg,.png,.heic,.heif,.webp';
+      const validar0 = Arquivos.validar, validarTermo0 = Arquivos.validarTermo, ehImagem0 = Arquivos.ehImagem, enviar0 = Arquivos.enviar, guardar0 = Arquivos.guardarBase64;
+      const tolera = (f, v0, ctx) => { if (!f || !H.precisa(f)) return v0.call(ctx, f); if (!f.size) return 'O arquivo está vazio.'; return f.size > LIMITE_ORIGEM ? `A foto ${f.name} é grande demais para converter (limite de 40 MB).` : ''; };
+      Arquivos.validar = function (f) { return tolera(f, validar0, this); };
+      Arquivos.validarTermo = function (f) { return tolera(f, validarTermo0, this); };
+      Arquivos.ehImagem = function (f) { return H.precisa(f) || ehImagem0.call(this, f); };
+      Arquivos.enviar = async function (f) { return enviar0.call(this, await H.paraJpeg(f)); };
+      Arquivos.guardarBase64 = async function (f, ...r) { return guardar0.call(this, await H.paraJpeg(f), ...r); };
+    }
+  } catch (e) { console.warn('heic15', e); }
+})();
+/* ---- fim · heic v15.15 ---- */
+/* ---- fim do hotfix v15.15 ---- */
 
 Tema.aplicar(Tema.atual());
 (async function iniciar() {

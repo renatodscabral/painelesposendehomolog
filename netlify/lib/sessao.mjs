@@ -5,6 +5,7 @@ import { lerCookie, SESSAO_HORAS } from './http.mjs';
 import { nivelDoPerfil } from './regras.mjs';
 import { permissoesEfetivas, normalizarPerfil } from './permissoes.mjs';
 import { ambienteAtual, normalizarAmbiente } from './ambiente.mjs';
+import { diasPolitica, estadoSenha } from './seguranca.mjs'; /* v15.15 */
 
 export const hashToken = t => createHash('sha256').update(String(t)).digest('hex');
 
@@ -20,14 +21,16 @@ export async function criarSessao({ usuarioCaminho, ambiente, trocaPendente, ip,
 export async function sessaoDe(req) {
   const token = lerCookie(req); if (!token) return null;
   const th = hashToken(token);
-  const [s] = await q(`SELECT s.token_hash, s.usuario_caminho, s.ambiente, s.troca_pendente, d.doc_id AS uid, d.dados AS usuario, r.dados AS recursos
-                       FROM sessoes s LEFT JOIN documentos d ON d.caminho = s.usuario_caminho LEFT JOIN documentos r ON r.caminho = 'config/recursos'
+  const [s] = await q(`SELECT s.token_hash, s.usuario_caminho, s.ambiente, s.troca_pendente, d.doc_id AS uid, d.dados AS usuario, r.dados AS recursos, g.dados AS seguranca
+                       FROM sessoes s LEFT JOIN documentos d ON d.caminho = s.usuario_caminho LEFT JOIN documentos r ON r.caminho = 'config/recursos' LEFT JOIN documentos g ON g.caminho = 'config/seguranca'
                        WHERE s.token_hash = $1 AND s.expira_em > now()`, [th]);
   if (!s) return null;
   if (!s.usuario || s.usuario.ativo === false) { await q('DELETE FROM sessoes WHERE token_hash = $1', [th]); return null; }
   /* v13.88: perfil e permissões relidos do banco a cada requisição e normalizados (strings, booleanos, números e aninhamentos);
      perms = permissões efetivas pela matriz da Gestão de Acessos, com os recursos liberados no ambiente (Homologação: todos). */
   const perfil = normalizarPerfil(s.usuario.perfil), rec = s.recursos || {}, recursoAtivo = k => ambienteAtual() === 'homolog' || !!rec[k]?.ativo;
-  return { tokenHash: th, uid: s.uid, caminho: s.usuario_caminho, ambiente: normalizarAmbiente(s.ambiente) || s.ambiente, trocaPendente: s.troca_pendente,
+  /* v15.15 · senha vencida (config/seguranca, padrão 90 dias): a sessão fica como a de "troca pendente" — só o próprio login é lido/gravado até criar uma senha nova */
+  const diasSenha = diasPolitica(s.seguranca), senha = estadoSenha(s.usuario, diasSenha);
+  return { tokenHash: th, uid: s.uid, caminho: s.usuario_caminho, ambiente: normalizarAmbiente(s.ambiente) || s.ambiente, trocaPendente: !!s.troca_pendente || senha.expirada, senhaExpirada: senha.expirada, senha, diasSenha,
            perfil, nivel: nivelDoPerfil(perfil), usuario: s.usuario, perms: permissoesEfetivas(s.usuario, recursoAtivo), recursoAtivo };
 }

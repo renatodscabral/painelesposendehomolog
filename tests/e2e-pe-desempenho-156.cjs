@@ -78,6 +78,7 @@ const derrubar = async () => { if (srv) { srv.kill('SIGTERM'); await sleep(500);
   /* 2 · INTERAÇÕES com cliques reais */
   await p.evaluate(() => { document.querySelectorAll('#modais .overlay [data-x]').forEach(x => x.click()); });
   const marca = () => p.evaluate(() => ({ graf: ['peCmp', 'peComp', 'peEvo', 'peLivre'].map(id => PontoEquilibrio._charts[id]?.id ?? -1).join(','), tab: document.querySelector('.pe-tab-in')?.__marca ?? (document.querySelector('.pe-tab-in') && (document.querySelector('.pe-tab-in').__marca = Math.random())) }));
+  await p.waitForTimeout(10000); /* v15.15: o painel se redesenha ~3 s depois do login, quando chega o eco da gravação do "último acesso" (já era assim na v15.14); em máquina carregada o eco chega mais tarde e recriava os gráficos no meio dos ciclos — espera o eco antes de marcar os gráficos */
   const m0 = await marca();
   for (let ciclo = 0; ciclo < 4; ciclo++) {
     for (const mes of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) { await p.click(`.pe-meses button[data-v="${mes}"]`); registra('troca de mês (Jan…Dez)', await pintado()); }

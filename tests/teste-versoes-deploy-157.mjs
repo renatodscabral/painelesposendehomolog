@@ -44,37 +44,37 @@ const base = () => {
 
 /* ================= 0 · pré-condições ================= */
 {
-  chk('o selo do código é v15.10 (BUILD) e a lista de recursos continua terminando em v15.2 (nenhuma flag nova: v15.10 é só código)', /BUILD: 'v15\.10',/.test(html) && !/gestao_v157/.test(html));
+  chk('o selo do código é v15.15 (BUILD) e a lista de recursos continua terminando em v15.2 (nenhuma flag nova: v15.15 é só código)', /BUILD: 'v15\.15',/.test(html) && !/gestao_v157/.test(html));
   const { Recursos: R } = montar('prod', base());
-  chk('o código atual é MAIOR que a versão dos recursos liberados (v15.10 > v15.2) — é o cenário do chamado (tabela presa em v15.2 / 25-11-2026)', R.BUILD === 'v15.10' && R.num(R.BUILD) > R.num(R.versaoDoc(base().prod['config/recursos'])) && R.versaoDoc(base().prod['config/recursos']) === 'v15.2');
+  chk('o código atual é MAIOR que a versão dos recursos liberados (v15.15 > v15.2) — é o cenário do chamado (tabela presa em v15.2 / 25-11-2026)', R.BUILD === 'v15.15' && R.num(R.BUILD) > R.num(R.versaoDoc(base().prod['config/recursos'])) && R.versaoDoc(base().prod['config/recursos']) === 'v15.2');
 }
 
-/* ================= 1 · Produção: sincroniza e mostra "atualizado via deploy · v15.10" ================= */
+/* ================= 1 · Produção: sincroniza e mostra "atualizado via deploy · v15.15" ================= */
 {
   const bancos = base(), antes = clone(bancos.prod['config/recursos']);
   const A = montar('prod', bancos);
   const r = await A.Recursos.sincronizarCodigo();
   const dep = bancos.prod['config/recursos'];
-  chk('sincronizarCodigo() gravou _versaoCodigo = v15.10 no banco da Produção (de v15.2 → v15.10)', r && r.de === 'v15.2' && r.para === 'v15.10' && dep._versaoCodigo === 'v15.10' && !!dep._sincronizadoEm, { r, dep: Object.keys(dep).filter(k => k[0] === '_') });
+  chk('sincronizarCodigo() gravou _versaoCodigo = v15.15 no banco da Produção (de v15.2 → v15.15)', r && r.de === 'v15.2' && r.para === 'v15.15' && dep._versaoCodigo === 'v15.15' && !!dep._sincronizadoEm, { r, dep: Object.keys(dep).filter(k => k[0] === '_') });
   chk('a data da última liberação formal foi MANTIDA (_liberadoEm 25/11/2026, _liberadoPor, _versao = v15.2) e os recursos ficaram idênticos', dep._liberadoEm === antes._liberadoEm && dep._liberadoPor === 'Renato' && dep._versao === 'v15.2' && Object.keys(A.Recursos.LISTA).every(k => JSON.stringify(dep[k]) === JSON.stringify(antes[k])));
   chk('só a Produção foi gravada (o ambiente ativo): nenhuma escrita em Homologação/Falco', A.gravacoes.length === 1 && A.gravacoes[0].amb === 'prod' && A.gravacoes[0].p === 'config/recursos', A.gravacoes);
-  chk('auditoria registrada: "atualizado via deploy · v15.10" com de v15.2 e para v15.10', A.auditoria.length === 1 && /atualizado via deploy · v15\.10/.test(A.auditoria[0].rotulo) && A.auditoria[0].mudancas[0].de === 'v15.2' && A.auditoria[0].mudancas[0].para === 'v15.10');
+  chk('auditoria registrada: "atualizado via deploy · v15.15" com de v15.2 e para v15.15', A.auditoria.length === 1 && /atualizado via deploy · v15\.15/.test(A.auditoria[0].rotulo) && A.auditoria[0].mudancas[0].de === 'v15.2' && A.auditoria[0].mudancas[0].para === 'v15.15');
   const v = await A.Versoes.carregar(true), quadro = A.Versoes.html(v), t = txt(quadro);
-  chk('o quadro mostra Produção v15.10 (não mais v15.2) com a etiqueta "atualizado via deploy · v15.10"', v.prod.versao === 'v15.10' && v.prod.viaDeploy === true && /ver-tag prod">v15\.10</.test(quadro) && /atualizado via deploy · v15\.10/.test(t), t.slice(0, 900));
-  chk('a coluna Situação mantém a data da última liberação formal ("última liberação formal em 25/11/2026 · Renato")', /atualizado via deploy · v15\.10 · última liberação formal em 25\/11\/2026 · Renato/.test(t), t);
-  chk('idempotente: abrir de novo não grava nada (já está em v15.10)', (await A.Recursos.sincronizarCodigo()) === null && A.gravacoes.length === 1);
-  chk('o texto do quadro explica "Código instalado: v15.10" e o conceito de atualizado via deploy', /Código instalado: v15\.10/.test(t) && /atualizado via deploy/.test(t) && /Liberar Versão em Produção/.test(t));
-  chk('o selo do cabeçalho segue v15.10 (VERSAO do código) — o quadro agora bate com ele', /v15\.10 · Produção/.test(txt(A.Versoes.badge())), txt(A.Versoes.badge()));
+  chk('o quadro mostra Produção v15.15 (não mais v15.2) com a etiqueta "atualizado via deploy · v15.15"', v.prod.versao === 'v15.15' && v.prod.viaDeploy === true && /ver-tag prod">v15\.15</.test(quadro) && /atualizado via deploy · v15\.15/.test(t), t.slice(0, 900));
+  chk('a coluna Situação mantém a data da última liberação formal ("última liberação formal em 25/11/2026 · Renato")', /atualizado via deploy · v15\.15 · última liberação formal em 25\/11\/2026 · Renato/.test(t), t);
+  chk('idempotente: abrir de novo não grava nada (já está em v15.15)', (await A.Recursos.sincronizarCodigo()) === null && A.gravacoes.length === 1);
+  chk('o texto do quadro explica "Código instalado: v15.15" e o conceito de atualizado via deploy', /Código instalado: v15\.15/.test(t) && /atualizado via deploy/.test(t) && /Liberar Versão em Produção/.test(t));
+  chk('o selo do cabeçalho segue v15.15 (VERSAO do código) — o quadro agora bate com ele', /v15\.15 · Produção/.test(txt(A.Versoes.badge())), txt(A.Versoes.badge()));
 }
 
 /* ================= 2 · Homologação e Falco (cada site sincroniza o SEU banco) ================= */
 for (const [amb, rot] of [['homolog', 'Homologação'], ['rc', 'Falco']]) {
   const bancos = base(), A = montar(amb, bancos), r = await A.Recursos.sincronizarCodigo();
-  chk(`${rot}: sincronizarCodigo() grava _versaoCodigo = v15.10 só no banco ${amb}`, r?.para === 'v15.10' && bancos[amb]['config/recursos']._versaoCodigo === 'v15.10' && A.gravacoes.every(g => g.amb === amb));
+  chk(`${rot}: sincronizarCodigo() grava _versaoCodigo = v15.15 só no banco ${amb}`, r?.para === 'v15.15' && bancos[amb]['config/recursos']._versaoCodigo === 'v15.15' && A.gravacoes.every(g => g.amb === amb));
   chk(`${rot}: os outros bancos NÃO foram tocados (ficam como estavam até o próprio site abrir ou a liberação)`, ['prod', 'homolog', 'rc'].filter(x => x !== amb).every(x => bancos[x]['config/recursos']._versaoCodigo === undefined));
   const v = await A.Versoes.carregar(true), t = txt(A.Versoes.html(v));
-  chk(`${rot}: o ambiente em uso aparece em v15.10 "atualizado via deploy"`, v[amb].versao === 'v15.10' && v[amb].viaDeploy === true && /atualizado via deploy · v15\.10/.test(t));
-  if (amb === 'homolog') chk('Homologação: a nota continua dizendo "versão em testes" ao lado do selo de deploy', /atualizado via deploy · v15\.10 · versão em testes/.test(t), t);
+  chk(`${rot}: o ambiente em uso aparece em v15.15 "atualizado via deploy"`, v[amb].versao === 'v15.15' && v[amb].viaDeploy === true && /atualizado via deploy · v15\.15/.test(t));
+  if (amb === 'homolog') chk('Homologação: a nota continua dizendo "versão em testes" ao lado do selo de deploy', /atualizado via deploy · v15\.15 · versão em testes/.test(t), t);
 }
 
 /* ================= 3 · sem permissão: o ambiente em uso continua exibindo o código instalado ================= */
@@ -82,7 +82,7 @@ for (const [amb, rot] of [['homolog', 'Homologação'], ['rc', 'Falco']]) {
   const bancos = base(), A = montar('prod', bancos, { editor: false }), r = await A.Recursos.sincronizarCodigo();
   chk('sem permissão de editar a nuvem: não grava nada e não quebra o painel', r === null && A.gravacoes.length === 0 && bancos.prod['config/recursos']._versaoCodigo === undefined);
   const v = await A.Versoes.carregar(true);
-  chk('mesmo assim, o quadro do ambiente em uso mostra v15.10 (o código que está rodando), e os outros ambientes mostram o que está registrado no banco deles', v.prod.versao === 'v15.10' && v.prod.viaDeploy && v.rc.versao === 'v15.2' && !v.rc.viaDeploy && v.homolog.versao === 'v15.2' || (v.homolog.versao === 'v15.2' && v.prod.versao === 'v15.10'), { p: v.prod.versao, h: v.homolog.versao, r: v.rc.versao });
+  chk('mesmo assim, o quadro do ambiente em uso mostra v15.15 (o código que está rodando), e os outros ambientes mostram o que está registrado no banco deles', v.prod.versao === 'v15.15' && v.prod.viaDeploy && v.rc.versao === 'v15.2' && !v.rc.viaDeploy && v.homolog.versao === 'v15.2' || (v.homolog.versao === 'v15.2' && v.prod.versao === 'v15.15'), { p: v.prod.versao, h: v.homolog.versao, r: v.rc.versao });
   const t = txt(A.Versoes.html(v));
   chk('Falco (outro site) segue com "liberada em 25/11/2026 · Renato" enquanto não for atualizado', /liberada em 25\/11\/2026 · Renato/.test(t), t);
 }
@@ -93,7 +93,7 @@ for (const [amb, rot] of [['homolog', 'Homologação'], ['rc', 'Falco']]) {
   const A = montar('prod', bancos), r = await A.Recursos.sincronizarCodigo();
   chk('banco já registrado numa versão MAIOR que o código (v16.0): nada é gravado (um site antigo não faz o banco regredir)', r === null && A.gravacoes.length === 0 && bancos.prod['config/recursos']._versaoCodigo === 'v16.0');
   const bancos2 = { prod: {}, homolog: {}, rc: {} }, B = montar('prod', bancos2), r2 = await B.Recursos.sincronizarCodigo();
-  chk('banco sem nenhum config/recursos (primeiro uso): cria só o registro de versão, sem ativar recurso nenhum', r2?.para === 'v15.10' && Object.keys(bancos2.prod['config/recursos']).sort().join() === '_sincronizadoEm,_versaoCodigo');
+  chk('banco sem nenhum config/recursos (primeiro uso): cria só o registro de versão, sem ativar recurso nenhum', r2?.para === 'v15.15' && Object.keys(bancos2.prod['config/recursos']).sort().join() === '_sincronizadoEm,_versaoCodigo');
 }
 
 /* ================= 5 · o alerta de liberação olha os RECURSOS pendentes, não a versão do código ================= */
@@ -103,12 +103,12 @@ for (const [amb, rot] of [['homolog', 'Homologação'], ['rc', 'Falco']]) {
   const A = montar('homolog', bancos); await A.Recursos.sincronizarCodigo();
   const B = montar('prod', bancos); await B.Recursos.sincronizarCodigo();
   const v = await B.Versoes.carregar(true);
-  chk('Produção sincronizada para v15.10 via deploy, mas com a gestao_v152 desligada: o ALERTA de liberação continua aparecendo (pendente v15.2)', v.prod.versao === 'v15.10' && /Existe 1 atualização testada e aguardando liberação/.test(B.Versoes.alerta(v)) && /v15\.2/.test(B.Versoes.alerta(v)), B.Versoes.alerta(v));
-  chk('e com todos os recursos liberados o alerta some (paridade real), mesmo com a Produção "via deploy"', B.Versoes.alerta({ prod: { versao: 'v15.10', versaoFlags: 'v15.2', pend: [] }, homolog: { versao: 'v15.10', versaoFlags: 'v15.2', pend: [] } }) === '');
+  chk('Produção sincronizada para v15.15 via deploy, mas com a gestao_v152 desligada: o ALERTA de liberação continua aparecendo (pendente v15.2)', v.prod.versao === 'v15.15' && /Existe 1 atualização testada e aguardando liberação/.test(B.Versoes.alerta(v)) && /v15\.2/.test(B.Versoes.alerta(v)), B.Versoes.alerta(v));
+  chk('e com todos os recursos liberados o alerta some (paridade real), mesmo com a Produção "via deploy"', B.Versoes.alerta({ prod: { versao: 'v15.15', versaoFlags: 'v15.2', pend: [] }, homolog: { versao: 'v15.15', versaoFlags: 'v15.2', pend: [] } }) === '');
   chk('compatível com o formato antigo (sem versaoFlags): continua comparando a versão', /aguardando liberação/.test(B.Versoes.alerta({ prod: { versao: 'v14.18', pend: ['v14.19'] }, homolog: { versao: 'v14.19', pend: [] } })));
 }
 
-/* ================= 6 · Liberar Versão em Produção → todos os ambientes em v15.10 ================= */
+/* ================= 6 · Liberar Versão em Produção → todos os ambientes em v15.15 ================= */
 {
   const bancos = base(), A = montar('homolog', bancos);
   // trecho REAL do gravarPromocao que grava a versão (libera) — executado com os dublês
@@ -117,18 +117,18 @@ for (const [amb, rot] of [['homolog', 'Homologação'], ['rc', 'Falco']]) {
   const trecho = html.slice(i, j).replace(/^if \(ver\) \{[^\n]*\n/, '');
   const Backup = { registrarLog: async () => { } }, UI = { toast() { } };
   const exec = new Function('ver', 'prod', 'Recursos', 'Auth', 'Ambiente', 'Audit', 'Repo', 'Versoes', 'Backup', `return (async () => { ${trecho.replace(/this\.registrarLog/g, 'Backup.registrarLog')} })();`);
-  const ver = { de: 'v15.2', deRc: 'v15.2', para: 'v15.10', recProd: bancos.prod['config/recursos'] };
+  const ver = { de: 'v15.2', deRc: 'v15.2', para: 'v15.15', recProd: bancos.prod['config/recursos'] };
   await exec(ver, A.Ambiente.adapter('prod'), A.Recursos, { id: 'u1', nome: 'Master QA' }, A.Ambiente, { registrar: () => Promise.resolve() }, { cols: {}, recarregar: async () => { } }, A.Versoes, Backup);
   const todos = ['prod', 'rc', 'homolog'].map(x => [x, bancos[x]['config/recursos']]);
-  chk('depois de "Liberar Versão em Produção": Produção, Falco e Homologação registram v15.10', todos.every(([, d]) => d._versaoCodigo === 'v15.10'), todos.map(([x, d]) => [x, d._versaoCodigo]));
-  chk('Produção e Falco recebem a liberação formal (_versao v15.10 + _liberadoEm novo + _liberadoPor); a Homologação NÃO ganha data de liberação', bancos.prod['config/recursos']._versao === 'v15.10' && bancos.rc['config/recursos']._versao === 'v15.10' && !!bancos.prod['config/recursos']._liberadoEm && bancos.prod['config/recursos']._liberadoEm !== '2026-11-25T15:30:00.000Z' && bancos.homolog['config/recursos']._liberadoEm === undefined);
+  chk('depois de "Liberar Versão em Produção": Produção, Falco e Homologação registram v15.15', todos.every(([, d]) => d._versaoCodigo === 'v15.15'), todos.map(([x, d]) => [x, d._versaoCodigo]));
+  chk('Produção e Falco recebem a liberação formal (_versao v15.15 + _liberadoEm novo + _liberadoPor); a Homologação NÃO ganha data de liberação', bancos.prod['config/recursos']._versao === 'v15.15' && bancos.rc['config/recursos']._versao === 'v15.15' && !!bancos.prod['config/recursos']._liberadoEm && bancos.prod['config/recursos']._liberadoEm !== '2026-11-25T15:30:00.000Z' && bancos.homolog['config/recursos']._liberadoEm === undefined);
   const P = montar('prod', bancos), v = await P.Versoes.carregar(true), t = txt(P.Versoes.html(v));
-  chk('o quadro, depois da liberação: Produção v15.10 SEM a etiqueta de deploy ("liberada em <hoje> · Master QA")', v.prod.versao === 'v15.10' && v.prod.viaDeploy === false && !/atualizado via deploy · v15\.10 · última/.test(t) && /liberada em \d{2}\/\d{2}\/\d{4} · Master QA/.test(t), t);
+  chk('o quadro, depois da liberação: Produção v15.15 SEM a etiqueta de deploy ("liberada em <hoje> · Master QA")', v.prod.versao === 'v15.15' && v.prod.viaDeploy === false && !/atualizado via deploy · v15\.15 · última/.test(t) && /liberada em \d{2}\/\d{2}\/\d{4} · Master QA/.test(t), t);
 }
 
 /* ================= 7 · telas de liberação usam a versão do código ================= */
 {
-  chk('promover(): vHom = maior(recursos da Homologação, código) → v15.10; vProd/vRc = versão LIBERADA (inclui a última liberação formal)', /vHom = Recursos\.maior\(Recursos\.versaoDoc\(null, true\), Recursos\.BUILD\), vProd = Recursos\.versaoLiberada\(recProd\), vRc = Recursos\.versaoLiberada\(recRc\)/.test(html));
+  chk('promover(): vHom = maior(recursos da Homologação, código) → v15.15; vProd/vRc = versão LIBERADA (inclui a última liberação formal)', /vHom = Recursos\.maior\(Recursos\.versaoDoc\(null, true\), Recursos\.BUILD\), vProd = Recursos\.versaoLiberada\(recProd\), vRc = Recursos\.versaoLiberada\(recRc\)/.test(html));
   chk('o login encadeia garantirHomolog → sincronizarCodigo (um de cada vez: os dois gravam config/recursos)', /Promise\.resolve\(Recursos\.garantirHomolog\(\)\)\.then\(\(\) => Recursos\.sincronizarCodigo\(\)\)/.test(html));
 }
 

@@ -128,6 +128,13 @@ export async function gravar(t, sess, caminho, dados) {
       if (atual.trocarSenha && !trocou) d.trocarSenha = true; // a troca obrigatória só sai com uma senha nova
       if (sess.trocaPendente && trocou && d.trocarSenha === false) await t('UPDATE sessoes SET troca_pendente = false WHERE token_hash = $1', [sess.tokenHash]);
     }
+    /* v15.15 · senha_alterada_em é do SERVIDOR: carimbada quando o hash da senha muda (criação, troca ou reset pelo Master) e nunca aceita do cliente.
+       Com a senha vencida, a troca só vale pelo PUT /api/sessao (que confere a senha atual e a regra de senha forte). */
+    const trocouHash = !!d.senha?.hash && d.senha.hash !== atual?.senha?.hash;
+    if (trocouHash && sess.senhaExpirada && caminho === sess.caminho) throw new ErroHttp(403, 'Sua senha expirou: crie a nova na tela "Sua senha expirou" (senha atual + nova senha forte).', { motivo: 'expirada' });
+    if (trocouHash) d.senha_alterada_em = new Date().toISOString();
+    else if (atual?.senha_alterada_em) d.senha_alterada_em = atual.senha_alterada_em;
+    else delete d.senha_alterada_em;
   }
   if (ehIntegracoes(caminho)) d = await protegerIntegracoes(t, d); /* v15.5: gravação sem chave não apaga a existente; removerChave:true apaga */
   d = await protegerConfigDfc(t, sess, caminho, d); /* v14.13: regras da DFC pétreas (config/dfc) — só com o recurso gestao_v1413 */

@@ -115,7 +115,7 @@ const MESES26 = Array.from({ length: 11 }, (_, i) => '2026-' + p2(i + 1));
   if (await p.evaluate(() => !!document.querySelector('.login-form [name="nova"]'))) await enviar({ nova: NOVA, conf: NOVA });
   else if (await p.evaluate(() => !Sessao.ativa && !!document.querySelector('.login-form [name="senha"]'))) await enviar({ cpf: '529.982.247-25', senha: NOVA });
   await pronto();
-  chk('0 · selo do painel = v15.10', await p.evaluate(() => Recursos.BUILD === 'v15.10' && Recursos.codigo() === 'v15.10'));
+  chk('0 · selo do painel = v15.10 (ou v15.11 / v15.12 / v15.13 / v15.14 / v15.15, que a incluem)', await p.evaluate(() => ['v15.10', 'v15.11', 'v15.12', 'v15.13', 'v15.14', 'v15.15'].includes(Recursos.BUILD) && Recursos.codigo() === Recursos.BUILD));
 
   const txt = sel => p.evaluate(s => (document.querySelector(s)?.innerText || '').replace(/\s+/g, ' '), sel);
   const topo = '#modais > .overlay:last-child';
