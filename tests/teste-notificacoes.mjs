@@ -425,7 +425,8 @@ await rodar('2026-11-09', '00:02'); chk('retenção: na rodada da madrugada o lo
 await limparLog(); await desligarTudo();
 
 /* =========================================================================== 10 · função agendada */
-chk('notificacoes-agendadas: cron a cada 5 minutos (*/5 * * * *) e resposta 200 sem expor dados', agendada.config.schedule === '*/5 * * * *' && typeof agendada.default === 'function');
+process.env.NOTIFICACOES_SEM_JANELA = '1'; /* v15.16: a função agendada passou a pular rodadas fora do horário comercial (07–22 de Brasília) e quando já viu "nenhuma regra ativa"; aqui o teste precisa rodar sempre, a qualquer hora */
+chk('notificacoes-agendadas: cron a cada 15 minutos das 07:00 às 21:45 de Brasília (*/15 10-23,0 * * *; era */5 até a v15.15) e resposta 200 sem expor dados', agendada.config.schedule === '*/15 10-23,0 * * *' && typeof agendada.default === 'function');
 const ra = await agendada.default(); const ja = await ra.json();
 chk('executar a função agendada devolve 200 {ok:true} (nada ligado = nada a fazer) e não lança', ra.status === 200 && ja.ok === true && Object.keys(ja).length === 1);
 const hojeReal = D.agoraBRT(new Date()).iso, rotuloAnt = console.info; let logou = '';

@@ -4558,7 +4558,7 @@ const Recursos = {
   ROTULO_VERSAO: { 'v14.19': 'v14.9' },
   rot(v) { return (v && this.ROTULO_VERSAO[v]) || v; },
   /** v15.2.2: versão do CÓDIGO instalado — vale em todos os ambientes, liberada ou não (o leitor de FCX › Saídas da v15.2.2 não tem flag). O selo do cabeçalho mostra esta; a versão dos RECURSOS liberados em cada banco segue em versaoDoc/atual (quadro Versões dos Ambientes). */
-  BUILD: 'v15.15',
+  BUILD: 'v15.16',
   codigo() { return this.maior(this.BUILD, this.atual()); },
   /** v15.7 · Registro de versão do banco (quadro Versões dos Ambientes). Três camadas, da mais restrita à mais ampla:
    *  versaoDoc = versão dos RECURSOS ligados (flags) · versaoLiberada = + a última liberação formal (_versao, gravada por "Liberar Versão em Produção") ·
@@ -39714,6 +39714,107 @@ PWA14.iniciar();
 })();
 /* ---- fim · heic v15.15 ---- */
 /* ---- fim do hotfix v15.15 ---- */
+
+/* ---- v15.16 · Off-load para o Google Drive pessoal e corte de consumo de créditos do Netlify ---- */
+/* ---- v15.16 · Off-load para o Google Drive pessoal + corte de consumo de créditos do Netlify (camada do navegador) ----
+   • Anexos de Contratos/Apólices, comprovantes/vouchers de Viagens e termos da Retaguarda (Faltas de Caixa, DVC, Depósitos) vão para o Drive pelo servidor (/api/arquivos); o registro guarda só a referência (assetId) —
+     o servidor devolve os bytes pelo mesmo /_blob/<id>, venha o arquivo do Drive (novo) ou do Postgres (antigo). A pasta (Contratos | Viagens | Retaguarda) vem do módulo aberto; os termos da Retaguarda só usam o caminho novo quando o
+     Drive está ligado (/api/saude → drive: true); qualquer falha cai, em silêncio, no caminho antigo (Base64 no documento).
+   • Consulta de mudanças a cada 45 s com a aba ativa (era 30 s) e NENHUMA chamada com a aba oculta ou ociosa — inclusive a conferência de senha vencida (a cada 2 min) e o aviso de sessão.
+   • Leituras de /api/docs passam a revalidar (cache: 'no-cache'): o servidor responde 304 sem JSON quando nada mudou (ETag por usuário; usuários, salários e chave de IA ficam de fora). */
+(function nuvem1516() {
+  if (window.Nuvem16) return;
+  const N = window.Nuvem16 = {
+    INTERVALO_MS: 45000,
+    ROTAS: { lojas: 'Contratos', contratos: 'Contratos', viagens: 'Viagens', retaguarda: 'Retaguarda', credsystem: 'Retaguarda' },
+    /** Subpasta do Drive conforme o módulo aberto (null = servidor decide: "Outros"). */
+    pastaDaRota() { try { return this.ROTAS[App.rota] || null; } catch { return null; } },
+    /** O servidor avisou em /api/saude que o Drive está ligado? */
+    driveAtivo() { try { return !!(Cloud.base && Cloud.base.info && Cloud.base.info.drive); } catch { return false; } },
+    /** Mesmo envio em partes de 1 MB do painel (POST criar → PUT partes → POST concluir), agora informando a pasta. */
+    async enviar(adaptador, file, pasta) {
+      const MB = 1048576, tipo = file.type || (/\.pdf$/i.test(file.name || '') ? 'application/pdf' : /\.png$/i.test(file.name || '') ? 'image/png' : 'image/jpeg');
+      const partes = Math.max(1, Math.ceil(file.size / MB)), { id } = await adaptador._req('POST', '/api/arquivos', { nome: file.name || 'arquivo', tipo, tamanho: file.size, partes, ...(pasta ? { pasta } : {}) });
+      for (let i = 0; i < partes; i++) await adaptador._req('PUT', `/api/arquivos/${id}/${i}`, file.slice(i * MB, (i + 1) * MB), true);
+      const r = await adaptador._req('POST', `/api/arquivos/${id}/concluir`, {});
+      return { id, url: r.url, contentType: r.contentType, drive: !!r.drive };
+    },
+  };
+
+  /* 1 · consulta de mudanças: 45 s (os atrasos de falha, 60 s e 120 s, continuam) */
+  if (typeof SyncEco !== 'undefined') SyncEco.INTERVALO = N.INTERVALO_MS;
+  /* …e mesmo com o recurso gestao_v1410 DESLIGADO (ciclo antigo da v14.09: relógio local de 5 s / 30 s) a consulta que vai ao servidor sai no máximo a cada 45 s com a aba visível e NUNCA com a aba oculta.
+     Os cronômetros locais não custam nada; o que gasta crédito é a chamada de rede, e é ela que fica limitada. Com o recurso ligado nada muda aqui (o ciclo econômico já usa SyncEco.INTERVALO). */
+  if (typeof NetlifyAdapter !== 'undefined' && !NetlifyAdapter.prototype._iniciarPoll._v1516) {
+    const iniciar0 = NetlifyAdapter.prototype._iniciarPoll;
+    NetlifyAdapter.prototype._iniciarPoll = function () {
+      const ja = this._pollOn, r = iniciar0.apply(this, arguments);
+      if (!ja && typeof this._consultar === 'function' && !this._consultar._v1516) {
+        const c0 = this._consultar; let ultima = 0;
+        const c1 = function (...a) {
+          let eco = false; try { eco = g10(); } catch { /* sem o recurso */ }
+          if (eco) return c0(...a); /* recurso ligado: o ciclo econômico já cuida do ritmo */
+          if (document.hidden) return Promise.resolve({ vazio: true });
+          const t = Date.now(); if (t - ultima < N.INTERVALO_MS - 1000) return Promise.resolve({ vazio: true });
+          ultima = t; return c0(...a);
+        };
+        c1._v1516 = true; this._consultar = c1;
+      }
+      return r;
+    };
+    NetlifyAdapter.prototype._iniciarPoll._v1516 = true;
+  }
+
+  /* 2 · leituras de documentos revalidam no servidor (ETag → 304); o resto continua sem cache */
+  if (typeof window.fetch === 'function' && !window.fetch._v1516) {
+    const f0 = window.fetch.bind(window);
+    const f1 = function (entrada, init) {
+      try { if (init && init.cache === 'no-store' && typeof entrada === 'string' && /^\/api\/docs\?/.test(entrada) && String(init.method || 'GET').toUpperCase() === 'GET') init = { ...init, cache: 'no-cache' }; } catch { /* segue como veio */ }
+      return f0(entrada, init);
+    };
+    f1._v1516 = true; window.fetch = f1;
+  }
+
+  /* 3 · envio de anexos: o upload ganha a pasta (do módulo aberto ou da chamada) */
+  if (typeof NetlifyAdapter !== 'undefined' && !NetlifyAdapter.prototype._assets1516) {
+    NetlifyAdapter.prototype._assets1516 = NetlifyAdapter.prototype.assets;
+    NetlifyAdapter.prototype.assets = function () {
+      const a = this._assets1516(), eu = this;
+      a.upload = function (file, opcoes) { return N.enviar(eu, file, (opcoes && opcoes.pasta) || N.pastaDaRota()); };
+      return a;
+    };
+  }
+
+  /* 4 · termos da Retaguarda (Faltas de Caixa, DVC, Depósitos): com o Drive ligado vão pelo mesmo caminho dos anexos (referência assetId); sem ele — ou se falhar — segue o Base64 no documento, como antes */
+  if (typeof Arquivos !== 'undefined' && !Arquivos._v1516) {
+    Arquivos._v1516 = true;
+    const guardar1 = Arquivos.guardarBase64;
+    Arquivos.guardarBase64 = async function (file, colBase, opcoes) {
+      const aviso = this.validarTermo(file); if (aviso) throw new Error(aviso); /* erro de arquivo (tipo/tamanho): é do usuário, não cai no outro caminho */
+      let ok = N.driveAtivo() && !!(Cloud.caps && Cloud.caps.assets);
+      if (ok) {
+        try {
+          const f0 = window.Heic15 && window.Heic15.paraJpeg ? await window.Heic15.paraJpeg(file) : file, f = this.ehImagem(f0) ? await this.reduzirImagem(f0) : f0;
+          if (f.size > 15 * 1048576) throw new Error('grande demais');
+          const r = await Cloud.caps.assets.upload(f, { pasta: 'Retaguarda' });
+          ArquivosCache.put(r.id, f, { nome: f.name });
+          if (opcoes && opcoes.aoProgredir) { try { opcoes.aoProgredir(1, 1); } catch { /* só aviso na tela */ } }
+          return { assetId: r.id, url: r.url, nome: f.name, tamanho: f.size, tipo: r.contentType || this.mimeDe(f), enviadoEm: new Date().toISOString(), enviadoPor: Auth.id, termo: true };
+        } catch (e) { console.warn('[painel][v15.16] termo não foi pelo Drive; guardando no documento como antes:', e && e.message); ok = false; }
+      }
+      return guardar1.call(this, file, colBase, opcoes);
+    };
+  }
+
+  /* 5 · a conferência de senha vencida (a cada 2 min) também respeita aba oculta/ociosa; ao voltar, a revalidação normal da sessão assume */
+  if (typeof Sessao !== 'undefined' && typeof Sessao.conferirSessao === 'function' && !Sessao._conferir1516) {
+    Sessao._conferir1516 = true;
+    const conferir1 = Sessao.conferirSessao;
+    Sessao.conferirSessao = function () { try { if (typeof SyncEco !== 'undefined' && SyncEco.pausado()) return Promise.resolve(false); } catch { /* segue */ } return conferir1.apply(this, arguments); };
+  }
+})();
+/* ---- fim · nuvem v15.16 ---- */
+/* ---- fim do hotfix v15.16 ---- */
 
 Tema.aplicar(Tema.atual());
 (async function iniciar() {

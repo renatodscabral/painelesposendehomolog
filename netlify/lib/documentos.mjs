@@ -108,6 +108,17 @@ export async function listar(sess, colecao, { ordem, dir, limite, apos, contaId,
   return { docs: linhas.map(r => saida(sess, colecao + '/' + r.doc_id, r.doc_id, r.dados)), proximo };
 }
 
+/** v15.16 · "Revisão" de um documento / de uma coleção para o ETag (304 Not Modified): muda sempre que qualquer documento é gravado, apagado ou restaurado (toda gravação do painel soma 1 à versão e carimba atualizado_em).
+ *  Lê só metadados (nunca o JSON). Para a listagem paginada vale TUDO o que vem depois do cursor `apos` (um excesso seguro: nunca devolve 304 por engano). */
+export async function revisaoDoc(caminho) {
+  const [r] = await q('SELECT versao::text AS v, atualizado_em::text AS t FROM documentos WHERE caminho = $1', [caminho]);
+  return r ? `${r.v}@${r.t}` : 'ausente';
+}
+export async function revisaoColecao(colecao, apos = '') {
+  const [r] = await q(`SELECT count(*)::int AS n, coalesce(md5(string_agg(doc_id || ':' || versao::text || ':' || atualizado_em::text, ',' ORDER BY doc_id)), '') AS h FROM documentos WHERE colecao = $1 AND doc_id > $2`, [colecao, apos || '']);
+  return `${r.n}#${r.h}`;
+}
+
 /** Grava (substitui) um documento. `t` = função de consulta (dentro ou fora de transação). */
 export async function gravar(t, sess, caminho, dados) {
   checarDoc(caminho);

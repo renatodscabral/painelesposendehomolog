@@ -17,3 +17,51 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "same-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+# v15.16 · Cache estático longo (corta transferência de dados e execuções no Netlify). As páginas .html NÃO entram aqui: continuam revalidando a cada abertura
+# (o Netlify responde 304 quando nada mudou), então um deploy novo chega na hora. Imagens/logos/ícones/bibliotecas: 30 dias; para trocar um deles, publique com outro nome de arquivo.
+[[headers]]
+  for = "/logo_branco.png"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/logo_navy.png"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/logo_fcx.png"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/icons/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/marca-falco/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=604800"
+
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000, stale-while-revalidate=604800"
+
+# manifest: 1 dia (muda raramente). sw.js: SEMPRE revalida (é ele que entrega as versões novas do painel; cache longo atrasaria cada deploy — os navegadores já limitam o cache do sw.js a 24 h, e a revalidação custa só um 304).
+[[headers]]
+  for = "/manifest.json"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+[[headers]]
+  for = "/manifest-falco.json"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

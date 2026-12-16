@@ -85,7 +85,7 @@ const lerCsv = txt => { const rows = []; let row = [], c = '', q = false; txt = 
   if (await p.evaluate(() => !!document.querySelector('.login-form [name="nova"]'))) await enviar({ nova: NOVA, conf: NOVA });
   else if (await p.evaluate(() => !Sessao.ativa && !!document.querySelector('.login-form [name="senha"]'))) await enviar({ cpf: '529.982.247-25', senha: NOVA });
   await pronto();
-  chk('0 · selo do painel = v15.11 (ou v15.12 / v15.13 / v15.14 / v15.15, que a incluem)', await p.evaluate(() => ['v15.11', 'v15.12', 'v15.13', 'v15.14', 'v15.15'].includes(Recursos.BUILD) && Recursos.codigo() === Recursos.BUILD));
+  chk('0 · selo do painel = v15.11 (ou v15.12 / v15.13 / v15.14 / v15.15 / v15.16, que a incluem)', await p.evaluate(() => ['v15.11', 'v15.12', 'v15.13', 'v15.14', 'v15.15', 'v15.16'].includes(Recursos.BUILD) && Recursos.codigo() === Recursos.BUILD));
 
   const topo = '#modais > .overlay:last-child';
   const fechaModais = async () => { for (let i = 0; i < 8; i++) { const n = await p.evaluate(() => document.querySelectorAll('#modais .overlay').length); if (!n) break; await p.evaluate(() => { const o = [...document.querySelectorAll('#modais .overlay')].at(-1), bt = [...o.querySelectorAll('button')]; (bt.find(x => /^\s*(fechar|cancelar|ok)\s*$/i.test(x.textContent)) || bt.find(x => /×|✕|fechar/i.test(x.textContent)) || bt[0])?.click(); }); await p.waitForTimeout(200); } };

@@ -12,7 +12,8 @@ import { agendado } from '../lib/backup-nuvem.mjs';
 export default async () => {
   try {
     const r = await agendado();
-    console.info('[painel][backup-agendado]', r.pulado152 ? `nada a fazer — ${r.motivo}` : r.criado ? `ponto #${r.ponto.id} criado (${r.ponto.registros} registros, ${r.ponto.tamanho} bytes); ${r.podados} descartado(s) pela retenção` : `nada a fazer — ${r.motivo}`);
+    const dr = r.drive ? ` · Drive: cópia do dia ${r.drive.copiaDoDia ? 'ok' : 'pendente'}, ${r.drive.enviados} anterior(es) enviado(s), ${r.drive.podados} apagado(s) do Postgres${r.drive.falhas ? `, ${r.drive.falhas} falha(s)` : ''}` : '';
+    console.info('[painel][backup-agendado]', (r.pulado152 ? `nada a fazer — ${r.motivo}` : r.criado ? `ponto #${r.ponto.id} criado (${r.ponto.registros} registros, ${r.ponto.tamanho} bytes); ${r.podados} descartado(s) pela retenção` : `nada a fazer — ${r.motivo}`) + dr);
     return new Response(JSON.stringify({ ok: true, criado: !!r.criado }), { status: 200, headers: { 'content-type': 'application/json' } });
   } catch (e) {
     console.error('[painel][backup-agendado] FALHOU —', String(e?.message || e).split('\n')[0].slice(0, 300));

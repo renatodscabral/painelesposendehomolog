@@ -385,7 +385,8 @@ export async function rodarAgendado({ agora = new Date(), opcoes = {}, orcamento
     }
     const repetidos = await repetirTransitorios(c, regras);
     if (c.agora.min < 5) await q(`DELETE FROM painel_notificacoes_log WHERE data_hora < now() - make_interval(days => $1)`, [RETENCAO_LOG_DIAS]);
-    return { ok: true, hoje: c.hoje, hora: c.agora.hora, eventos, repetidos, enviosFeitos: c.enviosFeitos, cortado: c.cortado };
+    const semRegras = !regras.some(r => r.ativo) && !repetidos; /* v15.16: nenhuma regra ligada e nada a reenviar → a rotina agendada pula o banco nas próximas rodadas desta instância */
+    return { ok: true, hoje: c.hoje, hora: c.agora.hora, eventos, repetidos, enviosFeitos: c.enviosFeitos, cortado: c.cortado, ...(semRegras ? { semRegras: true, motivo: 'nenhuma regra de notificação ativa' } : {}) };
   });
 }
 

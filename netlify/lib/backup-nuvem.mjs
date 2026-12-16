@@ -13,8 +13,10 @@
    Usuários e senhas NÃO voltam por padrão (uma senha trocada depois do ponto voltaria à antiga); só com incluirUsuarios = true.
    Travas: confirmação "RESTAURAR", Master real, SHA-256 do ponto conferido, ambiente do ponto = ambiente do site, uma operação por vez
    (advisory lock), e a restauração é desfeita por inteiro se o Master que a pediu (ou qualquer Master ativo) deixasse de existir. */
+import { gzipSync } from 'node:zlib';
 import { db } from './db.mjs';
 import { ErroHttp } from './http.mjs';
+import * as Storage from './storage-nuvem.mjs'; /* v15.16 */
 import { ambienteAtual } from './ambiente.mjs';
 import { RAIZES_FORA as FORA_ESCOPO, DOCS_FORA, TABELAS, NOMES_TABELAS, resumir } from './backup-escopo-1413.mjs';
 
@@ -27,6 +29,12 @@ export const RECURSO13 = 'gestao_v1413';
    das 23:59 encerra sem gravar nada quando o dia (Brasília) já tem um ponto PRIMEIRO_ACESSO ou MANUAL. Desligado = retenção e rotina da v15.1 (BACKUP_NUVEM_RETENCAO, padrão 60). */
 export const RECURSO152 = 'gestao_v152';
 export const RETENCAO_152 = 2;
+/* v15.16 · Off-load para o Google Drive pessoal (variáveis STORAGE_*; ver storage-nuvem.mjs). Com o Drive ligado o Postgres guarda só os 3 pontos mais recentes: os anteriores (e a cópia do ponto do dia)
+   são enviados ao Drive — <pasta do cliente>/Backups/ — e só saem do Postgres DEPOIS de o Drive confirmar o envio (SHA-256 + tamanho). Se o Drive estiver fora do ar, o ponto fica no Postgres (até TETO_SEM_COPIA = 10 pontos,
+   para o banco nunca crescer sem limite) e a rotina das 23:59 tenta de novo. Sem Drive configurado, vale a retenção de antes (2 com o recurso gestao_v152; 60 sem ele). */
+export const RETENCAO_DRIVE = 3;
+export const TETO_SEM_COPIA = 10;
+export const MAX_COPIA_BYTES = 30 * 1024 * 1024;       // acima disso (já compactado) o ponto não vai para o Drive: fica no Postgres
 export const TIPOS = ['AUTOMATICO', 'MANUAL', 'PRIMEIRO_ACESSO'];
 export const LIMITE_LISTA = 30;                         // a tela mostra os 30 pontos mais recentes
 export const RAIZES_FORA = FORA_ESCOPO;
@@ -42,7 +50,7 @@ const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '').tri
 
 /** Quantos pontos o banco guarda (padrão 60; mínimo 30 = o que a tela lista; máximo 365). Variável opcional BACKUP_NUVEM_RETENCAO.
     v15.2: com o recurso gestao_v152 ligado (`v152 = true`) a retenção é fixa em RETENCAO_152 (2 pontos) e a variável de ambiente não vale. */
-export function retencao(v152 = false) { if (v152) return RETENCAO_152; const n = parseInt(env('BACKUP_NUVEM_RETENCAO'), 10); return Number.isFinite(n) ? Math.min(Math.max(n, LIMITE_LISTA), 365) : 60; }
+export function retencao(v152 = false) { if (Storage.estado().ativo) return RETENCAO_DRIVE; /* v15.16 */ if (v152) return RETENCAO_152; const n = parseInt(env('BACKUP_NUVEM_RETENCAO'), 10); return Number.isFinite(n) ? Math.min(Math.max(n, LIMITE_LISTA), 365) : 60; }
 
 const mascaraCpf = d => (/^\d{11}$/.test(d || '') ? `•••.•••.•••-${d.slice(9)}` : '');
 const dig = v => String(v ?? '').replace(/\D/g, '');
@@ -157,9 +165,21 @@ export async function resumoDoPonto(c, id) {
 /** Retenção: guarda os N pontos mais recentes (e nunca apaga os ids protegidos, como o ponto que acabou de ser restaurado).
     v15.2 (`v152 = true`): N = 2 e o DELETE roda na mesma transação que gravou o ponto novo — o banco nunca fica com mais de 2 pontos (mais os protegidos de uma restauração, que saem na poda seguinte). */
 async function podar(c, protegidos = [], v152 = false) {
+  const prot = protegidos.map(Number).filter(Number.isFinite);
+  if (Storage.estado().ativo) { /* v15.16: guarda os 3 mais recentes; do resto só apaga o que JÁ tem cópia no Drive (e nunca deixa passar de TETO_SEM_COPIA pontos) */
+    await c.query('SAVEPOINT podar_drive');
+    try {
+      const { rowCount } = await c.query(
+        `DELETE FROM painel_backups_historico h WHERE h.id <> ALL($2::bigint[]) AND h.id NOT IN (SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1)
+            AND (EXISTS (SELECT 1 FROM painel_backups_drive d WHERE d.ponto_id = h.id) OR h.id NOT IN (SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $3))`,
+        [RETENCAO_DRIVE, prot, TETO_SEM_COPIA]);
+      await c.query('RELEASE SAVEPOINT podar_drive');
+      return rowCount;
+    } catch { await c.query('ROLLBACK TO SAVEPOINT podar_drive'); /* a tabela painel_backups_drive ainda não existe (migração pendente): poda como antes */ }
+  }
   const { rowCount } = await c.query(
     `DELETE FROM painel_backups_historico WHERE id <> ALL($2::bigint[]) AND id NOT IN (SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1)`,
-    [retencao(v152), protegidos.map(Number).filter(Number.isFinite)]);
+    [retencao(v152), prot]);
   return rowCount;
 }
 
@@ -289,7 +309,12 @@ export async function listar(sess = null) {
       `SELECT id, data_hora, tipo_backup, usuario_cpf, usuario_nome, total_registros, tamanho_bytes, versao_painel, preventivo, nota
          FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1`, [LIMITE_LISTA]);
     const { rows: [t] } = await db().pool.query('SELECT count(*)::int AS n, coalesce(sum(tamanho_bytes), 0)::bigint AS bytes FROM painel_backups_historico');
-    return { pontos: rows.map(projetar), guardados: t.n, bytes: Number(t.bytes), retencao: retencao(v152), escopo: { fora: RAIZES_FORA }, ...(v152 ? { v152: true } : {}) };
+    let drive = null; /* v15.16 */
+    if (Storage.estado().ativo) {
+      try { const { rows: [d] } = await db().pool.query('SELECT count(*)::int AS n, max(enviado_em) AS ultimo FROM painel_backups_drive'); drive = { ativo: true, pasta: Storage.estado().pasta + '/Backups', copias: d.n, ultimaCopiaEm: d.ultimo instanceof Date ? d.ultimo.toISOString() : d.ultimo }; }
+      catch { drive = { ativo: true, pasta: Storage.estado().pasta + '/Backups', copias: 0, ultimaCopiaEm: null }; }
+    }
+    return { pontos: rows.map(projetar), guardados: t.n, bytes: Number(t.bytes), retencao: retencao(v152), escopo: { fora: RAIZES_FORA }, ...(v152 ? { v152: true } : {}), ...(drive ? { drive } : {}) };
   } catch (e) { throw traduzir(e); }
 }
 
@@ -337,9 +362,10 @@ export async function jaTemPontoDoDia() {
 /** Rotina diária (função agendada, 23:59 de Brasília = 02:59 UTC). Idempotente: se já houve um AUTOMATICO nas últimas 20 h, não cria outro.
     v15.2 (recurso gestao_v152): se o dia civil de Brasília já tem um ponto PRIMEIRO_ACESSO ou MANUAL, encerra IMEDIATAMENTE, sem regravar o snapshot (nem podar); senão grava e apaga o excedente (retenção de 2). */
 export async function agendado() {
+  const t0 = Date.now(); /* v15.16: início da rotina (o envio ao Drive respeita o tempo que sobrou) */
   const pre = await jaTemPontoDoDia();
-  if (pre?.ligado && pre.id) return { criado: false, pulado152: true, motivo: `v15.2: o dia (Brasília) já tem um ponto ${pre.tipo} (#${pre.id}); rotina das 23:59 encerrada sem regravar o snapshot`, id: pre.id };
-  return comTrava(async c => {
+  if (pre?.ligado && pre.id) return { criado: false, pulado152: true, motivo: `v15.2: o dia (Brasília) já tem um ponto ${pre.tipo} (#${pre.id}); rotina das 23:59 encerrada sem regravar o snapshot`, id: pre.id, ...(await rotinaDrive(pre.id, t0)) };
+  const r = await comTrava(async c => {
     const { rows: [j] } = await c.query(`SELECT id FROM painel_backups_historico WHERE tipo_backup = 'AUTOMATICO' AND NOT preventivo AND data_hora > now() - interval '20 hours' LIMIT 1`);
     if (j) return { criado: false, motivo: 'já existe ponto agendado nas últimas 20 horas', id: Number(j.id) };
     const v152 = pre ? pre.ligado : await recurso152(c, null);
@@ -347,6 +373,59 @@ export async function agendado() {
     const podados = await podar(c, [r.id], v152);
     return { criado: true, ponto: projetar(r), podados };
   }, { lockMs: 15000, stmtMs: 25000 });
+  return { ...r, ...(await rotinaDrive(r.criado ? r.ponto.id : r.id, t0)) }; /* v15.16: com o Drive ligado, copia o ponto do dia e envia os anteriores (nunca lança) */
+}
+
+/* ------------------------------------------------------------------------------- Google Drive (v15.16) */
+
+const dataBr = d => new Intl.DateTimeFormat('sv-SE', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(d).replace(' ', '_').replace(':', 'h');
+
+/** Manda UM ponto para <pasta do cliente>/Backups/ (JSON compactado em gzip). Já tem cópia → não repete. Nunca lança. → { ok, ja?, id?, motivo? } */
+export async function enviarCopia(pontoId, { diario = false, timeoutMs = 20000 } = {}) {
+  try {
+    if (!Storage.disponivel()) return { ok: false, motivo: Storage.estado().ativo ? 'Drive em descanso após falha recente' : 'Drive desligado' };
+    const pid = Number(pontoId); if (!Number.isSafeInteger(pid) || pid <= 0) return { ok: false, motivo: 'ponto inválido' };
+    const p = db().pool, { rows: [ja] } = await p.query('SELECT drive_id FROM painel_backups_drive WHERE ponto_id = $1', [pid]);
+    if (ja) return { ok: true, ja: true, id: ja.drive_id };
+    const { rows: [r] } = await p.query(`SELECT id, data_hora, tipo_backup, tamanho_bytes, sha256, payload_json::text AS txt FROM painel_backups_historico WHERE id = $1`, [pid]);
+    if (!r) return { ok: false, motivo: 'ponto não existe mais' };
+    const gz = gzipSync(Buffer.from(r.txt, 'utf8'));
+    if (gz.length > MAX_COPIA_BYTES) { console.warn(`[painel][backup-nuvem] ponto #${pid} grande demais para o Drive (${gz.length} bytes compactados): fica no Postgres`); return { ok: false, motivo: 'ponto grande demais' }; }
+    const nome = `backup_${ambienteAtual()}_${dataBr(r.data_hora)}_ponto${pid}_${String(r.tipo_backup || '').toLowerCase()}.json.gz`;
+    const up = await Storage.enviar({ subpasta: 'Backups', nome, mime: 'application/gzip', bytes: gz }, { timeoutMs });
+    if (!up.ok) return up;
+    await p.query(`INSERT INTO painel_backups_drive (ponto_id, ponto_data, tipo_backup, nome, drive_id, drive_url, tamanho_bytes, sha256, diario) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                   ON CONFLICT (ponto_id) DO NOTHING`, [pid, r.data_hora, r.tipo_backup, nome, up.id, up.url || null, gz.length, up.sha256, !!diario]);
+    return { ok: true, id: up.id, bytes: gz.length };
+  } catch (e) { console.warn('[painel][backup-nuvem] cópia no Drive não feita —', String(e?.message || e).split('\n')[0].slice(0, 160)); return { ok: false, motivo: 'erro' }; }
+}
+
+/** Envia ao Drive os pontos que passaram dos 3 mais recentes e ainda não têm cópia (do mais antigo para o mais novo) e então apaga do Postgres tudo o que já está no Drive.
+    Para quando o tempo acaba ou o Drive falha (o que sobrou fica no Postgres para a próxima rodada). Sem Drive: não faz nada. */
+export async function drenar({ orcamentoMs = 20000, timeoutMs = 20000, limite = 5 } = {}) {
+  if (!Storage.estado().ativo) return { ativo: false };
+  const fim = Date.now() + orcamentoMs; let enviados = 0, falhas = 0, podados = 0;
+  try {
+    const { rows } = await db().pool.query(
+      `SELECT h.id FROM painel_backups_historico h WHERE h.id NOT IN (SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1)
+          AND NOT EXISTS (SELECT 1 FROM painel_backups_drive d WHERE d.ponto_id = h.id) ORDER BY h.data_hora, h.id LIMIT $2`, [RETENCAO_DRIVE, limite]);
+    for (const { id } of rows) {
+      if (Date.now() >= fim - 1500) break;
+      const r = await enviarCopia(id, { timeoutMs: Math.min(timeoutMs, Math.max(1500, fim - Date.now())) });
+      if (r.ok) enviados++; else { falhas++; break; }
+    }
+    podados = await comTrava(async c => podar(c, [], false), { lockMs: 3000 });
+  } catch (e) { console.warn('[painel][backup-nuvem] limpeza com o Drive adiada —', String(e?.message || e).split('\n')[0].slice(0, 160)); falhas++; }
+  return { ativo: true, enviados, falhas, podados };
+}
+
+/** Parte do Drive da rotina das 23:59: cópia do ponto do dia + envio dos anteriores. Nunca lança; devolve {} com o Drive desligado. */
+async function rotinaDrive(pontoDoDia, t0) {
+  if (!Storage.estado().ativo) return {};
+  const resto = () => Math.max(0, 27000 - (Date.now() - t0));
+  const copia = pontoDoDia ? await enviarCopia(pontoDoDia, { diario: true, timeoutMs: Math.min(20000, Math.max(2000, resto())) }) : { ok: false, motivo: 'sem ponto' };
+  const dren = await drenar({ orcamentoMs: resto(), timeoutMs: 20000 });
+  return { drive: { copiaDoDia: !!copia.ok, ...(copia.ok ? {} : { motivo: copia.motivo }), enviados: dren.enviados || 0, falhas: (dren.falhas || 0) + (copia.ok ? 0 : 1), podados: dren.podados || 0 } };
 }
 
 /** 'restaurar' — só o Master. Ver o cabeçalho deste arquivo. Devolve o resumo; levanta ErroHttp se qualquer trava recusar. */
