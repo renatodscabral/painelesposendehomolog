@@ -19,9 +19,9 @@ import { ambienteAtual } from './ambiente.mjs';
 const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '').trim();
 
 /** Subpastas permitidas dentro da pasta do cliente. */
-export const SUBPASTAS = ['Contratos', 'Viagens', 'Retaguarda', 'Backups', 'Legados', 'Outros'];
+export const SUBPASTAS = ['Contratos', 'Viagens', 'Retaguarda', 'Backups', 'Legados', 'Outros', 'Auditorias', 'Historico_Frio']; /* v15.21: + Auditorias (evidências da Auditoria de Loja) e Historico_Frio (arquivamento > 120 dias) */
 /** Categorias que o painel pode escolher ao enviar um anexo (as demais subpastas são do servidor). */
-export const PASTAS_ANEXO = ['Contratos', 'Viagens', 'Retaguarda'];
+export const PASTAS_ANEXO = ['Contratos', 'Viagens', 'Retaguarda', 'Auditorias']; /* v15.21: + Auditorias */
 export const ID_DRIVE = /^[A-Za-z0-9_-]{10,200}$/;
 
 const num = (v, padrao, min, max) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : padrao; };

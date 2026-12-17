@@ -25,7 +25,7 @@
  * Apagar = mandar para a lixeira do Drive (recuperável por 30 dias).
  */
 
-var SUBPASTAS_ = ['Contratos', 'Viagens', 'Retaguarda', 'Backups', 'Legados', 'Outros'];
+var SUBPASTAS_ = ['Contratos', 'Viagens', 'Retaguarda', 'Backups', 'Legados', 'Outros', 'Auditorias', 'Historico_Frio']; // v15.21: + Auditorias e Historico_Frio (reimplante o script para valer)
 var LIMITE_BYTES_ = 25 * 1024 * 1024;
 
 function doGet() { return saida_({ ok: false, erro: 'use POST' }); }

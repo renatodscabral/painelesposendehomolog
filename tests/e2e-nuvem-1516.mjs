@@ -75,7 +75,7 @@ chk('login como Master e dados carregados', logou);
 /* ---------- 1 · selo, cadência e polling ---------- */
 console.log('\n--- 1 · selo e polling ---');
 const base = await p.evaluate(() => ({ build: Recursos.BUILD, intervalo: SyncEco.INTERVALO, n16: window.Nuvem16 && Nuvem16.INTERVALO_MS, prox: SyncEco.proximo(0), g10: g10(), drive: Nuvem16.driveAtivo() }));
-chk('selo v15.16, SyncEco.INTERVALO = 45000 e o próximo ciclo (aba visível) em 45 s', base.build === 'v15.16' && base.intervalo === 45000 && base.n16 === 45000 && base.prox === 45000, base);
+chk('selo v15.16 (ou v15.17 / v15.18 / v15.19 / v15.20, que a incluem), SyncEco.INTERVALO = 45000 e o próximo ciclo (aba visível) em 45 s', ['v15.16', 'v15.17', 'v15.18', 'v15.19', 'v15.20', 'v15.21'].includes(base.build) && base.intervalo === 45000 && base.n16 === 45000 && base.prox === 45000, base);
 chk('o painel sabe que o Drive está ligado (/api/saude → drive:true) e não tem o recurso gestao_v1410 neste banco de teste (ciclo antigo = caso mais exigente)', base.drive === true && base.g10 === false, base);
 const mud = () => chamadas.filter(c => /^\/api\/mudancas\?desde=\d/.test(c.url));
 const n0 = mud().length, ini = Date.now();

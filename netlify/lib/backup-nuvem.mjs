@@ -29,10 +29,13 @@ export const RECURSO13 = 'gestao_v1413';
    das 23:59 encerra sem gravar nada quando o dia (Brasília) já tem um ponto PRIMEIRO_ACESSO ou MANUAL. Desligado = retenção e rotina da v15.1 (BACKUP_NUVEM_RETENCAO, padrão 60). */
 export const RECURSO152 = 'gestao_v152';
 export const RETENCAO_152 = 2;
-/* v15.16 · Off-load para o Google Drive pessoal (variáveis STORAGE_*; ver storage-nuvem.mjs). Com o Drive ligado o Postgres guarda só os 3 pontos mais recentes: os anteriores (e a cópia do ponto do dia)
-   são enviados ao Drive — <pasta do cliente>/Backups/ — e só saem do Postgres DEPOIS de o Drive confirmar o envio (SHA-256 + tamanho). Se o Drive estiver fora do ar, o ponto fica no Postgres (até TETO_SEM_COPIA = 10 pontos,
-   para o banco nunca crescer sem limite) e a rotina das 23:59 tenta de novo. Sem Drive configurado, vale a retenção de antes (2 com o recurso gestao_v152; 60 sem ele). */
-export const RETENCAO_DRIVE = 3;
+/* v15.16 · Off-load para o Google Drive pessoal (variáveis STORAGE_*; ver storage-nuvem.mjs). Os pontos que saem da retenção (e a cópia do ponto do dia) são enviados ao Drive — <pasta do cliente>/Backups/ —
+   e só saem do Postgres DEPOIS de o Drive confirmar o envio (`"ok": true` + ID + SHA-256 + tamanho: sem a linha em painel_backups_drive nada é apagado). Se o Drive estiver fora do ar, o ponto fica no Postgres
+   (até TETO_SEM_COPIA = 10 pontos, para o banco nunca crescer sem limite) e a rotina das 23:59 tenta de novo.
+   v15.20 · com o Drive ATIVO (driver efetivo gdrive: STORAGE_WEBHOOK_URL + STORAGE_SECRET válidos e STORAGE_DRIVER diferente de "postgres") o Postgres guarda só o 1 ponto mais recente (era 3 na v15.16/v15.19) — o suficiente
+   para a restauração imediata em 1 clique; os anteriores ficam em <pasta do cliente>/Backups/ (Esposende/Backups na Produção; Esposende_Homolog/Backups na Homologação, via STORAGE_PASTA_CLIENTE de cada site).
+   Sem Drive ativo (STORAGE_DRIVER=postgres, ou gdrive pedido sem URL/chave) vale a retenção de antes (2 com o recurso gestao_v152; 60 sem ele). */
+export const RETENCAO_DRIVE = 1;
 export const TETO_SEM_COPIA = 10;
 export const MAX_COPIA_BYTES = 30 * 1024 * 1024;       // acima disso (já compactado) o ponto não vai para o Drive: fica no Postgres
 export const TIPOS = ['AUTOMATICO', 'MANUAL', 'PRIMEIRO_ACESSO'];
@@ -50,7 +53,9 @@ const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '').tri
 
 /** Quantos pontos o banco guarda (padrão 60; mínimo 30 = o que a tela lista; máximo 365). Variável opcional BACKUP_NUVEM_RETENCAO.
     v15.2: com o recurso gestao_v152 ligado (`v152 = true`) a retenção é fixa em RETENCAO_152 (2 pontos) e a variável de ambiente não vale. */
-export function retencao(v152 = false) { if (Storage.estado().ativo) return RETENCAO_DRIVE; /* v15.16 */ if (v152) return RETENCAO_152; const n = parseInt(env('BACKUP_NUVEM_RETENCAO'), 10); return Number.isFinite(n) ? Math.min(Math.max(n, LIMITE_LISTA), 365) : 60; }
+export function retencao(v152 = false) { if (Storage.estado().ativo) return RETENCAO_DRIVE; /* v15.16 · v15.20: 1 ponto */ return retencaoPadrao(v152); }
+/** v15.20 · A retenção SEM o Drive (a de antes da v15.16): 2 com o recurso gestao_v152; senão BACKUP_NUVEM_RETENCAO (padrão 60). É também a rede de segurança da poda quando a tabela das cópias do Drive ainda não existe. */
+export function retencaoPadrao(v152 = false) { if (v152) return RETENCAO_152; const n = parseInt(env('BACKUP_NUVEM_RETENCAO'), 10); return Number.isFinite(n) ? Math.min(Math.max(n, LIMITE_LISTA), 365) : 60; }
 
 const mascaraCpf = d => (/^\d{11}$/.test(d || '') ? `•••.•••.•••-${d.slice(9)}` : '');
 const dig = v => String(v ?? '').replace(/\D/g, '');
@@ -166,7 +171,7 @@ export async function resumoDoPonto(c, id) {
     v15.2 (`v152 = true`): N = 2 e o DELETE roda na mesma transação que gravou o ponto novo — o banco nunca fica com mais de 2 pontos (mais os protegidos de uma restauração, que saem na poda seguinte). */
 async function podar(c, protegidos = [], v152 = false) {
   const prot = protegidos.map(Number).filter(Number.isFinite);
-  if (Storage.estado().ativo) { /* v15.16: guarda os 3 mais recentes; do resto só apaga o que JÁ tem cópia no Drive (e nunca deixa passar de TETO_SEM_COPIA pontos) */
+  if (Storage.estado().ativo) { /* v15.16 · v15.20: guarda só o mais recente (RETENCAO_DRIVE = 1); do resto só apaga o que JÁ tem cópia confirmada no Drive (e nunca deixa passar de TETO_SEM_COPIA pontos) */
     await c.query('SAVEPOINT podar_drive');
     try {
       const { rowCount } = await c.query(
@@ -175,11 +180,11 @@ async function podar(c, protegidos = [], v152 = false) {
         [RETENCAO_DRIVE, prot, TETO_SEM_COPIA]);
       await c.query('RELEASE SAVEPOINT podar_drive');
       return rowCount;
-    } catch { await c.query('ROLLBACK TO SAVEPOINT podar_drive'); /* a tabela painel_backups_drive ainda não existe (migração pendente): poda como antes */ }
+    } catch { await c.query('ROLLBACK TO SAVEPOINT podar_drive'); /* a tabela painel_backups_drive ainda não existe (migração pendente): poda como antes da v15.16 — v15.20: com a retenção SEM Drive (2 / 60), nunca a de 1 ponto, pois nada pode ter cópia confirmada */ }
   }
   const { rowCount } = await c.query(
     `DELETE FROM painel_backups_historico WHERE id <> ALL($2::bigint[]) AND id NOT IN (SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC LIMIT $1)`,
-    [retencao(v152), prot]);
+    [retencaoPadrao(v152), prot]);
   return rowCount;
 }
 
@@ -400,7 +405,7 @@ export async function enviarCopia(pontoId, { diario = false, timeoutMs = 20000 }
   } catch (e) { console.warn('[painel][backup-nuvem] cópia no Drive não feita —', String(e?.message || e).split('\n')[0].slice(0, 160)); return { ok: false, motivo: 'erro' }; }
 }
 
-/** Envia ao Drive os pontos que passaram dos 3 mais recentes e ainda não têm cópia (do mais antigo para o mais novo) e então apaga do Postgres tudo o que já está no Drive.
+/** Envia ao Drive os pontos que passaram do(s) RETENCAO_DRIVE mais recente(s) (v15.20: o 1 mais recente) e ainda não têm cópia (do mais antigo para o mais novo) e então apaga do Postgres tudo o que já está no Drive.
     Para quando o tempo acaba ou o Drive falha (o que sobrou fica no Postgres para a próxima rodada). Sem Drive: não faz nada. */
 export async function drenar({ orcamentoMs = 20000, timeoutMs = 20000, limite = 5 } = {}) {
   if (!Storage.estado().ativo) return { ativo: false };

@@ -4,7 +4,8 @@
    Uso, com um Postgres local:  bash tests/preparar-banco.sh && NETLIFY_DB_URL=postgres://… node tests/teste-gdrive-economia-1516.mjs
    (o teste sobe os próprios servidores: o Apps Script simulado e um painel local com as variáveis STORAGE_*; não depende do servidor 8890)
    Cobre: (a) envio ao Drive com separação por STORAGE_PASTA_CLIENTE (Contratos / Viagens / Retaguarda / Backups), conferência de integridade, fallback silencioso no Postgres, anexos antigos legíveis, nova tentativa noturna;
-   (b) retenção de 3 pontos de backup no Postgres + envio dos anteriores e do ponto do dia ao Drive (só apaga depois de confirmado; teto sem Drive);
+   (b) retenção de pontos de backup no Postgres com o Drive ativo (v15.16: 3; v15.20: só o 1 mais recente) + envio dos anteriores e do ponto do dia ao Drive (só apaga depois do "ok": true do Drive; teto sem Drive);
+   (b2) v15.20: vários backups com STORAGE_DRIVER=gdrive → 1 ponto no Postgres e os anteriores em <pasta>/Backups (Esposende · Esposende_Homolog), nada apagado se o Drive falhar, fallback sem Drive e poda segura sem a tabela das cópias;
    (c) curto-circuito do cron de notificações (horário comercial, 204 sem tocar no banco, memória de "sem regra ativa");
    (d) ETag / 304 Not Modified em /api/docs (por usuário, sem vazar dado sensível) e purga de 3 dias do log de mudanças com resync seguro;
    e as peças estáticas (netlify.toml, Regra de Ouro, front 45 s, segredo fora do código). */
@@ -36,6 +37,7 @@ const servidorDrive = http.createServer(async (req, res) => {
   if (drive.lentoMs) await esperar(drive.lentoMs);
   if (drive.modo === 'fora') return resp({ erro: 'indisponível' }, 503);
   if (drive.modo === 'html') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<html>Erro do Google</html>'); }
+  if (drive.modo === 'ok-falso') return resp({ ok: false, erro: 'cota do Drive excedida' });   // v15.20: HTTP 200, mas "ok": false
   if (corpo.secret !== SEGREDO) { drive.recusados++; return resp({ ok: false, erro: 'não autorizado' }); }
   if (corpo.acao === 'ping') return resp({ ok: true, pasta: corpo.pasta });
   if (corpo.acao === 'enviar') {
@@ -179,27 +181,27 @@ const del = await api('DELETE', '/api/arquivos/' + ids.Viagens); chk('DELETE apa
 chk('Drive nunca recebeu pedido sem a pasta do cliente certa (todo arquivo guardado está sob "Esposende")', [...drive.arquivos.values()].every(a => a.pasta === 'Esposende'));
 
 /* ================================================================== (b) backups */
-console.log('\n=== (b) backups históricos: 3 no Postgres + Drive ===');
+console.log('\n=== (b) backups históricos: 1 no Postgres (v15.20) + Drive ===');
 reiniciarTudo(); await sql('DELETE FROM painel_backups_drive'); await sql('DELETE FROM painel_backups_historico');
 drive.arquivos.clear();
 const ponto = async (horasAtras, tipo = 'MANUAL', extra = {}) => (await sql(`INSERT INTO painel_backups_historico (tipo_backup, payload_json, total_registros, versao_painel, tamanho_bytes, sha256, data_hora, preventivo) VALUES ($1, $2::jsonb, 1, 'v15.16', 100, 'x', now() - ($3 || ' hours')::interval, false) RETURNING id`, [tipo, JSON.stringify({ formato: 1, app: 'teste', documentos: [{ caminho: 'lojas/t' + horasAtras, dados: { nome: 'LOJA FICTICIA ' + horasAtras, extra } }] }), String(horasAtras)]))[0].id;
 const idsP = []; for (const h of [60, 50, 40, 30, 20, 10]) idsP.push(await ponto(h));
-chk('retencao(): com o Drive ligado o Postgres guarda 3 pontos (qualquer que seja o recurso gestao_v152)', B.retencao() === 3 && B.retencao(true) === 3);
+chk('retencao(): com o Drive ligado o Postgres guarda só o 1 ponto mais recente (v15.20; qualquer que seja o recurso gestao_v152)', B.retencao() === 1 && B.retencao(true) === 1 && B.RETENCAO_DRIVE === 1);
 env('STORAGE_DRIVER', 'postgres'); chk('…e sem Drive volta ao que era (2 com gestao_v152; 60 sem)', B.retencao(true) === 2 && B.retencao() === 60); env('STORAGE_DRIVER', 'gdrive');
 drive.pedidos.length = 0; const d1 = await B.drenar();
 const restam = (await sql('SELECT id FROM painel_backups_historico ORDER BY data_hora DESC')).map(r => Number(r.id)), noDrive = [...drive.arquivos.values()];
-chk('drenar(): 6 pontos → o Postgres fica só com os 3 MAIS RECENTES e os 3 mais antigos vão para o Drive', restam.length === 3 && JSON.stringify(restam) === JSON.stringify(idsP.slice(3).reverse().map(Number)) && noDrive.length === 3 && d1.enviados === 3 && d1.podados === 3, [restam, d1]);
+chk('drenar(): 6 pontos → o Postgres fica só com o MAIS RECENTE e os 5 mais antigos vão para o Drive', restam.length === 1 && JSON.stringify(restam) === JSON.stringify([Number(idsP[5])]) && noDrive.length === 5 && d1.enviados === 5 && d1.podados === 5, [restam, d1]);
 chk('os arquivos do Drive estão em Esposende/Backups, compactados (.json.gz) e descompactam para o JSON original', noDrive.every(a => a.pasta === 'Esposende' && a.subpasta === 'Backups' && /\.json\.gz$/.test(a.nome) && JSON.parse(gunzipSync(a.bytes).toString('utf8')).documentos?.[0]?.caminho?.startsWith('lojas/t')), noDrive.map(a => a.nome));
-chk('o Postgres guarda só ID + link das cópias (painel_backups_drive) — uma por ponto enviado', (await sql('SELECT count(*)::int n FROM painel_backups_drive'))[0].n === 3 && (await sql(`SELECT count(*)::int n FROM painel_backups_drive WHERE drive_id LIKE 'DRV%' AND drive_url LIKE 'https://%'`))[0].n === 3);
-const d1b = await B.drenar(); chk('drenar() de novo não repete nada (idempotente)', d1b.enviados === 0 && d1b.podados === 0 && drive.arquivos.size === 3, d1b);
-const li = await B.listar(); chk('listar(): retenção 3, guardados 3 e resumo do Drive (3 cópias)', li.retencao === 3 && li.guardados === 3 && li.drive?.ativo && li.drive.copias === 3 && li.drive.pasta === 'Esposende/Backups', li);
+chk('o Postgres guarda só ID + link das cópias (painel_backups_drive) — uma por ponto enviado', (await sql('SELECT count(*)::int n FROM painel_backups_drive'))[0].n === 5 && (await sql(`SELECT count(*)::int n FROM painel_backups_drive WHERE drive_id LIKE 'DRV%' AND drive_url LIKE 'https://%'`))[0].n === 5);
+const d1b = await B.drenar(); chk('drenar() de novo não repete nada (idempotente)', d1b.enviados === 0 && d1b.podados === 0 && drive.arquivos.size === 5, d1b);
+const li = await B.listar(); chk('listar(): retenção 1, guardados 1 e resumo do Drive (5 cópias)', li.retencao === 1 && li.guardados === 1 && li.drive?.ativo && li.drive.copias === 5 && li.drive.pasta === 'Esposende/Backups', li);
 
 /* ponto do dia (cópia dos diários) pela rotina das 23:59 */
 await sql('DELETE FROM painel_backups_historico'); await sql('DELETE FROM painel_backups_drive'); drive.arquivos.clear();
 const ag = await B.agendado();
 const dia = await sql('SELECT id FROM painel_backups_historico WHERE tipo_backup = $1', ['AUTOMATICO']);
 chk('rotina das 23:59 com Drive: cria o ponto e JÁ manda a cópia do dia para Esposende/Backups (sem esperar sair da retenção)', ag.criado === true && ag.drive?.copiaDoDia === true && dia.length === 1 && [...drive.arquivos.values()].some(a => a.subpasta === 'Backups' && a.nome.includes('ponto' + dia[0].id)), ag);
-chk('o ponto do dia segue no Postgres (está entre os 3 mais recentes) e a cópia é marcada como diária', (await sql('SELECT count(*)::int n FROM painel_backups_historico'))[0].n === 1 && (await sql('SELECT diario FROM painel_backups_drive'))[0].diario === true);
+chk('o ponto do dia segue no Postgres (é o mais recente) e a cópia é marcada como diária', (await sql('SELECT count(*)::int n FROM painel_backups_historico'))[0].n === 1 && (await sql('SELECT diario FROM painel_backups_drive'))[0].diario === true);
 const ag2 = await B.agendado(); chk('rodar a rotina de novo no mesmo dia não duplica ponto nem cópia (idempotente)', ag2.criado === false && drive.arquivos.size === 1, ag2);
 
 /* Drive fora: nada é apagado; teto de 10 */
@@ -214,9 +216,90 @@ await B.criarManual(sess);
 const nPg = (await sql('SELECT count(*)::int n FROM painel_backups_historico'))[0].n;
 chk('teto sem cópia: com o Drive fora e 13 pontos, o novo ponto manual limita o Postgres a 10 (o banco nunca cresce sem limite)', nPg === 10, nPg);
 drive.modo = 'ok'; const dBack = await B.drenar({ limite: 20 });
-chk('Drive de volta: os pontos além dos 3 mais recentes sobem e saem do Postgres (retenção volta a 3)', (await sql('SELECT count(*)::int n FROM painel_backups_historico'))[0].n === 3 && dBack.enviados >= 1, dBack);
+chk('Drive de volta: os pontos além do mais recente sobem e saem do Postgres (retenção volta a 1)', (await sql('SELECT count(*)::int n FROM painel_backups_historico'))[0].n === 1 && dBack.enviados >= 1, dBack);
 await sql('DELETE FROM painel_backups_historico'); await sql('DELETE FROM painel_backups_drive'); drive.arquivos.clear();
 chk('esgotamento de tempo: drenar() respeita o orçamento (para sem erro e deixa o resto para a próxima rodada)', await (async () => { for (let h = 50; h >= 10; h -= 10) await ponto(h); drive.lentoMs = 700; const t0 = Date.now(); const r = await B.drenar({ orcamentoMs: 2500, timeoutMs: 2000 }); drive.lentoMs = 0; return r.enviados >= 1 && r.enviados < 2 + 1 && Date.now() - t0 < 4500; })());
+
+/* ================================================================== (b2) v15.20 · 1 ponto no Postgres com o Drive ativo */
+console.log('\n=== (b2) v15.20: STORAGE_DRIVER=gdrive → o Postgres guarda só 1 ponto; os anteriores vão para <pasta>/Backups ===');
+const limparBk = async () => { await sql('DELETE FROM painel_backups_drive'); await sql('DELETE FROM painel_backups_historico'); drive.arquivos.clear(); drive.pedidos.length = 0; reiniciarTudo(); };
+const idsPg = async () => (await sql('SELECT id FROM painel_backups_historico ORDER BY data_hora DESC, id DESC')).map(r => Number(r.id));
+const hashPonto = async ids => Object.fromEntries((await sql(`SELECT id, encode(sha256(convert_to(payload_json::text, 'UTF8')), 'hex') AS h FROM painel_backups_historico WHERE id = ANY($1::bigint[])`, [ids])).map(r => [Number(r.id), r.h]));
+const sessM = { uid: 'usr-master', usuario: { cpf: CPF.m, nome: 'Master Teste' } }, sessV = { ...sessM, recursoAtivo: k => k === 'gestao_v152' };
+/** Cria um ponto MANUAL pelo caminho real (criarManual) e "envelhece" os manuais 2 min para contornar o intervalo mínimo entre pontos manuais. */
+const novoManual = async (S = sessM) => { const r = await B.criarManual(S, 'v15.20'); await sql(`UPDATE painel_backups_historico SET data_hora = data_hora - interval '2 minutes' WHERE tipo_backup = 'MANUAL' AND NOT preventivo`); return Number(r.ponto.id); };
+const noDriveBk = () => [...drive.arquivos.values()].filter(a => a.subpasta === 'Backups' && !a.lixeira);
+const nCopias = async () => (await sql('SELECT count(*)::int n FROM painel_backups_drive'))[0].n;
+
+/* --- vários backups no mesmo dia → rotina das 23:59 → 1 ponto no Postgres, o resto em Esposende/Backups --- */
+await limparBk();
+const man = []; for (let i = 0; i < 4; i++) man.push(await novoManual());
+const orig = await hashPonto(man);
+chk('b2.1 · 4 backups no mesmo dia, ainda sem cópia no Drive: nenhum é apagado do Postgres (o Postgres só abre mão de um ponto depois do "ok": true do Drive)', (await idsPg()).length === 4 && noDriveBk().length === 0 && await nCopias() === 0, await idsPg());
+const agB2 = await B.agendado(), restoP = await idsPg(), cps = noDriveBk();
+chk('b2.2 · rotina das 23:59 com STORAGE_DRIVER=gdrive: SÓ 1 ponto fica no Postgres (o mais recente); os 4 anteriores + a cópia do dia estão em Esposende/Backups', agB2.criado === true && restoP.length === 1 && restoP[0] === agB2.ponto.id && cps.length === 5 && cps.every(a => a.pasta === 'Esposende') && agB2.drive?.copiaDoDia === true && agB2.drive.enviados === 4 && agB2.drive.podados === 4 && agB2.drive.falhas === 0, [restoP, cps.length, agB2.drive]);
+const linhasD = await sql('SELECT ponto_id, drive_id, sha256, diario, tamanho_bytes FROM painel_backups_drive ORDER BY ponto_id');
+const integros = man.every(id => { const l = linhasD.find(x => Number(x.ponto_id) === id), a = l && drive.arquivos.get(l.drive_id); return !!a && sha(a.bytes) === l.sha256 && a.bytes.length === Number(l.tamanho_bytes) && sha(gunzipSync(a.bytes)) === orig[id] && a.nome.includes('ponto' + id) && a.nome.endsWith('.json.gz'); });
+chk('b2.3 · cada ponto chegou íntegro ao Drive: o SHA-256 do arquivo bate com o registrado e o .json.gz descompactado é idêntico ao snapshot que estava no Postgres; só a cópia do dia é marcada como diária', integros && linhasD.length === 5 && linhasD.filter(x => x.diario).length === 1 && Number(linhasD.find(x => x.diario).ponto_id) === agB2.ponto.id, linhasD);
+const li2 = await B.listar();
+chk('b2.4 · listar(): retenção 1, 1 ponto guardado e 5 cópias em Esposende/Backups', li2.retencao === 1 && li2.guardados === 1 && li2.drive?.copias === 5 && li2.drive.pasta === 'Esposende/Backups', li2);
+const m5 = await novoManual(), ap = await idsPg();
+chk('b2.5 · o ponto que já tem cópia confirmada no Drive (o do dia anterior) sai do Postgres NA HORA em que o próximo é criado — fica só o novo, e as 5 cópias seguem no Drive', ap.length === 1 && ap[0] === m5 && noDriveBk().length === 5, ap);
+
+/* --- o Drive falha de várias formas: NADA é apagado; quando volta, envia, confirma e só então limpa --- */
+for (const modo of ['fora', 'html', 'sha-errado', 'ok-falso', 'chave']) {
+  await limparBk(); for (let i = 0; i < 3; i++) await novoManual();
+  const recusados0 = drive.recusados;
+  if (modo === 'chave') env('STORAGE_SECRET', 'chave-errada-' + randomBytes(6).toString('hex')); else drive.modo = modo;
+  const agF = await B.agendado(), nP = (await idsPg()).length;
+  chk(`b2.6 · Drive com falha (${modo === 'ok-falso' ? 'HTTP 200 com "ok": false' : modo === 'chave' ? 'chave recusada, "ok": false' : modo}): NADA é apagado do Postgres (3 manuais + o do dia) e nenhuma cópia é registrada`, agF.criado === true && nP === 4 && await nCopias() === 0 && agF.drive?.falhas >= 1 && agF.drive.podados === 0 && agF.drive.copiaDoDia === false && (modo !== 'chave' || drive.recusados > recusados0), [nP, await nCopias(), agF.drive]);
+  env('STORAGE_SECRET', SEGREDO); reiniciarTudo();
+  const agR = await B.drenar({ limite: 20 });
+  chk(`b2.6 · …Drive de volta (${modo}): envia os 3 anteriores, confirma (3 cópias registradas) e só então o Postgres fica com 1 ponto`, agR.enviados === 3 && agR.podados === 3 && await nCopias() === 3 && (await idsPg()).length === 1, agR);
+}
+
+/* --- a pasta é a do cliente de cada ambiente (variável STORAGE_PASTA_CLIENTE de cada site) --- */
+for (const [amb, pasta, prefixo] of [['homolog', 'Esposende_Homolog', 'backup_homolog_'], ['prod', 'Esposende', 'backup_prod_']]) {
+  env('PAINEL_AMBIENTE', amb); env('STORAGE_PASTA_CLIENTE', pasta); await limparBk();
+  for (let i = 0; i < 3; i++) await novoManual();
+  await B.agendado();
+  const envios = drive.pedidos.filter(p => p.acao === 'enviar'), arq = noDriveBk(), liP = await B.listar();
+  chk(`b2.7 · ${amb === 'prod' ? 'Produção' : 'Homologação'}: todo envio vai para ${pasta}/Backups (nenhum para outra pasta), os arquivos levam "${prefixo}…" e o Postgres fica com 1 ponto`, envios.length >= 3 && envios.every(p => p.pasta === pasta && p.subpasta === 'Backups') && arq.length >= 3 && arq.every(a => a.pasta === pasta && a.nome.startsWith(prefixo)) && (await idsPg()).length === 1 && liP.drive?.pasta === pasta + '/Backups' && liP.retencao === 1, [envios.map(p => p.pasta + '/' + p.subpasta), arq.map(a => a.nome), liP.drive]);
+}
+env('PAINEL_AMBIENTE', 'prod'); env('STORAGE_PASTA_CLIENTE', 'Esposende');
+
+/* --- fallback: sem Drive ativo vale o comportamento seguro de antes (2 com gestao_v152; 60 sem ele) --- */
+env('STORAGE_DRIVER', 'postgres'); await limparBk();
+for (let i = 0; i < 4; i++) await novoManual();
+const agPg = await B.agendado();
+chk('b2.8 · STORAGE_DRIVER=postgres: nada vai para o Drive, retenção de antes (60) e NENHUM ponto é apagado (4 manuais + o do dia = 5)', B.retencao() === 60 && drive.pedidos.length === 0 && agPg.drive === undefined && (await idsPg()).length === 5, [B.retencao(), drive.pedidos.length, await idsPg()]);
+await sql('DELETE FROM painel_backups_historico'); for (let i = 0; i < 4; i++) await novoManual(sessV);
+chk('b2.8 · …com o recurso gestao_v152 a retenção de antes é 2 (não 1): ficam os 2 mais recentes e nada vai ao Drive', B.retencao(true) === 2 && (await idsPg()).length === 2 && drive.pedidos.length === 0, await idsPg());
+env('STORAGE_DRIVER', 'gdrive'); env('STORAGE_SECRET', null); await limparBk();
+for (let i = 0; i < 3; i++) await novoManual();
+chk('b2.8 · STORAGE_DRIVER=gdrive pedido, mas SEM a chave: o Drive não está ativo, vale o comportamento seguro (retenção 60, 3 pontos mantidos, nenhuma chamada ao Drive)', S.estado().ativo === false && B.retencao() === 60 && (await idsPg()).length === 3 && drive.pedidos.length === 0, S.estado());
+env('STORAGE_SECRET', SEGREDO); env('STORAGE_DRIVER', 'gdrive'); reiniciarTudo();
+
+/* --- rede de segurança: sem a tabela das cópias (migração da v15.16 pendente) a poda NUNCA cai para 1 ponto --- */
+await limparBk();
+await sql('ALTER TABLE painel_backups_drive RENAME TO painel_backups_drive_t1520');
+let n1 = -1, n2 = -1, erro9 = null;
+try {
+  for (let i = 0; i < 4; i++) await novoManual(); n1 = (await idsPg()).length;
+  await sql('DELETE FROM painel_backups_historico');
+  for (let i = 0; i < 4; i++) await novoManual(sessV); n2 = (await idsPg()).length;
+} catch (e) { erro9 = e; } finally { await sql('ALTER TABLE painel_backups_drive_t1520 RENAME TO painel_backups_drive'); }
+chk('b2.9 · Drive ativo mas a tabela painel_backups_drive não existe (nenhuma cópia pode estar confirmada): a poda usa a retenção SEGURA de antes (60 / 2 com gestao_v152) e não apaga os pontos até 1', !erro9 && n1 === 4 && n2 === 2, [n1, n2, String(erro9?.message || '')]);
+const bkSrc = fs.readFileSync(path.join(raiz, 'netlify/lib/backup-nuvem.mjs'), 'utf8');
+chk('b2.10 · constantes e poda: RETENCAO_DRIVE = 1; TETO_SEM_COPIA = 10 (não mudou); retencaoPadrao() = a de antes; com Drive a poda só apaga o que tem linha em painel_backups_drive', B.RETENCAO_DRIVE === 1 && B.TETO_SEM_COPIA === 10 && B.retencaoPadrao(true) === 2 && B.retencaoPadrao() === 60 && /EXISTS \(SELECT 1 FROM painel_backups_drive d WHERE d\.ponto_id = h\.id\)/.test(bkSrc) && /\[retencaoPadrao\(v152\), prot\]/.test(bkSrc));
+
+/* --- restaurar com um único ponto no Postgres: o restaurado e o preventivo não são descartados; depois o excedente vai para o Drive --- */
+await limparBk(); const mr = await novoManual();
+const rest = await B.restaurar(sessM, { id: mr, confirmacao: 'RESTAURAR' }), aposR = await idsPg();
+chk('b2.11 · restaurar o único ponto: cria o preventivo e a retenção NÃO descarta nem o ponto restaurado nem o preventivo (os 2 ficam até a rotina)', rest.ok === true && aposR.length === 2 && aposR.includes(mr) && aposR.includes(Number(rest.preventivo.id)), [rest.ok, aposR, rest.preventivo]);
+const dR = await B.drenar({ limite: 20 }), aposD = await idsPg();
+chk('b2.11 · …na rotina seguinte o restaurado vai para o Drive (cópia confirmada) e só o mais recente (o preventivo) fica no Postgres', dR.enviados === 1 && dR.podados === 1 && aposD.length === 1 && aposD[0] === Number(rest.preventivo.id) && noDriveBk().some(a => a.nome.includes('ponto' + mr)), [dR, aposD]);
+await limparBk();
 
 /* ================================================================== (c) cron das notificações */
 console.log('\n=== (c) cron de notificações ===');
@@ -299,7 +382,7 @@ const toml = fs.readFileSync(path.join(raiz, 'netlify.toml'), 'utf8'), bloco = f
 chk('netlify.toml: logos, ícones, vendor e marca → cache de 30 dias; manifest → 1 dia; sw.js → SEMPRE revalida (deploy novo chega na hora)', ['/logo_branco.png', '/logo_navy.png', '/logo_fcx.png', '/icons/*', '/marca-falco/*', '/vendor/*'].every(f => /max-age=2592000/.test(bloco(f))) && /max-age=86400/.test(bloco('/manifest.json')) && /max-age=86400/.test(bloco('/manifest-falco.json')) && /max-age=0, must-revalidate/.test(bloco('/sw.js')));
 chk('netlify.toml: nenhuma página .html recebe cache longo (index.html, fcx.html… continuam revalidando) e o cabeçalho de segurança de "/*" segue lá', !/for = "[^"]*\.html"/.test(toml) && /for = "\/\*"/.test(toml) && /X-Frame-Options/.test(toml));
 const idx = fs.readFileSync(path.join(raiz, 'public/index.html'), 'utf8');
-chk("front: selo v15.16, cadência de 45 s e nada de 30 s no ciclo (SyncEco.INTERVALO = 45000 pela camada v15.16)", /BUILD: 'v15\.16'/.test(idx) && /INTERVALO_MS: 45000/.test(idx) && /SyncEco\.INTERVALO = N\.INTERVALO_MS/.test(idx));
+chk("front: selo v15.16 (ou v15.17 / v15.18 / v15.19 / v15.20, que a incluem), cadência de 45 s e nada de 30 s no ciclo (SyncEco.INTERVALO = 45000 pela camada v15.16)", /BUILD: 'v15\.(1[6789]|2[01])'/.test(idx) && /INTERVALO_MS: 45000/.test(idx) && /SyncEco\.INTERVALO = N\.INTERVALO_MS/.test(idx));
 chk('front: leituras /api/docs com cache:"no-cache"; upload com pasta; termos da Retaguarda pelo Drive com fallback; conferência de senha pausada com aba oculta', /cache: 'no-cache'/.test(idx) && /pasta: 'Retaguarda'/.test(idx) && /guardar1\.call\(this, file, colBase, opcoes\)/.test(idx) && /SyncEco\.pausado\(\)\) return Promise\.resolve\(false\)/.test(idx));
 const gold = { 'fcx.html': 'e0b1814410c17332b6225c2b39682ba7', 'contabilidade.html': 'a41642fbe1908cac67d067b66dfcd4aa', 'contabilidade_v1391.html': 'ea73d20b5f2769c8c2dd20323b71f3d5' };
 chk('Regra de Ouro: fcx.html, contabilidade.html e contabilidade_v1391.html byte a byte iguais', Object.entries(gold).every(([f, h]) => md5(fs.readFileSync(path.join(raiz, 'public', f))) === h));

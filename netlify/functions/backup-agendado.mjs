@@ -6,7 +6,10 @@
    v14.13: com o recurso gestao_v1413 ativo (Homologação: sempre; Produção/Falco: depois de "Liberar Versão em Produção", lido de config/recursos porque a rotina não tem sessão)
    o ponto sai no formato 2, igual ao manual e ao do primeiro acesso: documentos + tabelas de configuração (Central de Notificações, empresas e de-para contábeis) + contagens e destaques da DFC. Para testar sem esperar: Netlify › Functions › backup-agendado › Run now.
    v15.2 (recurso gestao_v152): UMA consulta leve primeiro — se o dia civil de Brasília já tem um ponto PRIMEIRO_ACESSO ou MANUAL, a rotina encerra na hora, sem transação, sem trava e sem regravar o snapshot;
-   senão grava o ponto e apaga o excedente (retenção de 2 pontos). Desligado = rotina da v15.1. */
+   senão grava o ponto e apaga o excedente (retenção de 2 pontos). Desligado = rotina da v15.1.
+   v15.20: com o Google Drive ATIVO (STORAGE_DRIVER=gdrive + endereço e chave) esta mesma rotina envia a cópia completa do dia (.json.gz) e os pontos substituídos para <pasta do cliente>/Backups
+   (Esposende/Backups na Produção · Esposende_Homolog/Backups na Homologação, pela variável STORAGE_PASTA_CLIENTE de cada site) e o Postgres fica só com o 1 ponto MAIS RECENTE — um ponto só sai do
+   Postgres depois que o Drive confirmou "ok": true (ID + SHA-256 + tamanho). Sem Drive ativo vale a retenção segura de antes. */
 import { agendado } from '../lib/backup-nuvem.mjs';
 
 export default async () => {

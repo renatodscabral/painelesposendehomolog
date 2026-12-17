@@ -4,7 +4,7 @@
 import { q, tx } from './db.mjs';
 import * as Storage from './storage-nuvem.mjs';
 import { exigido } from './regras.mjs';
-import { acessoPorMatriz, normalizarPerfil } from './permissoes.mjs';
+import { acessoPorMatriz, normalizarPerfil, tem } from './permissoes.mjs';
 
 export const SUBPASTA_LEGADO = 'Legados';
 const env = k => (globalThis.Netlify?.env?.get?.(k) ?? process.env[k] ?? '').trim();
@@ -12,10 +12,12 @@ export const migrarAntigos = () => /^(1|true|sim)$/i.test(env('STORAGE_MIGRAR_AN
 
 /** Termos da Retaguarda (Faltas de Caixa, DVC, Depósitos) só abrem para quem lê essas coleções (a mesma regra que valia para as partes Base64 dentro do documento). */
 const podeLer = (sess, col) => !!sess && !sess.trocaPendente && (sess.nivel >= exigido(col, 'r', sess.uid) || acessoPorMatriz(sess, col, 'r')); /* mesma regra de documentos.podeLer (sem puxar o módulo inteiro para esta função) */
-export const podeAbrirPasta = (sess, pasta) => pasta !== 'Retaguarda' || podeLer(sess, 'ret_ocorrencias') || podeLer(sess, 'faltas') || podeLer(sess, 'ret_depositos');
+/** v15.21 · evidências da Auditoria de Loja (pasta Auditorias): quem aplica a auditoria (Master, ou Operacional com lojas.editar) anexa e abre; o perfil Loja só vê o checklist e o plano de ação, não as fotos. */
+const aplicaAuditoria = sess => !!sess && !sess.trocaPendente && normalizarPerfil(sess.perfil) !== 'LOJA' && (sess.nivel >= 3 || tem(sess.perms, 'lojas.editar'));
+export const podeAbrirPasta = (sess, pasta) => pasta === 'Auditorias' ? aplicaAuditoria(sess) || (!!sess && !sess.trocaPendente && normalizarPerfil(sess.perfil) !== 'LOJA' && tem(sess.perms, 'lojas.ver')) : (pasta !== 'Retaguarda' || podeLer(sess, 'ret_ocorrencias') || podeLer(sess, 'faltas') || podeLer(sess, 'ret_depositos'));
 /** ANEXAR um termo da Retaguarda exige o mesmo que gravar Faltas/DVC/Depósitos: nível de gravação na coleção (ou liberação da matriz) e perfil que não seja Loja (a Loja nunca grava nelas — ver lojaPodeGravar). */
 const podeGravarCol = (sess, col) => !!sess && !sess.trocaPendente && (sess.nivel >= exigido(col, 'w', sess.uid) || acessoPorMatriz(sess, col, 'w'));
-export const podeGravarPasta = (sess, pasta) => pasta !== 'Retaguarda' || (!!sess && normalizarPerfil(sess.perfil) !== 'LOJA' && (podeGravarCol(sess, 'ret_ocorrencias') || podeGravarCol(sess, 'faltas') || podeGravarCol(sess, 'ret_depositos')));
+export const podeGravarPasta = (sess, pasta) => pasta === 'Auditorias' ? aplicaAuditoria(sess) : pasta !== 'Retaguarda' || (!!sess && normalizarPerfil(sess.perfil) !== 'LOJA' && (podeGravarCol(sess, 'ret_ocorrencias') || podeGravarCol(sess, 'faltas') || podeGravarCol(sess, 'ret_depositos')));
 
 async function juntarPartes(id) {
   const rs = await q('SELECT dados FROM arquivo_partes WHERE arquivo_id = $1 ORDER BY n', [id]);
